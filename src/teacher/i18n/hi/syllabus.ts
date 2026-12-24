@@ -1,0 +1,27 @@
+import type { syllabus } from '../en/syllabus';
+
+export const syllabusHi: Record<keyof typeof syllabus, string> = {
+  'syllabus.title': 'पाठ्यक्रम',
+  'syllabus.pickClass': 'कक्षा और सेक्शन चुनें',
+  'syllabus.noClasses': "आपको अभी कोई क्लास नहीं दी गई है",
+  'syllabus.defaultSubject': 'सामान्य',
+  'syllabus.searchPlaceholder': 'अध्याय खोजें…',
+  'syllabus.searchA11y': 'अध्याय खोजें',
+  'syllabus.clearSearch': 'खोज साफ़ करें',
+  'syllabus.filterAll': 'सभी',
+  'syllabus.filterPending': 'बाकी',
+  'syllabus.filterDone': 'पूरे',
+  'syllabus.noChapters': 'इस इकाई में अभी कोई अध्याय नहीं है।',
+  'syllabus.emptyTitle': 'कोई पाठ्यक्रम नहीं मिला',
+  'syllabus.emptyNone': 'आपके स्कूल ने अभी पाठ्यक्रम प्रकाशित नहीं किया है।',
+  'syllabus.emptyFilter': 'खोज या फ़िल्टर बदलकर देखें।',
+  'syllabus.noSyllabusTitle': 'अभी कोई पाठ्यक्रम नहीं',
+  'syllabus.noSyllabusMessage': 'आपके स्कूल द्वारा प्रकाशित इकाइयाँ और अध्याय यहाँ दिखेंगे।',
+  'syllabus.progress': '{total} में से {done} अध्याय पूरे',
+  'syllabus.taughtNote': 'टिक में आपके पढ़ाए और दर्ज अध्याय शामिल हैं।',
+  'syllabus.markTaught': 'पढ़ाया हुआ चिह्नित करें',
+  'syllabus.markTaughtHint': 'इस अध्याय को आज पढ़ाया हुआ दर्ज करने के लिए दबाएँ',
+  'syllabus.unitProgress': '{done}/{total}',
+  'syllabus.chapterDone': 'पूरा',
+  'syllabus.chapterPending': 'बाकी',
+};

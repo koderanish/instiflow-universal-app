@@ -1,0 +1,53 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+
+import { payApi, staffApi } from '@staff/api/services';
+import type { CheckInResult, CheckOutResult } from '@staff/api/services/staff.service';
+import { readTrip } from '@staff/tracking/trip';
+import type { TripState } from '@staff/tracking/rules';
+
+export const keys = {
+  attendance: (month: string | undefined) => ['attendance', month ?? 'current'] as const,
+  route: ['my-route'] as const,
+  pay: ['my-pay'] as const,
+};
+
+/** The staff member's own payslips, every status, newest first. */
+export const useMyPay = () => useQuery({ queryKey: keys.pay, queryFn: () => payApi.mySlips() });
+
+export const useMyAttendance = (month?: string) =>
+  useQuery({ queryKey: keys.attendance(month), queryFn: () => staffApi.myAttendance(month) });
+
+/** Null data with a 404 means the driver has no route yet: do not keep retrying that. */
+export const useMyRoute = (enabled: boolean) =>
+  useQuery({ queryKey: keys.route, queryFn: () => staffApi.myRoute(), enabled, retry: false });
+
+export const useScan = (mode: 'in' | 'out') => {
+  const queryClient = useQueryClient();
+  return useMutation<CheckInResult | CheckOutResult, Error, string>({
+    mutationFn: (token: string) => (mode === 'in' ? staffApi.checkIn(token) : staffApi.checkOut(token)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['attendance'] }),
+  });
+};
+
+/** The trip in progress, refreshed while the screen is open so the minutes and km keep moving. */
+export const useActiveTrip = (refreshMs = 10_000) => {
+  const [trip, setTrip] = useState<TripState | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const next = await readTrip();
+      if (!alive) return;
+      setTrip(next);
+      setReady(true);
+    };
+    void load();
+    const id = setInterval(() => void load(), refreshMs);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [refreshMs]);
+  return { trip, ready };
+};

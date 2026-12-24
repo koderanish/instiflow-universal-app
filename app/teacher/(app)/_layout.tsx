@@ -1,0 +1,75 @@
+import { useEffect } from 'react';
+import { Stack, Redirect } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+
+import { getAvailableRoles } from '@shared/auth/roles';
+import { useAuthStore } from '@shared/stores/auth-store';
+import { ScreenThemeBoundary } from '@teacher/components/screen-theme-boundary';
+import { FullScreenLoading } from '@teacher/components/ui/loading-state';
+import { I18nProvider } from '@teacher/i18n';
+import { usePushWiring } from '@teacher/notifications/use-push-wiring';
+import { AppProviders } from '@teacher/providers/query-provider';
+import { usePrefsStore } from '@teacher/stores/prefs-store';
+import { isThemedRoute, lightPalette, ThemeProvider, useTheme } from '@teacher/theme';
+
+/** Teacher experience: providers, role guard and push wiring live here so they only run in this role. */
+export default function TeacherAppLayout() {
+  return (
+    <ThemeProvider>
+      <I18nProvider>
+        <AppProviders>
+          <TeacherShell />
+        </AppProviders>
+      </I18nProvider>
+    </ThemeProvider>
+  );
+}
+
+function TeacherShell() {
+  const status = useAuthStore((state) => state.status);
+  const user = useAuthStore((state) => state.user);
+  const restorePrefs = usePrefsStore((state) => state.restore);
+  const prefsReady = usePrefsStore((state) => state.hydrated);
+  const { colors, isDark } = useTheme();
+
+  useEffect(() => {
+    void restorePrefs();
+  }, [restorePrefs]);
+
+  const signedInAsTeacher =
+    status === 'authenticated' && getAvailableRoles(user).includes('teacher');
+  usePushWiring(signedInAsTeacher, user?.id ?? null);
+
+  if (status === 'idle' || status === 'restoring') {
+    return <FullScreenLoading />;
+  }
+
+  if (status === 'unauthenticated' || !user) {
+    return <Redirect href="/login" />;
+  }
+
+  if (!getAvailableRoles(user).includes('teacher')) {
+    return <Redirect href="/" />;
+  }
+
+  if (!prefsReady) {
+    return <FullScreenLoading />;
+  }
+
+  return (
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack
+        screenLayout={({ route, children }) => (
+          <ScreenThemeBoundary routeName={route.name}>{children}</ScreenThemeBoundary>
+        )}
+        screenOptions={({ route }) => ({
+          headerShown: false,
+          contentStyle: {
+            backgroundColor: isThemedRoute(route.name) ? colors.bg : lightPalette.bg,
+          },
+        })}
+      />
+    </>
+  );
+}

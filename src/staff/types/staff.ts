@@ -1,0 +1,55 @@
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'on_leave';
+
+export interface AttendanceDay {
+  date: string;
+  status: AttendanceStatus;
+  check_in: string | null;
+  check_out: string | null;
+}
+
+export interface TodayAttendance {
+  status: AttendanceStatus;
+  check_in: string | null;
+  check_out: string | null;
+  working_hours: string | null;
+}
+
+/** GET /api/staff-attendance/me */
+export interface MyAttendance {
+  employee: { name: string; designation: string | null; department: string | null };
+  today: TodayAttendance | null;
+  month: string;
+  days: AttendanceDay[];
+}
+
+/** GET /api/transport/my-route */
+export interface MyRoute {
+  routeId: number;
+  name: string;
+  startTime: string | null;
+  vehicle: string | null;
+  students: number;
+}
+
+/** Own payslip row from GET /api/payroll/my (every status, newest first). */
+export interface MyPayslip {
+  id: string;
+  employeeId: number | string | null;
+  name: string;
+  department: string | null;
+  basicPay: string | number | null;
+  extraPay: string | number | null;
+  deductions: string | number | null;
+  netPay: string | number | null;
+  status: string;
+  month: string | null;
+  source?: string | null;
+  breakdown?: {
+    lines?: { label: string; amount: number; source: string }[];
+    workingDays?: number;
+    paidDays?: number;
+    unpaidDays?: number;
+    perDayRate?: number;
+  } | null;
+  createdAt: string;
+}

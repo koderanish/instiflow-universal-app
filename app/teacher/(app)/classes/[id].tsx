@@ -1,0 +1,213 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+
+import { RoleBadges } from '@teacher/components/classes/role-badges';
+import { CollapsingScreen } from '@teacher/components/collapsing-screen';
+import { ActionTile, BackButton, Card, ChoiceChip, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
+import { classTeacherSectionsOf, isClassTeacherOf, studentCountFor } from '@teacher/features/classes/roles';
+import { useClasses } from '@teacher/features/dashboard/hooks';
+import { useClassDetail } from '@teacher/features/classes/hooks';
+import { useStudents } from '@teacher/features/students/hooks';
+import { useT } from '@teacher/i18n';
+import { enterRise } from '@teacher/motion/presets';
+import { PressableScale } from '@teacher/motion/pressable-scale';
+import { Reveal } from '@teacher/motion/reveal';
+import { fonts, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+
+/** How many students the hub previews before "See all". */
+const PREVIEW_COUNT = 4;
+
+/** Class hub: five big actions for this class, then a short look at its students. */
+export default function ClassDetailScreen() {
+  const router = useRouter();
+  const t = useT();
+  const styles = useStyles(createStyles);
+  const { colors } = useTheme();
+  const params = useLocalSearchParams<{ id: string }>();
+  const classId = Number(params.id);
+  const validId = Number.isInteger(classId);
+
+  const classQuery = useClassDetail(classId);
+
+  // Role fields (class teacher, subjects) come with the teacher's own class list, not the plain class record.
+  const mine = useClasses().data?.find((c) => c.id === classId);
+  const sections = mine ? classTeacherSectionsOf(mine) : [];
+  const [pickedSectionId, setPickedSectionId] = useState<number | null>(null);
+  // A class teacher works on her own section only; with several, the picked one (first by default).
+  const section = sections.find((x) => x.id === pickedSectionId) ?? sections[0] ?? null;
+  const sectionView = section !== null;
+
+  const studentsQuery = useStudents(validId ? { classId, sectionId: section?.id } : undefined);
+
+  const canAttend = mine ? isClassTeacherOf(mine) : false;
+  const canTeach = !mine || mine.teaches !== false;
+  const showTeachGroup = canTeach || !sectionView;
+  const data = classQuery.data;
+  const classTitle = data ? `${data.name}${data.section ? ` ${data.section}` : ''}` : t('classes.detail.title');
+  const title = section && !canTeach && data ? `${data.name} · ${section.name}` : classTitle;
+  const studentCount = section ? (canTeach ? null : section.student_count) : mine ? studentCountFor(mine) : null;
+  const back = <BackButton onBack={() => router.back()} />;
+
+  if (!validId) {
+    return (
+      <CollapsingScreen title={t('classes.detail.title')} leading={back}>
+        <Card>
+          <Text variant="caption" style={styles.centered}>
+            {t('classes.detail.invalid')}
+          </Text>
+        </Card>
+      </CollapsingScreen>
+    );
+  }
+
+  const classParam = String(classId);
+  const logClassKey = data ? `${data.name}${data.section ? ` · ${data.section}` : ''}` : classTitle;
+  const previewStudents = (studentsQuery.data ?? []).slice(0, PREVIEW_COUNT);
+  const sectionParam = section ? { sectionId: String(section.id) } : {};
+  const seeAll = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam, ...sectionParam } });
+  const seeAllClass = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam } });
+  const sectionLabel = section ? `${data?.name ?? mine?.name ?? ''} ${section.name}`.trim() : '';
+
+  return (
+    <CollapsingScreen
+      title={title}
+      subtitle={studentCount !== null ? t('classes.students', { count: studentCount }) : undefined}
+      leading={back}
+      refreshing={classQuery.isRefetching}
+      onRefresh={() => {
+        void classQuery.refetch();
+        void studentsQuery.refetch();
+      }}
+    >
+      {classQuery.isError ? (
+        <Card>
+          <ErrorState error={classQuery.error} onRetry={() => void classQuery.refetch()} />
+        </Card>
+      ) : null}
+
+      {mine ? <RoleBadges schoolClass={mine} /> : null}
+
+      {section ? (
+        <Card>
+          <Text variant="title" style={styles.sectionTitle}>
+            {t('classes.detail.mySection', { section: sectionLabel })}
+          </Text>
+          <Text variant="caption">{t('classes.students', { count: section.student_count })}</Text>
+          {sections.length > 1 ? (
+            <View style={styles.chips} accessibilityRole="radiogroup">
+              {sections.map((x) => (
+                <ChoiceChip key={x.id} label={x.name} selected={x.id === section.id} onPress={() => setPickedSectionId(x.id)} />
+              ))}
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {canAttend ? (
+        <View style={styles.grid}>
+          <ActionTile
+            index={0}
+            tone="accent"
+            icon="checkmark-done"
+            label={t('classes.detail.module.attendance')}
+            onPress={() => router.push({ pathname: '/teacher/(app)/attendance', params: { classId: classParam, ...sectionParam } })}
+          />
+          {sectionView ? <ActionTile index={1} icon="people" label={t('classes.detail.tab.students')} onPress={seeAll} /> : null}
+        </View>
+      ) : null}
+
+      {canAttend ? (
+        <Reveal index={2}>
+          <PressableScale
+            accessibilityRole="link"
+            onPress={() => router.push({ pathname: '/teacher/(app)/attendance/history', params: { classId: classParam, ...sectionParam } })}
+            hitSlop={12}
+            style={styles.historyLink}
+          >
+            <Ionicons name="calendar-outline" size={16} color={colors.accentInk} />
+            <Text style={styles.seeAllText}>{t('atthistory.link')}</Text>
+          </PressableScale>
+        </Reveal>
+      ) : null}
+
+      {showTeachGroup ? (
+        <>
+          {sectionView && canTeach ? (
+            <Text variant="title" style={styles.sectionTitle}>
+              {t('classes.detail.teaching')}
+            </Text>
+          ) : null}
+          <View style={styles.grid}>
+            {canTeach ? (
+              <ActionTile index={3} icon="ribbon" label={t('classes.detail.module.marks')} onPress={() => router.push({ pathname: '/teacher/(app)/marks', params: { classId: classParam } })} />
+            ) : null}
+            {canTeach ? (
+              <ActionTile
+                index={4}
+                icon="document-text"
+                label={t('classes.detail.homework')}
+                onPress={() => router.push({ pathname: '/teacher/(app)/(tabs)/assignments', params: { classId: classParam } })}
+              />
+            ) : null}
+            {canTeach ? (
+              <ActionTile
+                index={5}
+                icon="book"
+                label={t('classes.detail.module.classlog')}
+                onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam } })}
+              />
+            ) : null}
+            <ActionTile index={6} icon="people" label={t('classes.detail.tab.students')} onPress={seeAllClass} />
+          </View>
+        </>
+      ) : null}
+
+      <Animated.View entering={enterRise(7)} layout={LinearTransition.duration(220)}>
+        <View style={styles.sectionHeader}>
+          <Text variant="title" style={styles.sectionTitle}>
+            {t('classes.detail.tab.students')}
+          </Text>
+          {previewStudents.length > 0 ? (
+            <PressableScale onPress={seeAll} hitSlop={12} accessibilityRole="button" style={styles.seeAll}>
+              <Text style={styles.seeAllText}>{t('classes.detail.seeAll')}</Text>
+            </PressableScale>
+          ) : null}
+        </View>
+
+        {studentsQuery.isPending ? (
+          <SkeletonList count={3} label={t('classes.detail.loadingStudents')} />
+        ) : studentsQuery.isError ? (
+          <Card>
+            <ErrorState error={studentsQuery.error} onRetry={() => void studentsQuery.refetch()} />
+          </Card>
+        ) : previewStudents.length === 0 ? (
+          <Text variant="caption">{t('classes.detail.noStudents')}</Text>
+        ) : (
+          previewStudents.map((student) => (
+            <ListItem
+              key={student.id}
+              title={student.full_name}
+              subtitle={student.admission_no}
+              onPress={() => router.push(`/teacher/(app)/students/${student.id}`)}
+            />
+          ))
+        )}
+      </Animated.View>
+    </CollapsingScreen>
+  );
+}
+
+const createStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    centered: { textAlign: 'center' },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+    sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
+    sectionTitle: { fontSize: 18 },
+    historyLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+    seeAll: { minHeight: 32, justifyContent: 'center' },
+    seeAllText: { ...fonts.semibold, fontSize: 14, color: colors.accentInk },
+  });

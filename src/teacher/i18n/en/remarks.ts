@@ -1,0 +1,20 @@
+/** Student remarks on the student profile. Key prefix: `remarks.` */
+export const remarks = {
+  'remarks.title': 'Remarks',
+  'remarks.add': 'Add remark',
+  'remarks.empty': 'No remarks yet. Add a note about how this student is doing.',
+  'remarks.kind.positive': 'Positive',
+  'remarks.kind.concern': 'Concern',
+  'remarks.kind.note': 'Note',
+  'remarks.kindLabel': 'Type',
+  'remarks.textLabel': 'Remark',
+  'remarks.textPlaceholder': 'What should other teachers know?',
+  'remarks.counter': '{count} / {max}',
+  'remarks.save': 'Save remark',
+  'remarks.saveFailed': 'Could not save the remark. Please try again.',
+  'remarks.delete': 'Delete remark',
+  'remarks.deleteTitle': 'Delete this remark?',
+  'remarks.deleteMessage': 'This cannot be undone.',
+  'remarks.deleteFailed': 'Could not delete the remark. Please try again.',
+  'remarks.by': 'by {name}',
+} as const;

@@ -1,0 +1,179 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useMemo } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text as RNText, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useSchool } from '@teacher/branding';
+import { SchoolMark } from '@teacher/components/school-mark';
+import { ClassTimeline, QuickActions, SectionHeader, type QuickAction } from '@teacher/components/today/today-sections';
+import { TodaySkeleton } from '@teacher/components/today/today-skeleton';
+import { UpNextCard } from '@teacher/components/today/up-next-card';
+import { Text } from '@teacher/components/ui/text';
+import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
+import { useClasses } from '@teacher/features/dashboard/hooks';
+import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
+import { buildDayPeriods, findClassForSlot, periodState, pickUpNext, weekdayKey, type DayPeriod } from '@teacher/features/today/plan';
+import { useNow } from '@teacher/features/today/use-now';
+import { todayIST } from '@teacher/utils/date-ist';
+import { monthName, useLocale, useT, weekdayName, type TKey } from '@teacher/i18n';
+import { PressableScale } from '@teacher/motion/pressable-scale';
+import { Reveal } from '@teacher/motion/reveal';
+import { useAuthStore } from '@teacher/stores/auth-store';
+import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { getFirstName } from '@teacher/utils/format';
+
+function greetingKey(hour: number): TKey {
+  if (hour < 12) return 'dashboard.greeting.morning';
+  if (hour < 17) return 'dashboard.greeting.afternoon';
+  return 'dashboard.greeting.evening';
+}
+
+/** Today: what is next, today's classes, what is waiting, and the four things a teacher does most. */
+export default function TodayScreen() {
+  const router = useRouter();
+  const t = useT();
+  const locale = useLocale();
+  const styles = useStyles(createStyles);
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const school = useSchool();
+  const user = useAuthStore((state) => state.user);
+  const now = useNow();
+  const timetableQuery = useTimetable();
+  const periodsQuery = usePeriods();
+  const classesQuery = useClasses();
+
+  const day = weekdayKey(now);
+  const dayPeriods = useMemo(() => buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day), [timetableQuery.data, periodsQuery.data, day]);
+  const upNext = useMemo(() => pickUpNext(dayPeriods, now), [dayPeriods, now]);
+  const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const todayISO = useMemo(() => todayIST(now), [now]);
+  const takenQuery = useAttendanceTaken(todayISO);
+  const takenClassIds = useMemo(() => takenQuery.data ?? new Set<number>(), [takenQuery.data]);
+  const entries = useMemo(
+    () =>
+      dayPeriods.map((period) => {
+        const classId = findClassForSlot(period.slot, classes)?.id ?? null;
+        return { period, state: periodState(period, now), taken: classId !== null && takenClassIds.has(classId) };
+      }),
+    [dayPeriods, now, classes, takenClassIds]
+  );
+
+  const openAttendance = (period: DayPeriod | null) => {
+    const match = period ? findClassForSlot(period.slot, classes) : null;
+    if (match) router.push({ pathname: '/teacher/(app)/attendance', params: { classId: String(match.id) } });
+    else router.push('/teacher/(app)/attendance');
+  };
+  const openClass = (period: DayPeriod) => {
+    const match = findClassForSlot(period.slot, classes);
+    if (match) router.push(`/teacher/(app)/classes/${match.id}`);
+    else router.push('/teacher/(app)/(tabs)/diary');
+  };
+
+  const upNextClassId = upNext ? findClassForSlot(upNext.period.slot, classes)?.id : undefined;
+  const upNextTaken = upNextClassId !== undefined && takenClassIds.has(upNextClassId);
+  const classParams = upNextClassId === undefined ? undefined : { classId: String(upNextClassId) };
+
+  const actions: QuickAction[] = [
+    { key: 'attendance', label: 'dashboard.action.attendance', icon: 'checkmark-done', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/attendance', params: classParams }) : router.push('/teacher/(app)/attendance')) },
+    { key: 'marks', label: 'dashboard.action.marks', icon: 'document-text', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/marks', params: classParams }) : router.push('/teacher/(app)/marks')) },
+    { key: 'homework', label: 'dashboard.action.homework', icon: 'create', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/assignments/create', params: classParams }) : router.push('/teacher/(app)/assignments/create')) },
+    { key: 'message', label: 'dashboard.action.message', icon: 'chatbubble-ellipses', onPress: () => router.push('/teacher/(app)/(tabs)/messages') },
+  ];
+
+  const loading = timetableQuery.isPending || periodsQuery.isPending;
+  const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching;
+  const refresh = () => {
+    void timetableQuery.refetch();
+    void periodsQuery.refetch();
+    void classesQuery.refetch();
+    void takenQuery.refetch();
+  };
+
+  if (!user) {
+    return null;
+  }
+
+  const firstName = user.full_name ? getFirstName(user.full_name) : '';
+  const dateLine = t('dashboard.date', { weekday: weekdayName(locale, now.getDay()), day: now.getDate(), month: monthName(locale, now.getMonth() + 1) });
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />}
+      >
+        <Reveal index={0} style={styles.header}>
+          <SchoolMark size={40} />
+          <Text variant="label" numberOfLines={1} style={styles.schoolName}>
+            {school.name}
+          </Text>
+          <PressableScale accessibilityRole="button" accessibilityLabel={t('dashboard.notifications')} hitSlop={4} onPress={() => router.push('/teacher/(app)/notifications')} style={styles.bell}>
+            <Ionicons name="notifications-outline" size={20} color={colors.ink} />
+          </PressableScale>
+        </Reveal>
+
+        <Reveal index={1} style={styles.greeting}>
+          <RNText maxFontSizeMultiplier={1.2} style={styles.greetingTitle}>
+            {t(greetingKey(now.getHours()))}
+            {firstName ? `, ${firstName}` : ''}
+          </RNText>
+          <Text variant="caption">{dateLine}</Text>
+        </Reveal>
+
+        {loading ? (
+          <TodaySkeleton />
+        ) : (
+          <>
+            <Reveal index={2}>
+              {upNext ? (
+                <UpNextCard upNext={upNext} taken={upNextTaken} onTakeAttendance={() => openAttendance(upNext.period)} />
+              ) : (
+                <View style={styles.doneCard}>
+                  <View style={styles.doneIcon}>
+                    <Ionicons name={dayPeriods.length > 0 ? 'checkmark-done' : 'sunny'} size={26} color={colors.goodFg} />
+                  </View>
+                  <Text variant="title">{t(dayPeriods.length > 0 ? 'dashboard.allDone.title' : 'dashboard.noClasses.title')}</Text>
+                  <Text variant="caption" style={styles.centered}>
+                    {t(dayPeriods.length > 0 ? 'dashboard.allDone.message' : 'dashboard.noClasses.message')}
+                  </Text>
+                </View>
+              )}
+            </Reveal>
+
+            <View>
+              <Reveal index={3}>
+                <SectionHeader title={t('dashboard.timeline.title')} countText={dayPeriods.length > 0 ? t('dashboard.timeline.count', { count: dayPeriods.length }) : undefined} />
+              </Reveal>
+              {timetableQuery.isError || periodsQuery.isError ? (
+                <Text variant="caption">{t('dashboard.timeline.error')}</Text>
+              ) : dayPeriods.length > 0 ? (
+                <ClassTimeline entries={entries} onOpen={openClass} />
+              ) : null}
+            </View>
+
+            <Reveal index={4}>
+              <QuickActions actions={actions} />
+            </Reveal>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const createStyles = ({ colors, shadow }: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.bg },
+    content: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.huge, gap: spacing.xxl },
+    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    schoolName: { flex: 1 },
+    bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow.card },
+    greeting: { gap: 4 },
+    greetingTitle: { ...fonts.semibold, fontSize: 28, lineHeight: 33, letterSpacing: -0.6, color: colors.ink },
+    doneCard: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxxl, paddingHorizontal: spacing.xl, backgroundColor: colors.card, borderRadius: radius.hero, ...shadow.card },
+    doneIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.goodBg, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
+    centered: { textAlign: 'center' },
+  });

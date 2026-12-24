@@ -1,0 +1,25 @@
+import type { communication } from '../en/communication';
+
+export const communicationHi: Record<keyof typeof communication, string> = {
+  'communication.title': 'सूचना भेजें',
+  'communication.subtitle': 'अभिभावकों या विद्यार्थियों को बताएँ कि स्कूल में क्या हो रहा है।',
+  'communication.sendTo': 'किसे भेजें',
+  'communication.audience.parents': 'अभिभावक',
+  'communication.audience.students': 'विद्यार्थी',
+  'communication.audience.all': 'सभी',
+  'communication.titleLabel': 'शीर्षक',
+  'communication.titlePlaceholder': 'जैसे शुक्रवार को खेल दिवस',
+  'communication.messageLabel': 'संदेश',
+  'communication.messagePlaceholder': 'लिखें कि अभिभावकों को क्या जानना ज़रूरी है',
+  'communication.titleRequired': 'शीर्षक जोड़ें',
+  'communication.titleTooLong': 'शीर्षक {max} अक्षरों से छोटा रखें',
+  'communication.messageRequired': 'संदेश लिखें',
+  'communication.messageTooLong': 'संदेश {max} अक्षरों से छोटा रखें',
+  'communication.send': 'सूचना भेजें',
+  'communication.sentTitle': 'सूचना भेज दी गई',
+  'communication.sentMessage': 'अब यह चुने गए लोगों को दिख रही है।',
+  'communication.sendFailed': 'भेज नहीं सके',
+  'communication.errorForbidden': 'आपके खाते को सूचना भेजने की अनुमति नहीं है। स्कूल एडमिन से अपनी भूमिका के लिए इसे चालू करवाएँ।',
+  'communication.errorNetwork': 'स्कूल से संपर्क नहीं हो सका। इंटरनेट जाँचें और फिर कोशिश करें।',
+  'communication.errorGeneric': 'सूचना नहीं भेज सके। कृपया फिर से कोशिश करें।',
+};

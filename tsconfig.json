@@ -1,0 +1,30 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "types": [
+      "jest"
+    ],
+    "paths": {
+      "@teacher/*": [
+        "./src/teacher/*"
+      ],
+      "@parent/*": [
+        "./src/parent/*"
+      ],
+      "@staff/*": [
+        "./src/staff/*"
+      ],
+      "@shared/*": [
+        "./src/shared/*"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ]
+}

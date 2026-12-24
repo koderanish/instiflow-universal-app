@@ -1,0 +1,30 @@
+import type { classes } from '../en/classes';
+
+export const classesHi: Record<keyof typeof classes, string> = {
+  'classes.title': 'मेरी कक्षाएँ',
+  'classes.subtitle': 'कक्षा खोलने के लिए टैप करें',
+  'classes.search': 'कक्षाएँ खोजें',
+  'classes.searchPlaceholder': 'नाम, सेक्शन या कोड से खोजें',
+  'classes.loading': 'कक्षाएँ लोड हो रही हैं…',
+  'classes.noMatch': '"{query}" से मेल खाती कोई कक्षा नहीं।',
+  'classes.emptyTitle': 'कोई कक्षा नहीं',
+  'classes.empty': "आपको अभी कोई क्लास नहीं दी गई है। स्कूल एडमिन से कहें कि वे Timetable → Assign Teachers में आपको क्लास दें।",
+  'classes.students_one': '{count} विद्यार्थी',
+  'classes.students_other': '{count} विद्यार्थी',
+  'classes.badge.classTeacher': 'क्लास टीचर',
+  'classes.badge.classTeacherSection': 'क्लास टीचर · {section}',
+  'classes.badge.subjects': 'विषय: {names}',
+
+  'classes.detail.title': 'कक्षा',
+  'classes.detail.invalid': 'यह कक्षा लिंक मान्य नहीं है।',
+  'classes.detail.tab.students': 'विद्यार्थी',
+  'classes.detail.module.attendance': 'उपस्थिति',
+  'classes.detail.module.marks': 'अंक',
+  'classes.detail.module.classlog': 'क्लास लॉग',
+  'classes.detail.loadingStudents': 'विद्यार्थी लोड हो रहे हैं…',
+  'classes.detail.noStudents': 'इस कक्षा में अभी कोई विद्यार्थी नहीं है।',
+  'classes.detail.mySection': 'मेरा सेक्शन: {section}',
+  'classes.detail.teaching': 'पढ़ाना',
+  'classes.detail.homework': 'होमवर्क',
+  'classes.detail.seeAll': 'सभी देखें',
+};

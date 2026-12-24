@@ -1,0 +1,327 @@
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { create } from 'zustand';
+
+import { apiClient as parentClient } from '@parent/api/services';
+import { queryClient as parentQueryClient } from '@parent/providers/query-provider';
+import { apiClient as staffClient } from '@staff/api/services';
+import { queryClient as staffQueryClient } from '@staff/lib/query-client';
+import { apiClient as teacherClient, authApi as teacherAuthApi } from '@teacher/api/services';
+import { secureTokenStorage } from '@teacher/api/token-storage';
+import { clearSavedAttendance } from '@teacher/features/attendance/saved';
+import { clearMarksChoice } from '@teacher/features/marks/choice';
+import { currentT } from '@teacher/i18n';
+import { queryClient as teacherQueryClient } from '@teacher/lib/query-client';
+import type { AuthUser, LoginCredentials, LoginResponse } from '@teacher/types/auth';
+
+import { getAvailableRoles, type AppRole } from '../auth/roles';
+import { SCHOOL } from '../config/school';
+import { SHARED_STORAGE_KEYS } from '../constants/storage-keys';
+
+export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'unauthenticated';
+
+interface AuthState {
+  status: AuthStatus;
+  user: AuthUser | null;
+  /** Which experience the signed-in account is using. Null means the account has several roles and must choose. */
+  activeRole: AppRole | null;
+  loginError: string | null;
+  requiresSchoolCode: boolean;
+
+  restoreSession: () => Promise<void>;
+  login: (credentials: LoginCredentials) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  handleSessionExpired: () => void;
+  clearLoginError: () => void;
+  selectRole: (role: AppRole) => void;
+}
+
+function getWebSessionStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+const isWeb = Platform.OS === 'web';
+
+async function persistUser(user: AuthUser): Promise<void> {
+  const raw = JSON.stringify(user);
+  if (isWeb) {
+    getWebSessionStorage()?.setItem(SHARED_STORAGE_KEYS.user, raw);
+    return;
+  }
+  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.user, raw);
+}
+
+async function clearPersistedUser(): Promise<void> {
+  if (isWeb) {
+    getWebSessionStorage()?.removeItem(SHARED_STORAGE_KEYS.user);
+    return;
+  }
+  await SecureStore.deleteItemAsync(SHARED_STORAGE_KEYS.user).catch(() => undefined);
+}
+
+async function readPersistedUser(): Promise<AuthUser | null> {
+  try {
+    const raw = isWeb
+      ? (getWebSessionStorage()?.getItem(SHARED_STORAGE_KEYS.user) ?? null)
+      : await SecureStore.getItemAsync(SHARED_STORAGE_KEYS.user);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed !== null && typeof parsed === 'object') {
+      const candidate = parsed as Partial<Record<keyof AuthUser, unknown>>;
+      // Postgres BIGINTs arrive as strings from the API (id: "7"); accept both shapes.
+      const validId =
+        typeof candidate.id === 'number' ||
+        (typeof candidate.id === 'string' && /^\d+$/.test(candidate.id));
+      if (validId && typeof candidate.email === 'string' && Array.isArray(candidate.roles)) {
+        return parsed as AuthUser;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function persistActiveRole(role: AppRole): Promise<void> {
+  if (isWeb) {
+    getWebSessionStorage()?.setItem(SHARED_STORAGE_KEYS.activeRole, role);
+    return;
+  }
+  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.activeRole, role).catch(() => undefined);
+}
+
+async function clearPersistedActiveRole(): Promise<void> {
+  if (isWeb) {
+    getWebSessionStorage()?.removeItem(SHARED_STORAGE_KEYS.activeRole);
+    return;
+  }
+  await SecureStore.deleteItemAsync(SHARED_STORAGE_KEYS.activeRole).catch(() => undefined);
+}
+
+async function readPersistedActiveRole(): Promise<AppRole | null> {
+  try {
+    const raw = isWeb
+      ? (getWebSessionStorage()?.getItem(SHARED_STORAGE_KEYS.activeRole) ?? null)
+      : await SecureStore.getItemAsync(SHARED_STORAGE_KEYS.activeRole);
+    return raw === 'teacher' || raw === 'parent' || raw === 'staff' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Drops every role's cached server data and in-memory UI memory after a session ends. */
+function clearRoleCaches(): void {
+  teacherQueryClient.clear();
+  parentQueryClient.clear();
+  staffQueryClient.clear();
+  clearSavedAttendance();
+  clearMarksChoice();
+}
+
+async function wipeLocalSession(): Promise<void> {
+  await secureTokenStorage.clearTokens().catch(() => undefined);
+  await Promise.all([clearPersistedUser(), clearPersistedActiveRole()]);
+  clearRoleCaches();
+}
+
+type ErrorShape = {
+  status?: number;
+  requiresInstitution?: boolean;
+  isNetworkError?: boolean;
+  isTimeout?: boolean;
+};
+
+function asErrorShape(error: unknown): ErrorShape {
+  return typeof error === 'object' && error !== null ? (error as ErrorShape) : {};
+}
+
+function messageForLoginError(error: unknown): { message: string; requiresSchoolCode: boolean } {
+  const t = currentT();
+  const shape = asErrorShape(error);
+  if (shape.requiresInstitution || shape.status === 409) {
+    return { message: t('auth.error.multipleSchools'), requiresSchoolCode: true };
+  }
+  if (shape.status === 401) {
+    return { message: t('auth.error.badCredentials'), requiresSchoolCode: false };
+  }
+  if (shape.isNetworkError || shape.isTimeout || shape.status === 0) {
+    return { message: t('auth.error.network'), requiresSchoolCode: false };
+  }
+  return { message: t('auth.error.generic'), requiresSchoolCode: false };
+}
+
+function roleForUserOrNull(user: AuthUser, current: AppRole | null): AppRole | null {
+  const available = getAvailableRoles(user);
+  if (current && available.includes(current)) return current;
+  return available.length === 1 ? (available[0] ?? null) : null;
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
+  status: 'idle',
+  user: null,
+  activeRole: null,
+  loginError: null,
+  requiresSchoolCode: false,
+
+  restoreSession: async () => {
+    if (get().status === 'restoring') return;
+    set({ status: 'restoring' });
+
+    const [hasAccessToken, persistedUser, persistedRole] = await Promise.all([
+      secureTokenStorage.getAccessToken(),
+      readPersistedUser(),
+      readPersistedActiveRole(),
+    ]);
+
+    if (!hasAccessToken || !persistedUser || getAvailableRoles(persistedUser).length === 0) {
+      await Promise.all([clearPersistedUser(), clearPersistedActiveRole()]);
+      set({ status: 'unauthenticated', user: null, activeRole: null });
+      return;
+    }
+
+    set({
+      status: 'authenticated',
+      user: persistedUser,
+      activeRole: roleForUserOrNull(persistedUser, persistedRole),
+    });
+
+    // Background revalidation. Transient network failures keep the persisted session in place.
+    try {
+      const user = await teacherAuthApi.me();
+      if (user === undefined) return;
+      const available = getAvailableRoles(user);
+      if (available.length === 0) {
+        await get().logout();
+        return;
+      }
+      const activeRole = roleForUserOrNull(user, get().activeRole);
+      set({ user, activeRole });
+      await persistUser(user);
+      if (activeRole) await persistActiveRole(activeRole);
+      else await clearPersistedActiveRole();
+    } catch {
+      // Keep the persisted session; transient connectivity issues must not silently log users out.
+    }
+  },
+
+  login: async (credentials) => {
+    set({ loginError: null, requiresSchoolCode: false });
+    clearRoleCaches();
+
+    let response: LoginResponse;
+    try {
+      response = await teacherAuthApi.login({
+        email: credentials.email.trim(),
+        password: credentials.password,
+        schoolCode: credentials.schoolCode?.trim() || SCHOOL.code,
+      });
+    } catch (error) {
+      if (__DEV__) console.log('[login] failed:', error);
+      const { message, requiresSchoolCode } = messageForLoginError(error);
+      set({ loginError: message, requiresSchoolCode });
+      throw new Error(message);
+    }
+
+    const { user, token, refreshToken } = response;
+    const available = getAvailableRoles(user);
+    if (available.length === 0) {
+      const message =
+        'This account does not have access to the school app. Please contact the school office.';
+      set({ loginError: message });
+      throw new Error(message);
+    }
+
+    await secureTokenStorage.storeTokens({ token, refreshToken });
+    await persistUser(user);
+
+    const activeRole = available.length === 1 ? (available[0] ?? null) : null;
+    if (activeRole) await persistActiveRole(activeRole);
+    else await clearPersistedActiveRole();
+
+    set({ status: 'authenticated', user, activeRole, loginError: null, requiresSchoolCode: false });
+  },
+
+  logout: async () => {
+    const activeRole = get().activeRole;
+
+    // Stop role-specific native work while the access token is still valid.
+    try {
+      if (activeRole === 'teacher') {
+        const { unregisterPush } = await import('@teacher/notifications/service');
+        await unregisterPush();
+      } else if (activeRole === 'parent') {
+        const { unregisterPush } = await import('@parent/notifications/service');
+        await unregisterPush();
+      }
+    } catch {
+      // Push cleanup is best effort.
+    }
+    try {
+      const { stopTrip } = await import('@staff/tracking/trip');
+      await stopTrip();
+    } catch {
+      // No staff trip was running or location modules are unavailable on this platform.
+    }
+
+    try {
+      await teacherAuthApi.logout();
+    } catch {
+      // An expired/invalid session is still a successful local logout.
+    }
+
+    await wipeLocalSession();
+    set({
+      status: 'unauthenticated',
+      user: null,
+      activeRole: null,
+      loginError: null,
+      requiresSchoolCode: false,
+    });
+  },
+
+  refreshProfile: async () => {
+    try {
+      const user = await teacherAuthApi.me();
+      if (user === undefined) return;
+      const available = getAvailableRoles(user);
+      if (available.length === 0) {
+        await get().logout();
+        return;
+      }
+      const activeRole = roleForUserOrNull(user, get().activeRole);
+      set({ user, activeRole });
+      await persistUser(user);
+      if (activeRole) await persistActiveRole(activeRole);
+      else await clearPersistedActiveRole();
+    } catch {
+      // Profile refresh is best effort.
+    }
+  },
+
+  handleSessionExpired: () => {
+    if (get().status !== 'authenticated') return;
+    set({ status: 'unauthenticated', user: null, activeRole: null });
+    void wipeLocalSession();
+    void import('@staff/tracking/trip').then(({ stopTrip }) => stopTrip()).catch(() => undefined);
+  },
+
+  clearLoginError: () => set({ loginError: null, requiresSchoolCode: false }),
+
+  selectRole: (role) => {
+    const available = getAvailableRoles(get().user);
+    if (!available.includes(role)) return;
+    set({ activeRole: role });
+    void persistActiveRole(role);
+  },
+}));
+
+// All role API clients share the same session and must all expire the same signed-in state.
+teacherClient.setSessionExpiredHandler(() => useAuthStore.getState().handleSessionExpired());
+parentClient.setSessionExpiredHandler(() => useAuthStore.getState().handleSessionExpired());
+staffClient.setSessionExpiredHandler(() => useAuthStore.getState().handleSessionExpired());

@@ -1,0 +1,42 @@
+import { ApiClient } from '../client';
+import { secureTokenStorage } from '../token-storage';
+import { createAuthService } from './auth.service';
+import { createClassesService } from './classes.service';
+import { createExamsService } from './exams.service';
+import { createNoticesService } from './notices.service';
+import { createStudentsService } from './students.service';
+import { createTimetableService } from './timetable.service';
+import { createAttendanceService } from './attendance.service';
+import { createResultsService } from './results.service';
+import { createSyllabusService } from './syllabus.service';
+import { createAssignmentsService } from './assignments.service';
+import { createClassLogsService } from './class-logs.service';
+import { createAttendanceHistoryService } from './attendance-history.service';
+import { createLeaveService } from './leave.service';
+import { createStudentInsightsService } from './student-insights.service';
+import { createInboxService } from './inbox.service';
+import { createPushService } from './push.service';
+import { createPayService } from './pay.service';
+
+export const apiClient = new ApiClient({ tokens: secureTokenStorage });
+
+export const authApi = createAuthService(apiClient);
+export const classesApi = createClassesService(apiClient);
+export const examsApi = createExamsService(apiClient);
+export const noticesApi = createNoticesService(apiClient);
+export const studentsApi = createStudentsService(apiClient);
+export const timetableApi = createTimetableService(apiClient);
+export const attendanceApi = createAttendanceService(apiClient);
+export const attendanceHistoryApi = createAttendanceHistoryService(apiClient);
+export const resultsApi = createResultsService(apiClient);
+export const syllabusApi = createSyllabusService(apiClient);
+export const assignmentsApi = createAssignmentsService(apiClient);
+export const classLogsApi = createClassLogsService(apiClient);
+export const leaveApi = createLeaveService(apiClient);
+export const studentInsightsApi = createStudentInsightsService(apiClient);
+export const inboxApi = createInboxService(apiClient);
+export const pushApi = createPushService(apiClient);
+export const payApi = createPayService(apiClient);
+
+export { ApiError } from '../client';
+export type { RequestOptions, SessionTokenProvider } from '../client';

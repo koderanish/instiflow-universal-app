@@ -1,0 +1,23 @@
+/** Teacher-facing wording for failed requests. Key prefix: `errors.` */
+export const errors = {
+  'errors.offlineTitle': 'No connection',
+  'errors.offlineBody': 'You appear to be offline or the server is unreachable. Check your connection and try again.',
+  'errors.sessionTitle': 'Session expired',
+  'errors.sessionBody': 'Your session has expired. Please sign in again.',
+  'errors.forbiddenTitle': 'Not allowed',
+  'errors.forbiddenBody': "Your account doesn't have permission to view this. Contact your school administrator if you believe this is a mistake.",
+  'errors.notClassTeacherTitle': 'Only the class teacher marks attendance',
+  'errors.notClassTeacherBody': 'Attendance for this class can only be marked by its class teacher. Contact your school administrator if this should be you.',
+  'errors.notFoundTitle': 'Not found',
+  'errors.notFoundBody': "This item no longer exists or isn't available to you.",
+  'errors.conflictTitle': 'Conflict',
+  'errors.conflictBody': 'This record was changed by someone else. Refresh and try again.',
+  'errors.tooManyTitle': 'Too many attempts',
+  'errors.tooManyBody': 'You are doing that too often. Please wait a moment and try again.',
+  'errors.invalidTitle': 'Invalid request',
+  'errors.invalidBody': 'Some of the submitted information was invalid. Please review it and try again.',
+  'errors.serverTitle': 'Server error',
+  'errors.serverBody': 'The school server is having trouble right now. Please try again shortly.',
+  'errors.genericTitle': 'Something went wrong',
+  'errors.genericBody': 'An unexpected problem occurred. Please try again.',
+} as const;

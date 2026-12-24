@@ -1,0 +1,31 @@
+import { attendancehistoryHi } from './attendancehistory';
+import { examscheduleHi } from './examschedule';
+import type { en } from '../en';
+
+import { assignmentsHi } from './assignments';
+import { attendanceHi } from './attendance';
+import { authHi } from './auth';
+import { classesHi } from './classes';
+import { classlogHi } from './classlog';
+import { commonHi } from './common';
+import { communicationHi } from './communication';
+import { dashboardHi } from './dashboard';
+import { errorsHi } from './errors';
+import { examsHi } from './exams';
+import { helpHi } from './help';
+import { leaveHi } from './leave';
+import { marksHi } from './marks';
+import { notificationsHi } from './notifications';
+import { payHi } from './pay';
+import { profileHi } from './profile';
+import { remarksHi } from './remarks';
+import { inboxHi } from './inbox';
+import { pushHi } from './push';
+import { resultsHi } from './results';
+import { scheduleHi } from './schedule';
+import { settingsHi } from './settings';
+import { studentsHi } from './students';
+import { studentattendanceHi } from './studentattendance';
+import { syllabusHi } from './syllabus';
+
+export const hi: Record<keyof typeof en, string> = { ...commonHi, ...authHi, ...errorsHi, ...settingsHi, ...dashboardHi, ...classesHi, ...studentsHi, ...attendanceHi, ...marksHi, ...examsHi, ...resultsHi, ...assignmentsHi, ...scheduleHi, ...notificationsHi, ...communicationHi, ...classlogHi, ...syllabusHi, ...profileHi, ...payHi, ...helpHi, ...leaveHi, ...remarksHi, ...studentattendanceHi, ...attendancehistoryHi, ...examscheduleHi, ...inboxHi, ...pushHi };

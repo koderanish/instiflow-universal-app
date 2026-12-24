@@ -1,0 +1,131 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+import school from './school.config.json';
+
+type AppEnv = 'development' | 'staging' | 'production';
+
+/** EAS build profiles set EXPO_PUBLIC_APP_ENV (and APP_ENV) — see eas.json. */
+function resolveAppEnv(raw: string | undefined): AppEnv {
+  switch (raw) {
+    case 'production':
+      return 'production';
+    case 'staging':
+    case 'preview':
+      return 'staging';
+    default:
+      return 'development';
+  }
+}
+
+const APP_ENV = resolveAppEnv(process.env.EXPO_PUBLIC_APP_ENV ?? process.env.APP_ENV);
+
+/** Non-production builds get their own id, scheme and name so they install side by side. */
+const VARIANTS: Record<AppEnv, { idSuffix: string; schemeSuffix: string; nameSuffix: string }> = {
+  development: { idSuffix: '.dev', schemeSuffix: 'dev', nameSuffix: ' (Dev)' },
+  staging: { idSuffix: '.preview', schemeSuffix: 'preview', nameSuffix: ' (Preview)' },
+  production: { idSuffix: '', schemeSuffix: '', nameSuffix: '' },
+};
+
+const variant = VARIANTS[APP_ENV];
+const bundleIdentifier = `${school.bundleId}${variant.idSuffix}`;
+
+/**
+ * Google Maps key for the live bus map on Android builds. Optional: without it the app still builds and
+ * the map screen shows its text-only fallback on Android. Expo Go and iOS (Apple Maps) need no key.
+ */
+const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY?.trim() || undefined;
+
+// Never invent these: they come from `eas init` and are provided as env vars.
+const projectId = process.env.EAS_PROJECT_ID?.trim() || undefined;
+const owner = process.env.EAS_OWNER?.trim() || undefined;
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: `${school.name}${variant.nameSuffix}`,
+  slug: school.slug,
+  version: '1.0.0',
+  orientation: 'portrait',
+  icon: './assets/images/icon.png',
+  scheme: `instiflow${variant.schemeSuffix}`,
+  userInterfaceStyle: 'light',
+  ...(owner ? { owner } : {}),
+  ...(projectId
+    ? {
+        runtimeVersion: { policy: 'appVersion' as const },
+        updates: { url: `https://u.expo.dev/${projectId}` },
+      }
+    : {}),
+  ios: {
+    bundleIdentifier,
+    supportsTablet: false,
+    infoPlist: {
+      NSCameraUsageDescription: 'Scan the school gate QR code to mark attendance.',
+      NSLocationWhenInUseUsageDescription:
+        'Share the bus location with parents while a trip is running.',
+      NSLocationAlwaysAndWhenInUseUsageDescription:
+        'Keep sharing the bus location with parents when the screen is off during a trip.',
+      UIBackgroundModes: ['location'],
+    },
+  },
+  android: {
+    package: bundleIdentifier,
+    adaptiveIcon: {
+      backgroundColor: school.accent,
+      foregroundImage: './assets/images/android-icon-foreground.png',
+      backgroundImage: './assets/images/android-icon-background.png',
+      monochromeImage: './assets/images/android-icon-monochrome.png',
+    },
+    predictiveBackGestureEnabled: false,
+    permissions: [
+      'CAMERA',
+      'ACCESS_COARSE_LOCATION',
+      'ACCESS_FINE_LOCATION',
+      'ACCESS_BACKGROUND_LOCATION',
+      'FOREGROUND_SERVICE',
+      'FOREGROUND_SERVICE_LOCATION',
+      'POST_NOTIFICATIONS',
+    ],
+    ...(GOOGLE_MAPS_API_KEY ? { config: { googleMaps: { apiKey: GOOGLE_MAPS_API_KEY } } } : {}),
+  },
+  web: {
+    output: 'single',
+    favicon: './assets/images/favicon.png',
+  },
+  plugins: [
+    'expo-router',
+    'expo-secure-store',
+    ['expo-camera', { cameraPermission: 'Scan the school gate QR code to mark attendance.' }],
+    [
+      'expo-location',
+      {
+        locationAlwaysAndWhenInUsePermission:
+          'Keep sharing the bus location with parents when the screen is off during a trip.',
+        isAndroidBackgroundLocationEnabled: true,
+        isAndroidForegroundServiceEnabled: true,
+      },
+    ],
+    [
+      'expo-notifications',
+      {
+        color: school.accent,
+        defaultChannel: 'default',
+      },
+    ],
+    [
+      'expo-splash-screen',
+      {
+        backgroundColor: '#FAF7F4',
+        image: './assets/images/splash-icon.png',
+        imageWidth: 140,
+      },
+    ],
+  ],
+  experiments: {
+    typedRoutes: true,
+  },
+  extra: {
+    appEnv: APP_ENV,
+    googleMapsConfigured: GOOGLE_MAPS_API_KEY !== undefined,
+    ...(projectId ? { eas: { projectId } } : {}),
+  },
+});

@@ -1,0 +1,25 @@
+/** Students list and student profile. Key prefix: `students.` */
+export const students = {
+  'students.title': 'Students',
+  'students.search': 'Search students',
+  'students.searchPlaceholder': 'Search by name or admission no.',
+  'students.loading': 'Loading students…',
+  'students.noneTitle': 'No students found',
+  'students.noMatch': 'No results matching "{query}". Try a different name.',
+  'students.loadMore': 'Load more',
+  'students.none': 'No students are enrolled in your school yet.',
+  'students.clearFilter': 'Clear filter',
+  'students.noAdmission': 'No admission no.',
+
+  'students.profile.title': 'Student',
+  'students.profile.loading': 'Loading student…',
+  'students.profile.class': 'Class {id}',
+  'students.profile.admission': 'Admission',
+  'students.profile.admissionNo': 'Admission no',
+  'students.profile.gender': 'Gender',
+  'students.profile.dob': 'Date of birth',
+  'students.profile.status': 'Status',
+  'students.profile.recentMarks': 'Recent marks',
+  'students.profile.average': 'Average',
+  'students.profile.noMarks': 'No marks recorded yet.',
+} as const;
