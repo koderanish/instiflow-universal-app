@@ -35,6 +35,7 @@ describe('parsePushData', () => {
     expect(parsePushData({ route: '/(app)/(tabs)/inbox' }).route).toBe(
       '/parent/(app)/(tabs)/inbox',
     );
+    expect(parsePushData({ route: '/(app)' }).route).toBe('/parent/(app)/(tabs)');
   });
 
   it('never lets an unknown or odd route through', () => {

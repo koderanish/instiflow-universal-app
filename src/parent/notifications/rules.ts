@@ -46,6 +46,7 @@ const MAX_TYPE_LENGTH = 40;
  * (for example `/(app)/attendance`). Translate those before the allow-list check.
  */
 function normalizeRoute(value: unknown): AllowedRoute | null {
+  if (value === '/(app)') return '/parent/(app)/(tabs)';
   const candidate =
     typeof value === 'string' && value.startsWith('/(app)/') ? `/parent${value}` : value;
   return isAllowedRoute(candidate) ? candidate : null;
