@@ -52,7 +52,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...(projectId
     ? {
         runtimeVersion: { policy: 'appVersion' as const },
-        updates: { url: `https://u.expo.dev/${projectId}` },
+        updates: {
+          url: `https://u.expo.dev/${projectId}`,
+          enabled: true,
+          checkAutomatically: 'ON_LOAD' as const,
+          fallbackToCacheTimeout: 0,
+        },
       }
     : {}),
   ios: {
