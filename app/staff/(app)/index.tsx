@@ -313,6 +313,7 @@ export default function TodayScreen() {
     void attendance.refetch();
     void duties.refetch();
     void wallet.refetch();
+    void useAuthStore.getState().refreshProfile();
     if (driver) void route.refetch();
   };
 

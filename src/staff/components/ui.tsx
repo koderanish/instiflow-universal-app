@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 
+import { isUsableLogo } from '@staff/branding/rules';
 import { SCHOOL } from '@staff/config/school';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -106,16 +107,45 @@ export function IconTile({ name, tone = 'accent' }: { name: IconName; tone?: Ton
   );
 }
 
-/** The school's logo tile. Shows the logged-in institution's code/initials, falling back to compiled config. */
+/** The school's logo tile. Shows the logged-in institution's logo if set, otherwise its code/initials. */
 export function BrandMark({ size = 36 }: { size?: number }) {
   const { colors } = useTheme();
   const institution = useAuthStore((s) => s.user?.institution);
+  const [failed, setFailed] = useState(false);
+  const rawLogo = institution?.logo_url?.trim();
+  const logoUrl = !failed && isUsableLogo(rawLogo) ? rawLogo : null;
   const code = institution?.code?.trim() || SCHOOL.shortName;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [rawLogo]);
+
   return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.33, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: fonts.display, fontSize: size * 0.36, color: colors.accentInk }} numberOfLines={1}>
-        {code.slice(0, 4)}
-      </Text>
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.33,
+        backgroundColor: logoUrl ? '#FFFFFF' : colors.accentTint,
+        borderWidth: logoUrl ? 1 : 0,
+        borderColor: colors.border,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      {logoUrl ? (
+        <Image
+          source={{ uri: logoUrl }}
+          resizeMode="contain"
+          style={{ width: size * 0.82, height: size * 0.82 }}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <Text style={{ fontFamily: fonts.display, fontSize: size * 0.36, color: colors.accentInk }} numberOfLines={1}>
+          {code.slice(0, 4)}
+        </Text>
+      )}
     </View>
   );
 }
