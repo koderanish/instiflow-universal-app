@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, TextInput, View, type StyleProp, t
 
 import { SCHOOL } from '@staff/config/school';
 import { PressableScale } from '@staff/motion/pressable-scale';
+import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, radius, useStyles, useTheme, type Theme } from '@staff/theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -105,23 +106,52 @@ export function IconTile({ name, tone = 'accent' }: { name: IconName; tone?: Ton
   );
 }
 
-/** The school's logo tile. Shows the school's initials; a compiled-in logo can replace it later. */
+/** The school's logo tile. Shows the logged-in institution's code/initials, falling back to compiled config. */
 export function BrandMark({ size = 36 }: { size?: number }) {
   const { colors } = useTheme();
+  const institution = useAuthStore((s) => s.user?.institution);
+  const code = institution?.code?.trim() || SCHOOL.shortName;
   return (
     <View style={{ width: size, height: size, borderRadius: size * 0.33, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: fonts.display, fontSize: size * 0.4, color: colors.accentInk }}>{SCHOOL.shortName}</Text>
+      <Text style={{ fontFamily: fonts.display, fontSize: size * 0.36, color: colors.accentInk }} numberOfLines={1}>
+        {code.slice(0, 4)}
+      </Text>
     </View>
   );
 }
 
 export function BrandRow() {
+  const institution = useAuthStore((s) => s.user?.institution);
+  const name = institution?.name?.trim() || SCHOOL.name;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <BrandMark />
-      <AppText variant="heading" style={{ fontSize: 15 }}>
-        {SCHOOL.name}
+      <AppText variant="heading" style={{ fontSize: 15, flex: 1 }} numberOfLines={1}>
+        {name}
       </AppText>
+    </View>
+  );
+}
+
+export function OfflineBanner() {
+  const { colors } = useTheme();
+  return (
+    <View
+      accessibilityRole="alert"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        backgroundColor: colors.warnBg,
+        borderRadius: 16,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+      }}
+    >
+      <Ionicons name="cloud-offline-outline" size={18} color={colors.warnFg} />
+      <Text style={{ flex: 1, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, color: colors.warnFg }}>
+        You are offline. Showing saved data until connection returns.
+      </Text>
     </View>
   );
 }

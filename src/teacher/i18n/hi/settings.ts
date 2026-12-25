@@ -3,6 +3,7 @@ import type { settings } from '../en/settings';
 export const settingsHi: Record<keyof typeof settings, string> = {
   'settings.title': 'सेटिंग्स',
   'settings.notifications': 'सूचनाएँ',
+  'settings.gateCheckIn': 'गेट चेक-इन (QR)',
   'settings.myPay': 'मेरी सैलरी',
   'settings.help': 'सहायता',
   'settings.logout': 'लॉग आउट',

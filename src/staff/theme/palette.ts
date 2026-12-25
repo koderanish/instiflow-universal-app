@@ -61,6 +61,32 @@ export const makeLightPalette = (accent: string): Palette => {
   };
 };
 
+/** Warm dark palette matching the Teacher App dark theme so Staff & Teacher share one visual system. */
+export const makeDarkPalette = (accent: string): Palette => {
+  const base = safeAccent(accent);
+  return {
+    bg: '#141210',
+    card: '#1E1B18',
+    ink: '#F5EFEA',
+    muted: '#A69D95',
+    faint: '#7E756E',
+    border: '#2D2824',
+    divider: '#25211D',
+    accent: base,
+    onAccent: onColour(base),
+    accentInk: mix(base, '#FFFFFF', 0.35),
+    accentTint: mix(base, '#1E1B18', 0.8),
+    goodBg: '#163024',
+    goodFg: '#6EDB9E',
+    goodDot: '#34C77B',
+    warnBg: '#362712',
+    warnFg: '#F5B959',
+    badBg: '#3A1920',
+    badFg: '#FF7A8F',
+    scrim: 'rgba(0, 0, 0, 0.68)',
+  };
+};
+
 export type Shadows = {
   card: {
     shadowColor: string;

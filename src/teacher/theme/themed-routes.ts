@@ -36,6 +36,7 @@ export const THEMED_ROUTES: ReadonlySet<string> = new Set<string>([
   'leave',
   'pay',
   'change-password',
+  'self-attendance',
 ]);
 
 /** `settings/index` and `settings` are the same route. */

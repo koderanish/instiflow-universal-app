@@ -55,7 +55,7 @@ export default function MyPayScreen() {
   };
 
   return (
-    <Screen>
+    <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
       <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
         My Pay
       </AppText>

@@ -141,9 +141,17 @@ export default function TodayScreen() {
   const driver = isDriver(user);
   const now = new Date();
   const attendance = useMyAttendance();
+  const route = useMyRoute(driver);
   const name = firstName(attendance.data?.employee.name ?? user?.full_name);
+  const refreshing = attendance.isRefetching || (driver && route.isRefetching);
+
+  const onRefresh = () => {
+    void attendance.refetch();
+    if (driver) void route.refetch();
+  };
+
   return (
-    <Screen>
+    <Screen refreshing={refreshing} onRefresh={onRefresh}>
       <BrandRow />
       <View style={{ marginTop: 6 }}>
         <AppText variant="caption" style={{ fontSize: 14 }}>

@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { AppText, Button, Card, Chip, Row } from '@staff/components/ui';
+import { AppText, Button, Card, Chip, Row, SegmentedControl } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
 import { useMyAttendance } from '@staff/features/staff/hooks';
@@ -11,14 +11,19 @@ import { roleLabel } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, useTheme } from '@staff/theme';
+import { usePrefsStore } from '@teacher/stores/prefs-store';
+import type { ThemeMode } from '@teacher/lib/prefs';
 
 export default function ProfileScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const attendance = useMyAttendance();
+  const themeMode = usePrefsStore((s) => s.themeMode);
+  const setThemeMode = usePrefsStore((s) => s.setThemeMode);
   const [busy, setBusy] = useState(false);
   const name = attendance.data?.employee.name ?? user?.full_name ?? '';
+  const schoolName = user?.institution?.name?.trim() || SCHOOL.name;
 
   const signOut = async () => {
     setBusy(true);
@@ -26,15 +31,15 @@ export default function ProfileScreen() {
   };
 
   return (
-    <Screen>
+    <Screen refreshing={attendance.isRefetching} onRefresh={() => void attendance.refetch()}>
       <View style={{ marginTop: 8 }}>
         <AppText variant="display" style={{ fontSize: 40, lineHeight: 44 }}>
           {name}
         </AppText>
         <Row style={{ marginTop: 12, gap: 10 }}>
           <Chip label={roleLabel(user)} />
-          <AppText muted style={{ fontSize: 14 }}>
-            {SCHOOL.name}
+          <AppText muted style={{ fontSize: 14, flex: 1 }} numberOfLines={1}>
+            {schoolName}
           </AppText>
         </Row>
         {user?.email ? (
@@ -60,6 +65,18 @@ export default function ProfileScreen() {
           <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>Change password</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
+      </Card>
+      <Card style={{ gap: 10, marginTop: 8 }}>
+        <AppText variant="label">Appearance</AppText>
+        <SegmentedControl<ThemeMode>
+          options={[
+            { value: 'system', label: 'System' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+          value={themeMode}
+          onChange={(next) => setThemeMode(next)}
+        />
       </Card>
       <View style={{ marginTop: 6 }}>
         <Button label="Sign out" tone="danger" loading={busy} onPress={signOut} />

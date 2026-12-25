@@ -27,6 +27,7 @@ interface LinkRow {
 }
 
 const LINKS: readonly LinkRow[] = [
+  { icon: 'qr-code', label: 'settings.gateCheckIn', href: '/teacher/(app)/self-attendance' },
   { icon: 'notifications', label: 'settings.notifications', href: '/teacher/(app)/notifications' },
   { icon: 'wallet', label: 'settings.myPay', href: '/teacher/(app)/pay' },
   { icon: 'help-circle', label: 'settings.help', href: '/teacher/(app)/help' },

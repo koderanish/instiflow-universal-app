@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { DMSerifDisplay_400Regular } from '@expo-google-fonts/dm-serif-display';
 import {
   HankenGrotesk_400Regular,
@@ -17,8 +18,9 @@ import { TabBar } from '@staff/components/tab-bar';
 import { isDriver } from '@staff/lib/roles';
 import { queryClient } from '@staff/lib/query-client';
 import { ThemeProvider, useTheme } from '@staff/theme';
+import { usePrefsStore } from '@teacher/stores/prefs-store';
 
-/** Staff experience: light-only themed shell with driver trip tracking and staff tabs. */
+/** Staff experience: themed shell with driver trip tracking, shared prefs, and staff tabs. */
 export default function StaffAppLayout() {
   return (
     <ThemeProvider>
@@ -37,9 +39,14 @@ function StaffShell() {
     HankenGrotesk_700Bold,
     DMSerifDisplay_400Regular,
   });
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
+  const restorePrefs = usePrefsStore((state) => state.restore);
+
+  useEffect(() => {
+    void restorePrefs();
+  }, [restorePrefs]);
 
   if (!fontsLoaded) return null;
 
@@ -63,12 +70,13 @@ function StaffShell() {
 
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
         <Tabs.Screen name="index" />
         <Tabs.Screen name="trip" options={driver ? undefined : { href: null }} />
         <Tabs.Screen name="attendance" />
         <Tabs.Screen name="profile" />
+        <Tabs.Screen name="my-pay" options={{ href: null }} />
         <Tabs.Screen name="change-password" options={{ href: null }} />
       </Tabs>
     </>
