@@ -13,5 +13,6 @@ export const roleLabel = (user: AuthUser | null): string => {
   if (!user) return 'Staff';
   if (isDriver(user)) return 'Bus driver';
   const first = user.roles.find((r) => !BLOCKED.includes(r)) ?? 'staff';
+  if (first === 'support_agent') return 'Supporting staff';
   return first.replace(/^custom_/, '').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
 };

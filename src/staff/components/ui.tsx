@@ -170,9 +170,14 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
             onPress={() => !active && onChange(o.value)}
             haptic={active ? false : 'tap'}
             scaleTo={0.98}
-            style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? colors.card : 'transparent' }}
+            style={{ flex: 1, height: 40, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? colors.card : 'transparent' }}
           >
-            <Text style={{ fontFamily: fonts.semibold, fontSize: 14, color: active ? colors.ink : colors.muted }}>{o.label}</Text>
+            <Text
+              numberOfLines={1}
+              style={{ fontFamily: fonts.semibold, fontSize: 14, color: active ? colors.ink : colors.muted, textAlign: 'center', paddingHorizontal: 4 }}
+            >
+              {o.label}
+            </Text>
           </PressableScale>
         );
       })}
