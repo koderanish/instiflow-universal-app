@@ -48,11 +48,18 @@ const MIN_STEP_KM = 0.01;
 export const advanceTrip = (state: TripState, raw: RawFix): TripState => {
   const point = { lat: raw.coords.latitude, lng: raw.coords.longitude };
   const accuracy = raw.coords.accuracy;
-  if (accuracy !== null && accuracy > MAX_ACCURACY_M) return state;
   if (!state.last) return { ...state, last: point };
+  if (accuracy !== null && accuracy > MAX_ACCURACY_M) return { ...state, last: point };
   const step = haversineKm(state.last, point);
   if (step < MIN_STEP_KM) return state;
   return { ...state, distanceKm: state.distanceKm + step, last: point };
+};
+
+/** Human-readable distance to a stop: "140 m away" under 1 km, "2.3 km away" at or above 1 km. */
+export const formatStopDistance = (km: number): string => {
+  if (!Number.isFinite(km) || km < 0) return '';
+  if (km < 1) return `${Math.round(km * 1000)} m away`;
+  return `${km.toFixed(1)} km away`;
 };
 
 export const elapsedMinutes = (startedAt: string, now = new Date()): number => {

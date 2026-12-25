@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 
 import { AppText, BrandRow, Button, Card, Chip, ErrorBanner, IconTile, Loading, Row } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
@@ -12,6 +13,7 @@ import { isDriver, roleLabel } from '@staff/lib/roles';
 import { summarize } from '@staff/lib/summary';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
+import { formatStopDistance, haversineKm, type Point } from '@staff/tracking/rules';
 import { startTrip } from '@staff/tracking/trip';
 import { fonts, useTheme } from '@staff/theme';
 
@@ -59,10 +61,36 @@ function CheckInCard() {
 }
 
 function DriverRoute() {
+  const { colors } = useTheme();
   const route = useMyRoute(true);
   const { trip } = useActiveTrip();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fallbackPos, setFallbackPos] = useState<Point | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || trip?.last) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted') return;
+        const last = await Location.getLastKnownPositionAsync();
+        if (!cancelled && last) {
+          setFallbackPos({ lat: last.coords.latitude, lng: last.coords.longitude });
+        }
+        const cur = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (!cancelled && cur) {
+          setFallbackPos({ lat: cur.coords.latitude, lng: cur.coords.longitude });
+        }
+      } catch {
+        // ignore if GPS is unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [trip?.last]);
 
   if (route.isLoading) return <Card><Loading /></Card>;
   if (route.isError || !route.data) {
@@ -76,6 +104,9 @@ function DriverRoute() {
     );
   }
   const r = route.data;
+  const stops = r.stops ?? [];
+  const driverPos = trip?.last ?? fallbackPos;
+  const nextStop = stops.find((s) => s.status === 'upcoming') ?? null;
 
   const start = async () => {
     setStarting(true);
@@ -87,29 +118,119 @@ function DriverRoute() {
   };
 
   return (
-    <Card style={{ gap: 6 }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <AppText variant="label">Your route</AppText>
-        {r.startTime ? <Chip label={`Morning run · ${formatClock(r.startTime)}`} /> : null}
-      </Row>
-      <AppText variant="title" style={{ marginTop: 6 }}>
-        {r.name}
-      </AppText>
-      <AppText muted>
-        {[r.vehicle, r.stops?.length ? `${r.stops.length} stops` : null, `${r.students} students`].filter(Boolean).join(' · ')}
-      </AppText>
-      {error ? <View style={{ marginTop: 10 }}><ErrorBanner message={error} /></View> : null}
-      <View style={{ marginTop: 16, gap: 12 }}>
-        {trip ? (
-          <Button label="Resume trip" icon="play" height={64} onPress={() => router.push('/staff/trip')} />
-        ) : (
-          <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
-        )}
-        <AppText variant="caption" style={{ textAlign: 'center' }}>
-          Start once, then just drive. Parents see your bus live.
+    <>
+      <Card style={{ gap: 6 }}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <AppText variant="label">Your route</AppText>
+          {r.startTime ? <Chip label={`Morning run · ${formatClock(r.startTime)}`} /> : null}
+        </Row>
+        <AppText variant="title" style={{ marginTop: 6 }}>
+          {r.name}
         </AppText>
-      </View>
-    </Card>
+        <AppText muted>
+          {[r.vehicle, stops.length ? `${stops.length} stops` : null, `${r.students} students`].filter(Boolean).join(' · ')}
+        </AppText>
+        {error ? <View style={{ marginTop: 10 }}><ErrorBanner message={error} /></View> : null}
+        <View style={{ marginTop: 16, gap: 12 }}>
+          {trip ? (
+            <Button label="Resume trip" icon="play" height={64} onPress={() => router.push('/staff/trip')} />
+          ) : (
+            <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
+          )}
+          <AppText variant="caption" style={{ textAlign: 'center' }}>
+            Start once, then just drive. Parents see your bus live.
+          </AppText>
+        </View>
+      </Card>
+
+      {stops.length > 0 ? (
+        <Card>
+          <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <AppText variant="label">Route stops</AppText>
+            <Chip label={`${stops.length} stops`} />
+          </Row>
+          {stops.map((stop, ix) => {
+            const isDeparted = stop.status === 'departed';
+            const isArrived = stop.status === 'arrived';
+            const isNext = nextStop?.id === stop.id;
+            const distKm =
+              driverPos && stop.lat != null && stop.lng != null
+                ? haversineKm(driverPos, { lat: stop.lat, lng: stop.lng })
+                : null;
+            const distLabel =
+              isDeparted
+                ? 'Left'
+                : isArrived
+                ? 'At stop'
+                : distKm != null
+                ? formatStopDistance(distKm)
+                : stop.lat != null && stop.lng != null
+                ? 'Start trip for distance'
+                : 'No GPS pin';
+            const circleBg = isDeparted ? colors.goodBg : isArrived || isNext ? colors.accentTint : colors.border;
+            const circleFg = isDeparted ? colors.goodFg : isArrived || isNext ? colors.accentInk : colors.muted;
+            return (
+              <Row
+                key={stop.id}
+                style={{
+                  paddingVertical: 10,
+                  borderTopWidth: ix === 0 ? 0 : 1,
+                  borderTopColor: colors.border,
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <Row style={{ flex: 1, alignItems: 'center', gap: 10 }}>
+                  <View
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      backgroundColor: circleBg,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {isDeparted ? (
+                      <Ionicons name="checkmark" size={15} color={circleFg} />
+                    ) : (
+                      <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>{ix + 1}</AppText>
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="heading" numberOfLines={1} style={{ fontSize: 14 }}>
+                      {stop.name}
+                    </AppText>
+                    <AppText variant="caption" numberOfLines={1} style={{ marginTop: 1 }}>
+                      {[stop.arrivalTime, stop.landmark].filter(Boolean).join(' · ') || 'Scheduled stop'}
+                    </AppText>
+                  </View>
+                </Row>
+                <Row style={{ alignItems: 'center', gap: 4 }}>
+                  {!isDeparted && distKm != null ? (
+                    <Ionicons
+                      name="navigate-outline"
+                      size={12}
+                      color={distKm <= 0.2 ? colors.goodFg : colors.accentInk}
+                    />
+                  ) : null}
+                  <AppText
+                    style={{
+                      fontSize: 12,
+                      fontFamily: fonts.semibold,
+                      color: isDeparted || (distKm != null && distKm <= 0.2) ? colors.goodFg : distKm != null ? colors.accentInk : colors.muted,
+                    }}
+                  >
+                    {distLabel}
+                  </AppText>
+                </Row>
+              </Row>
+            );
+          })}
+        </Card>
+      ) : null}
+    </>
   );
 }
 

@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 
 import { AppText, Button, Card, Chip, IconTile, Row } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
 import { useActiveTrip, useMarkStopStatus, useMyRoute } from '@staff/features/staff/hooks';
 import { PressableScale } from '@staff/motion/pressable-scale';
-import { elapsedMinutes } from '@staff/tracking/rules';
+import { elapsedMinutes, formatStopDistance, haversineKm, type Point } from '@staff/tracking/rules';
 import { startTrip, stopTrip } from '@staff/tracking/trip';
 import { fonts, useTheme } from '@staff/theme';
 import type { DriverRouteStop } from '@staff/types/staff';
@@ -15,25 +16,47 @@ import type { DriverRouteStop } from '@staff/types/staff';
 function StopRow({
   stop,
   index,
+  driverPos,
+  isNext,
   busy,
+  readOnly,
   onMark,
 }: {
   stop: DriverRouteStop;
   index: number;
+  driverPos: Point | null;
+  isNext: boolean;
   busy: boolean;
+  readOnly?: boolean;
   onMark: (stopId: number, status: 'arrived' | 'departed') => void;
 }) {
   const { colors } = useTheme();
   const isDeparted = stop.status === 'departed';
   const isArrived = stop.status === 'arrived';
 
-  const circleBg = isDeparted ? colors.goodBg : isArrived ? colors.accentTint : colors.border;
-  const circleFg = isDeparted ? colors.goodFg : isArrived ? colors.accentInk : colors.muted;
+  const distanceKm =
+    driverPos && stop.lat != null && stop.lng != null
+      ? haversineKm(driverPos, { lat: stop.lat, lng: stop.lng })
+      : null;
+
+  const distanceLabel =
+    distanceKm != null
+      ? isArrived
+        ? 'At stop'
+        : formatStopDistance(distanceKm)
+      : stop.lat != null && stop.lng != null
+      ? readOnly
+        ? 'Start trip for distance'
+        : 'Locating...'
+      : 'No GPS pin';
+
+  const circleBg = isDeparted ? colors.goodBg : isArrived || isNext ? colors.accentTint : colors.border;
+  const circleFg = isDeparted ? colors.goodFg : isArrived || isNext ? colors.accentInk : colors.muted;
 
   return (
     <Row
       style={{
-        paddingVertical: 10,
+        paddingVertical: 11,
         borderTopWidth: index === 0 ? 0 : 1,
         borderTopColor: colors.border,
         alignItems: 'center',
@@ -59,22 +82,41 @@ function StopRow({
           )}
         </View>
         <View style={{ flex: 1 }}>
-          <AppText variant="heading" numberOfLines={1} style={{ fontSize: 15 }}>
-            {stop.name}
+          <Row style={{ alignItems: 'center', gap: 6 }}>
+            <AppText variant="heading" numberOfLines={1} style={{ fontSize: 15, flexShrink: 1 }}>
+              {stop.name}
+            </AppText>
+            {isNext && !isArrived && !isDeparted ? (
+              <View style={{ backgroundColor: colors.accentTint, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                <AppText style={{ fontSize: 10, fontFamily: fonts.bold, color: colors.accentInk }}>NEXT</AppText>
+              </View>
+            ) : null}
+          </Row>
+          <AppText variant="caption" numberOfLines={1} style={{ marginTop: 2 }}>
+            {[stop.arrivalTime, stop.landmark].filter(Boolean).join(' · ') || 'Scheduled stop'}
           </AppText>
-          <AppText variant="caption" numberOfLines={1} style={{ marginTop: 1 }}>
-            {[
-              stop.arrivalTime,
-              stop.landmark,
-              stop.lat != null && stop.lng != null ? 'Auto GPS' : 'Manual only',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </AppText>
+          {!isDeparted ? (
+            <Row style={{ alignItems: 'center', gap: 4, marginTop: 3 }}>
+              <Ionicons
+                name="navigate-outline"
+                size={12}
+                color={distanceKm != null && distanceKm <= 0.2 ? colors.goodFg : colors.accentInk}
+              />
+              <AppText
+                style={{
+                  fontSize: 12,
+                  fontFamily: fonts.semibold,
+                  color: distanceKm != null && distanceKm <= 0.2 ? colors.goodFg : colors.accentInk,
+                }}
+              >
+                {distanceLabel}
+              </AppText>
+            </Row>
+          ) : null}
         </View>
       </Row>
 
-      {isDeparted ? (
+      {readOnly ? null : isDeparted ? (
         <Chip label="Left" tone="good" />
       ) : isArrived ? (
         <PressableScale
@@ -118,6 +160,31 @@ export default function TripScreen() {
   const markStop = useMarkStopStatus();
   const [starting, setStarting] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [fallbackPos, setFallbackPos] = useState<Point | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || trip?.last) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted') return;
+        const last = await Location.getLastKnownPositionAsync();
+        if (!cancelled && last) {
+          setFallbackPos({ lat: last.coords.latitude, lng: last.coords.longitude });
+        }
+        const cur = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (!cancelled && cur) {
+          setFallbackPos({ lat: cur.coords.latitude, lng: cur.coords.longitude });
+        }
+      } catch {
+        // ignore if GPS is unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [trip?.last]);
 
   const end = async () => {
     setEnding(true);
@@ -127,6 +194,8 @@ export default function TripScreen() {
   };
 
   if (!ready) return <Screen><View /></Screen>;
+
+  const stops = route.data?.stops ?? [];
 
   if (!trip) {
     return (
@@ -150,14 +219,39 @@ export default function TripScreen() {
             }}
           />
         ) : null}
+        {stops.length > 0 ? (
+          <Card>
+            <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <AppText variant="label">Route stops</AppText>
+              <Chip label={`${stops.length} stops`} />
+            </Row>
+            {stops.map((stop, ix) => (
+              <StopRow
+                key={stop.id}
+                stop={stop}
+                index={ix}
+                driverPos={fallbackPos}
+                isNext={ix === 0}
+                busy={false}
+                readOnly
+                onMark={() => undefined}
+              />
+            ))}
+          </Card>
+        ) : null}
         <Button label="Go to Today" onPress={() => router.replace('/staff')} />
       </Screen>
     );
   }
 
+  const driverPos = trip.last ?? fallbackPos;
   const minutes = elapsedMinutes(trip.startedAt);
-  const stops = route.data?.stops ?? [];
   const completedCount = stops.filter((s) => s.status === 'departed').length;
+  const nextStop = stops.find((s) => s.status === 'upcoming') ?? null;
+  const nextStopDist =
+    nextStop && driverPos && nextStop.lat != null && nextStop.lng != null
+      ? formatStopDistance(haversineKm(driverPos, { lat: nextStop.lat, lng: nextStop.lng }))
+      : null;
 
   return (
     <Screen gap={16}>
@@ -174,6 +268,14 @@ export default function TripScreen() {
           {`${trip.distanceKm.toFixed(1)} km `}
           <AppText style={{ fontSize: 18, color: colors.accentInk }}>covered</AppText>
         </AppText>
+        {nextStop ? (
+          <Row style={{ alignItems: 'center', gap: 6, marginTop: 12 }}>
+            <Ionicons name="navigate" size={14} color={colors.accentInk} />
+            <AppText style={{ fontSize: 13, fontFamily: fonts.semibold, color: colors.accentInk }} numberOfLines={1}>
+              {`Next: ${nextStop.name}${nextStopDist ? ` · ${nextStopDist}` : ''}`}
+            </AppText>
+          </Row>
+        ) : null}
       </View>
 
       <Card>
@@ -188,7 +290,7 @@ export default function TripScreen() {
         </Row>
       </Card>
 
-      {/* Live Route Stoppages Timeline */}
+      {/* Live Route Stoppages Timeline with Live Distances */}
       <Card>
         <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}>
           <AppText variant="label">Route stops</AppText>
@@ -206,6 +308,8 @@ export default function TripScreen() {
               key={stop.id}
               stop={stop}
               index={ix}
+              driverPos={driverPos}
+              isNext={nextStop?.id === stop.id}
               busy={markStop.isPending}
               onMark={(stopId, status) => markStop.mutate({ stopId, status })}
             />
