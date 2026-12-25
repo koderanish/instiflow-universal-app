@@ -50,6 +50,7 @@ export interface AuthUser {
   full_name: string;
   phone: string | null;
   avatar_url?: string | null;
+  must_change_password?: boolean;
   roles: string[];
   institution_id: number | null;
   institution: InstitutionSummary | null;

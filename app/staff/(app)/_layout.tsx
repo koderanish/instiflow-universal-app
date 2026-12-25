@@ -8,7 +8,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/hanken-grotesk';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect, Tabs, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -43,6 +43,8 @@ function StaffShell() {
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
   const restorePrefs = usePrefsStore((state) => state.restore);
+  const segments = useSegments();
+  const onChangePassword = (segments as readonly string[])[segments.length - 1] === 'change-password';
 
   useEffect(() => {
     void restorePrefs();
@@ -66,12 +68,19 @@ function StaffShell() {
     return <Redirect href="/" />;
   }
 
+  if (user.must_change_password && !onChangePassword) {
+    return <Redirect href="/staff/(app)/change-password" />;
+  }
+
   const driver = isDriver(user);
 
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
+      <Tabs
+        tabBar={user.must_change_password ? () => null : (props) => <TabBar {...props} />}
+        screenOptions={{ headerShown: false }}
+      >
         <Tabs.Screen name="index" />
         <Tabs.Screen name="trip" options={driver ? undefined : { href: null }} />
         <Tabs.Screen name="attendance" />

@@ -1,8 +1,11 @@
 import { useMutation } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, StyleSheet, type TextInput, View } from 'react-native';
 
+import { useAuthStore } from '@shared/stores/auth-store';
 import { authApi } from '@parent/api/services';
+import { queryClient } from '@parent/providers/query-provider';
 import { Hint } from '@parent/components/account/bits';
 import { DrawnCheck } from '@parent/components/account/drawn-check';
 import { ErrorBanner } from '@parent/components/account/error-banner';
@@ -27,6 +30,10 @@ export default function ChangePasswordScreen() {
   const { colors } = useTheme();
   const errorText = useErrorText();
   const goBack = useGoBack();
+  const user = useAuthStore((s) => s.user);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const logout = useAuthStore((s) => s.logout);
+  const forced = Boolean(user?.must_change_password);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -44,15 +51,21 @@ export default function ChangePasswordScreen() {
     if (!check.ok || change.isPending) return;
     Keyboard.dismiss();
     setError(null);
+    const wasForced = forced;
     change.mutate(
       { currentPassword: current, newPassword: next },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
           successHaptic();
           setCurrent('');
           setNext('');
           setConfirm('');
+          await refreshProfile();
+          await queryClient.invalidateQueries();
           setDone(true);
+          if (wasForced) {
+            router.replace('/parent/(app)/(tabs)');
+          }
         },
         onError: (e) => setError(validationMessage(e) ?? errorText(e)),
       },
@@ -66,7 +79,7 @@ export default function ChangePasswordScreen() {
   };
 
   return (
-    <FormScreen header={<BackHeader title={t('account.password.title')} subtitle={t('account.password.subtitle')} onBack={goBack} />}>
+    <FormScreen header={<BackHeader title={t('account.password.title')} subtitle={t('account.password.subtitle')} onBack={forced ? () => void logout() : goBack} />}>
       {done ? (
         <Reveal index={0}>
           <WashCard tint={colors.goodBg}>

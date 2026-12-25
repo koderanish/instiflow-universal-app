@@ -53,7 +53,9 @@ function ParentShell() {
   const refreshBranding = useBrandingStore((state) => state.refresh);
   const refreshParentBranding = useBrandingStore((state) => state.refreshForParent);
   const segments = useSegments();
-  const onTips = (segments as readonly string[])[segments.length - 1] === 'tips';
+  const lastSegment = (segments as readonly string[])[segments.length - 1];
+  const onTips = lastSegment === 'tips';
+  const onChangePassword = lastSegment === 'change-password';
 
   useEffect(() => {
     void restorePrefs();
@@ -78,7 +80,7 @@ function ParentShell() {
     return () => sub.remove();
   }, [refreshBranding, refreshParentBranding, signedInParent]);
 
-  usePushWiring(signedInParent && tipsSeen);
+  usePushWiring(signedInParent && tipsSeen && !user?.must_change_password);
 
   if (!fontsLoaded) return null;
 
@@ -92,6 +94,9 @@ function ParentShell() {
   if (status === 'unauthenticated' || !user) return <Redirect href="/login" />;
   if (!getAvailableRoles(user).includes('parent')) return <Redirect href="/" />;
   if (!prefsReady || !brandingReady) return loading;
+  if (user.must_change_password && !onChangePassword) {
+    return <Redirect href="/parent/(app)/change-password" />;
+  }
   if (!tipsSeen && !onTips) return <Redirect href="/parent/(app)/tips" />;
 
   return (

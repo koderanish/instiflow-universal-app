@@ -9,6 +9,7 @@ import { SchoolMark } from '@teacher/components/school-mark';
 import { ClassTimeline, QuickActions, SectionHeader, type QuickAction } from '@teacher/components/today/today-sections';
 import { TodaySkeleton } from '@teacher/components/today/today-skeleton';
 import { UpNextCard } from '@teacher/components/today/up-next-card';
+import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
@@ -21,6 +22,7 @@ import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { toUserFacingError } from '@teacher/utils/errors';
 import { getFirstName } from '@teacher/utils/format';
 
 function greetingKey(hour: number): TKey {
@@ -91,6 +93,8 @@ export default function TodayScreen() {
 
   const loading = timetableQuery.isPending || periodsQuery.isPending;
   const scheduleError = timetableQuery.isError || periodsQuery.isError;
+  const scheduleErrorObj = timetableQuery.error ?? periodsQuery.error;
+  const passwordChangeRequired = scheduleError && toUserFacingError(scheduleErrorObj, t).action === 'change_password';
   const auxiliaryError = !scheduleError && (classesQuery.isError || takenQuery.isError);
   const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching;
   const refresh = () => {
@@ -137,7 +141,11 @@ export default function TodayScreen() {
         ) : (
           <>
             <Reveal index={2}>
-              {scheduleError ? (
+              {passwordChangeRequired ? (
+                <View accessibilityRole="alert" style={styles.doneCard}>
+                  <ErrorState error={scheduleErrorObj} onRetry={refresh} />
+                </View>
+              ) : scheduleError ? (
                 <View accessibilityRole="alert" style={styles.doneCard}>
                   <View style={[styles.doneIcon, { backgroundColor: colors.badBg }]}>
                     <Ionicons name="alert-circle-outline" size={26} color={colors.badFg} />

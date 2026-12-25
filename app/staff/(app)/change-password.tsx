@@ -1,14 +1,21 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 
+import { useAuthStore } from '@shared/stores/auth-store';
 import { authApi } from '@staff/api/services';
 import { AppText, Button, ErrorBanner, TextField } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
 import { friendlyError } from '@staff/lib/errors';
+import { queryClient } from '@staff/lib/query-client';
 
 const MIN_LENGTH = 8;
 
 export default function ChangePasswordScreen() {
+  const user = useAuthStore((s) => s.user);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const logout = useAuthStore((s) => s.logout);
+  const forced = Boolean(user?.must_change_password);
+
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -26,6 +33,8 @@ export default function ChangePasswordScreen() {
     setError(null);
     try {
       await authApi.changePassword({ currentPassword: current, newPassword: next });
+      await refreshProfile();
+      await queryClient.invalidateQueries();
       setDone(true);
     } catch (e) {
       setError(friendlyError(e, 'Could not change the password. Please try again.'));
@@ -39,7 +48,7 @@ export default function ChangePasswordScreen() {
       <Screen>
         <AppText variant="display">Password changed</AppText>
         <AppText muted>Use your new password the next time you sign in.</AppText>
-        <Button label="Back to profile" onPress={() => router.replace('/staff/profile')} />
+        <Button label="Continue" onPress={() => router.replace('/staff/(app)')} />
       </Screen>
     );
   }
@@ -47,12 +56,17 @@ export default function ChangePasswordScreen() {
   return (
     <Screen gap={16}>
       <AppText variant="display">Change password</AppText>
+      {forced ? <AppText muted>Set a new password to finish activating your account.</AppText> : null}
       {error ? <ErrorBanner message={error} /> : null}
       <TextField label="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" />
       <TextField label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" error={tooShort ? `Use at least ${MIN_LENGTH} characters` : undefined} />
       <TextField label="Confirm new password" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" error={mismatch ? 'Passwords do not match' : undefined} />
       <Button label="Save password" onPress={submit} loading={busy} disabled={!canSubmit} />
-      <Button label="Cancel" tone="outline" onPress={() => router.replace('/staff/profile')} />
+      {forced ? (
+        <Button label="Sign out" tone="outline" onPress={() => void logout()} disabled={busy} />
+      ) : (
+        <Button label="Cancel" tone="outline" onPress={() => router.replace('/staff/profile')} />
+      )}
     </Screen>
   );
 }

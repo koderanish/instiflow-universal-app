@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Stack, Redirect } from 'expo-router';
+import { Stack, Redirect, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import { getAvailableRoles } from '@shared/auth/roles';
@@ -40,6 +40,8 @@ function TeacherShell() {
   const hydrateQueue = useAttendanceQueueStore((state) => state.hydrate);
   const flushQueue = useAttendanceQueueStore((state) => state.flush);
   const { colors, isDark } = useTheme();
+  const segments = useSegments();
+  const onChangePassword = (segments as readonly string[])[segments.length - 1] === 'change-password';
 
   useEffect(() => {
     void restorePrefs();
@@ -47,7 +49,7 @@ function TeacherShell() {
 
   const signedInAsTeacher =
     status === 'authenticated' && getAvailableRoles(user).includes('teacher');
-  usePushWiring(signedInAsTeacher, user?.id ?? null);
+  usePushWiring(signedInAsTeacher && !user?.must_change_password, user?.id ?? null);
 
   useEffect(() => {
     if (!signedInAsTeacher) return;
@@ -55,7 +57,7 @@ function TeacherShell() {
   }, [signedInAsTeacher, hydrateQueue]);
 
   useEffect(() => {
-    if (!signedInAsTeacher || offline || queuedCount === 0) return;
+    if (!signedInAsTeacher || user?.must_change_password || offline || queuedCount === 0) return;
     void flushQueue().then(({ syncedItems }) => {
       for (const item of syncedItems) {
         void queryClient.invalidateQueries({
@@ -64,7 +66,7 @@ function TeacherShell() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.taken(item.iso) });
       }
     });
-  }, [signedInAsTeacher, offline, queuedCount, flushQueue, queryClient]);
+  }, [signedInAsTeacher, user?.must_change_password, offline, queuedCount, flushQueue, queryClient]);
 
   if (status === 'idle' || status === 'restoring') {
     return <FullScreenLoading />;
@@ -80,6 +82,10 @@ function TeacherShell() {
 
   if (!prefsReady) {
     return <FullScreenLoading />;
+  }
+
+  if (user.must_change_password && !onChangePassword) {
+    return <Redirect href="/teacher/(app)/change-password" />;
   }
 
   return (

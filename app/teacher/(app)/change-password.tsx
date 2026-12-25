@@ -28,7 +28,10 @@ export default function TeacherChangePasswordScreen() {
   const t = useT();
   const styles = useStyles(createStyles);
   const submitLock = useSubmitLock();
+  const user = useAuthStore((s) => s.user);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const logout = useAuthStore((s) => s.logout);
+  const forced = Boolean(user?.must_change_password);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -67,7 +70,11 @@ export default function TeacherChangePasswordScreen() {
       <CollapsingScreen
         title={t('errors.passwordChangeCta')}
         subtitle={t('errors.passwordChangeBody')}
-        leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
+        leading={
+          forced ? undefined : (
+            <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />
+          )
+        }
       >
         <Card>
           <View style={styles.form}>
@@ -115,6 +122,15 @@ export default function TeacherChangePasswordScreen() {
               disabled={!canSubmit}
               fullWidth
             />
+            {forced ? (
+              <Button
+                label="Sign out"
+                variant="secondary"
+                onPress={() => void logout()}
+                disabled={busy}
+                fullWidth
+              />
+            ) : null}
           </View>
         </Card>
       </CollapsingScreen>
