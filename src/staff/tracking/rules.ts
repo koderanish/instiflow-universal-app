@@ -63,9 +63,10 @@ export const elapsedMinutes = (startedAt: string, now = new Date()): number => {
 export const parseTrip = (raw: string | null): TripState | null => {
   if (!raw) return null;
   try {
-    const v = JSON.parse(raw) as Partial<TripState>;
-    if (typeof v.routeId === 'number' && typeof v.startedAt === 'string' && typeof v.distanceKm === 'number') {
-      return { routeId: v.routeId, startedAt: v.startedAt, distanceKm: v.distanceKm, last: v.last ?? null };
+    const v = JSON.parse(raw) as Partial<TripState> & { routeId?: number | string };
+    const routeId = Number(v.routeId);
+    if (Number.isFinite(routeId) && routeId > 0 && typeof v.startedAt === 'string' && typeof v.distanceKm === 'number') {
+      return { routeId, startedAt: v.startedAt, distanceKm: v.distanceKm, last: v.last ?? null };
     }
     return null;
   } catch {

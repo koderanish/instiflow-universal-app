@@ -9,14 +9,35 @@ import { SCHOOL } from '@staff/config/school';
 import { advanceTrip, parseTrip, toFix, TRIP_TASK, type RawFix, type TripState } from './rules';
 
 let foregroundSub: Location.LocationSubscription | null = null;
+let memoryTrip: TripState | null | undefined = undefined;
+const tripListeners = new Set<(state: TripState | null) => void>();
+
+const notifyTrip = (state: TripState | null) => {
+  memoryTrip = state;
+  for (const fn of tripListeners) fn(state);
+};
+
+export const subscribeTrip = (fn: (state: TripState | null) => void): (() => void) => {
+  tripListeners.add(fn);
+  return () => {
+    tripListeners.delete(fn);
+  };
+};
 
 export const readTrip = async (): Promise<TripState | null> => {
-  if (Platform.OS === 'web') return null;
-  return parseTrip(await SecureStore.getItemAsync(SECURE_STORE_KEYS.activeTrip).catch(() => null));
+  if (Platform.OS === 'web') return memoryTrip ?? null;
+  const stored = parseTrip(await SecureStore.getItemAsync(SECURE_STORE_KEYS.activeTrip).catch(() => null));
+  if (stored) {
+    memoryTrip = stored;
+    return stored;
+  }
+  return memoryTrip ?? null;
 };
 
 export const writeTrip = async (state: TripState): Promise<void> => {
-  await SecureStore.setItemAsync(SECURE_STORE_KEYS.activeTrip, JSON.stringify(state));
+  notifyTrip(state);
+  if (Platform.OS === 'web') return;
+  await SecureStore.setItemAsync(SECURE_STORE_KEYS.activeTrip, JSON.stringify(state)).catch(() => undefined);
 };
 
 export type StartResult =
@@ -47,17 +68,20 @@ const pushFix = async (routeId: number, loc: Location.LocationObject) => {
  * Prefers background location updates (works with screen off), and automatically falls back to
  * foreground GPS watching when background permission is unavailable (e.g. Expo Go / "While Using" permission).
  */
-export const startTrip = async (routeId: number): Promise<StartResult> => {
+export const startTrip = async (routeId: number | string): Promise<StartResult> => {
   if (Platform.OS === 'web') return { ok: false, reason: 'unsupported' };
+  const numericRouteId = Number(routeId);
+  if (!Number.isFinite(numericRouteId) || numericRouteId <= 0) return { ok: false, reason: 'failed' };
+
   const foreground = await Location.requestForegroundPermissionsAsync();
   if (!foreground.granted) return { ok: false, reason: 'foreground_denied' };
 
-  const state: TripState = { routeId, startedAt: new Date().toISOString(), distanceKm: 0, last: null };
+  const state: TripState = { routeId: numericRouteId, startedAt: new Date().toISOString(), distanceKm: 0, last: null };
   await writeTrip(state);
 
   // Send an immediate initial fix so parents see the bus right away
   void Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-    .then((loc) => pushFix(routeId, loc))
+    .then((loc) => pushFix(numericRouteId, loc))
     .catch(() => undefined);
 
   // 1. Try background location tracking first
@@ -95,11 +119,12 @@ export const startTrip = async (routeId: number): Promise<StartResult> => {
         distanceInterval: 10,
       },
       (loc) => {
-        void pushFix(routeId, loc);
+        void pushFix(numericRouteId, loc);
       },
     );
     return { ok: true, state, mode: 'foreground' };
   } catch {
+    notifyTrip(null);
     await SecureStore.deleteItemAsync(SECURE_STORE_KEYS.activeTrip).catch(() => undefined);
     return { ok: false, reason: 'failed' };
   }
@@ -107,6 +132,7 @@ export const startTrip = async (routeId: number): Promise<StartResult> => {
 
 /** Safe to call when no trip is running. */
 export const stopTrip = async (): Promise<void> => {
+  notifyTrip(null);
   if (Platform.OS === 'web') return;
   if (foregroundSub) {
     try {

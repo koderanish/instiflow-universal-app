@@ -8,7 +8,7 @@ import { Screen } from '@staff/components/screen';
 import { useActiveTrip, useMarkStopStatus, useMyRoute } from '@staff/features/staff/hooks';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { elapsedMinutes } from '@staff/tracking/rules';
-import { stopTrip } from '@staff/tracking/trip';
+import { startTrip, stopTrip } from '@staff/tracking/trip';
 import { fonts, useTheme } from '@staff/theme';
 import type { DriverRouteStop } from '@staff/types/staff';
 
@@ -116,6 +116,7 @@ export default function TripScreen() {
   const { trip, ready } = useActiveTrip(5_000);
   const route = useMyRoute(true, trip ? 10_000 : false);
   const markStop = useMarkStopStatus();
+  const [starting, setStarting] = useState(false);
   const [ending, setEnding] = useState(false);
 
   const end = async () => {
@@ -129,9 +130,26 @@ export default function TripScreen() {
 
   if (!trip) {
     return (
-      <Screen>
+      <Screen gap={14}>
         <AppText variant="display">No trip running</AppText>
-        <AppText muted>Start your trip from the Today tab when you are ready to leave.</AppText>
+        <AppText muted>
+          {route.data
+            ? `Ready for ${route.data.name}. Start your trip whenever you leave.`
+            : 'Start your trip from the Today tab when you are ready to leave.'}
+        </AppText>
+        {route.data ? (
+          <Button
+            label="Start trip"
+            icon="play"
+            height={64}
+            loading={starting}
+            onPress={async () => {
+              setStarting(true);
+              await startTrip(route.data!.routeId);
+              setStarting(false);
+            }}
+          />
+        ) : null}
         <Button label="Go to Today" onPress={() => router.replace('/staff')} />
       </Screen>
     );

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { dutiesApi, payApi, staffApi } from '@staff/api/services';
 import type { CheckInResult, CheckOutResult } from '@staff/api/services/staff.service';
-import { readTrip } from '@staff/tracking/trip';
+import { readTrip, subscribeTrip } from '@staff/tracking/trip';
 import type { TripState } from '@staff/tracking/rules';
 
 export const keys = {
@@ -60,7 +60,7 @@ export const useScan = (mode: 'in' | 'out') => {
   });
 };
 
-/** The trip in progress, refreshed while the screen is open so the minutes and km keep moving. */
+/** The trip in progress, updated instantly on start/stop and refreshed periodically while open. */
 export const useActiveTrip = (refreshMs = 10_000) => {
   const [trip, setTrip] = useState<TripState | null>(null);
   const [ready, setReady] = useState(false);
@@ -73,9 +73,15 @@ export const useActiveTrip = (refreshMs = 10_000) => {
       setReady(true);
     };
     void load();
+    const unsub = subscribeTrip((next) => {
+      if (!alive) return;
+      setTrip(next);
+      setReady(true);
+    });
     const id = setInterval(() => void load(), refreshMs);
     return () => {
       alive = false;
+      unsub();
       clearInterval(id);
     };
   }, [refreshMs]);
