@@ -103,6 +103,12 @@ function RemarkCard({ remark, meta, onDelete, deleting }: { remark: Remark; meta
   );
 }
 
+const QUICK_REMARKS: Record<RemarkKind, readonly string[]> = {
+  positive: ['Great class participation', 'Consistent homework', 'Helped classmates', 'Improved test performance'],
+  concern: ['Homework incomplete', 'Needs focus in class', 'Arrived late', 'Uniform / discipline reminder'],
+  note: ['Spoke with student', 'Parent follow-up requested', 'Extra practice assigned'],
+};
+
 function AddRemarkSheet({ studentId, visible, onClose }: { studentId: number; visible: boolean; onClose: () => void }) {
   const t = useT();
   const styles = useStyles(createStyles);
@@ -110,6 +116,16 @@ function AddRemarkSheet({ studentId, visible, onClose }: { studentId: number; vi
   const [kind, setKind] = useState<RemarkKind>('note');
   const [text, setText] = useState('');
   const [failed, setFailed] = useState(false);
+
+  const applyPreset = (preset: string) => {
+    setText((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return preset;
+      if (trimmed.toLowerCase().includes(preset.toLowerCase())) return prev;
+      const combined = `${trimmed}. ${preset}`;
+      return combined.length <= REMARK_MAX_LENGTH ? combined : prev;
+    });
+  };
 
   const close = () => {
     setText('');
@@ -145,6 +161,16 @@ function AddRemarkSheet({ studentId, visible, onClose }: { studentId: number; vi
             <ChoiceChip key={option} label={t(`remarks.kind.${option}`)} selected={kind === option} onPress={() => setKind(option)} />
           ))}
         </View>
+        <View style={styles.presets}>
+          {QUICK_REMARKS[kind].map((preset) => (
+            <ChoiceChip
+              key={preset}
+              label={preset}
+              selected={text.toLowerCase().includes(preset.toLowerCase())}
+              onPress={() => applyPreset(preset)}
+            />
+          ))}
+        </View>
         <TextArea
           label={t('remarks.textLabel')}
           placeholder={t('remarks.textPlaceholder')}
@@ -177,4 +203,5 @@ const createStyles = () =>
     deleteButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
     sheetBody: { gap: spacing.lg },
     kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    presets: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   });

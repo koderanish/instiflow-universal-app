@@ -28,10 +28,12 @@ import {
   taughtChapters,
   type DayLogRow,
 } from '@teacher/features/class-log/day-log';
+import { useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { useSaveDailyLog, useUpdateDailyLog, useClassLogs } from '@teacher/features/class-log/hooks';
+import { useClasses } from '@teacher/features/dashboard/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useSyllabus } from '@teacher/features/syllabus/hooks';
-import { buildDayPeriods, weekdayKey } from '@teacher/features/today/plan';
+import { buildDayPeriods, findClassForSlot, weekdayKey } from '@teacher/features/today/plan';
 import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayShort } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
@@ -66,6 +68,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const periodsQuery = usePeriods();
   const todayLogsQuery = useClassLogs(todayISO, todayISO);
   const syllabusQuery = useSyllabus();
+  const classesQuery = useClasses();
 
   const params = useLocalSearchParams<{ view?: string }>();
   // Deep-link support: classes/[id] links here with view=history.
@@ -81,13 +84,15 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const [topic, setTopic] = useState('');
   const [topicDone, setTopicDone] = useState(true);
   const [homework, setHomework] = useState('');
+  const [publishAsAssignment, setPublishAsAssignment] = useState(false);
   const [remarks, setRemarks] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const save = useSaveDailyLog();
   const update = useUpdateDailyLog();
+  const saveAssignment = useSaveAssignment();
   const submitLock = useSubmitLock();
-  const busy = save.isPending || update.isPending;
+  const busy = save.isPending || update.isPending || saveAssignment.isPending;
 
   const timetableSlots = useMemo(() => timetableQuery.data ?? [], [timetableQuery.data]);
   const periodDefs = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data]);
@@ -152,6 +157,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setTopic(row.log?.topic ?? '');
     setTopicDone(true);
     setHomework(row.log?.homework ?? '');
+    setPublishAsAssignment(false);
     setRemarks(row.log?.notes ?? '');
     setFormError(null);
     setCompleting(row);
@@ -202,6 +208,12 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     // Easy flow: the teacher just types what was taught. Structured
     // ticks (Unit/Chapter) happen from the Syllabus screen instead.
     const trimmedTopic = topic.trim();
+    const trimmedHomework = homework.trim();
+    const shouldPublishHomework = publishAsAssignment && trimmedHomework.length > 0;
+    const matchedSlot = timetableSlots.find((s) => String(s.id) === String(completing.slotId));
+    const matchedClass = matchedSlot ? findClassForSlot(matchedSlot, classesQuery.data ?? []) : null;
+    const tomorrowDate = new Date(ist.year, ist.month - 1, ist.day + 1);
+    const tomorrowISO = `${tomorrowDate.getFullYear()}-${String(tomorrowDate.getMonth() + 1).padStart(2, '0')}-${String(tomorrowDate.getDate()).padStart(2, '0')}`;
     if (!submitLock.acquire()) return;
     save.mutate(
       {
@@ -212,7 +224,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
           section: completing.classLabel.includes(' · ') ? completing.classLabel.split(' · ').slice(1).join(' · ') : '',
           subject: completing.subject,
           timetableSlotId: completing.slotId,
-          homework: homework.trim(),
+          homework: trimmedHomework,
           unitTitle: '',
           chapterTitle: '',
           topic: trimmedTopic,
@@ -222,7 +234,24 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
         },
       },
       {
-        onSuccess: () => closeModal(),
+        onSuccess: () => {
+          if (shouldPublishHomework && matchedClass) {
+            saveAssignment.mutate(
+              {
+                input: {
+                  title: `${completing.subject ? `${completing.subject}: ` : ''}${trimmedTopic}`.slice(0, 120),
+                  description: trimmedHomework,
+                  class_id: matchedClass.id,
+                  due_date: tomorrowISO,
+                  status: 'active',
+                },
+              },
+              { onSettled: () => closeModal() }
+            );
+          } else {
+            closeModal();
+          }
+        },
         onError: () => setFormError(t('classlog.modal.failed')),
         onSettled: () => {
           submitLock.release();
@@ -534,6 +563,20 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
               </PressableScale>
             ) : null}
             <FieldInput label={t('classlog.modal.homework')} value={homework} onChangeText={setHomework} placeholder={t('classlog.modal.homeworkPlaceholder')} multiline minHeight={56} />
+            {!editing && homework.trim().length > 0 ? (
+              <PressableScale
+                onPress={() => setPublishAsAssignment((v) => !v)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: publishAsAssignment }}
+                accessibilityLabel="Also publish as Assignment"
+                style={styles.checkRow}
+              >
+                <View style={[styles.checkbox, publishAsAssignment && styles.checkboxDone]}>
+                  {publishAsAssignment ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
+                </View>
+                <Text variant="body">Also publish as Assignment</Text>
+              </PressableScale>
+            ) : null}
             <FieldInput label={t('classlog.modal.remarks')} value={remarks} onChangeText={setRemarks} placeholder={t('classlog.modal.remarksPlaceholder')} multiline minHeight={64} />
             {formError ? (
               <Text variant="caption" style={styles.formError}>
