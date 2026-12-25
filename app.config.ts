@@ -35,9 +35,9 @@ const bundleIdentifier = `${school.bundleId}${variant.idSuffix}`;
  */
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY?.trim() || undefined;
 
-// Never invent these: they come from `eas init` and are provided as env vars.
-const projectId = process.env.EAS_PROJECT_ID?.trim() || undefined;
-const owner = process.env.EAS_OWNER?.trim() || undefined;
+// Populated from `eas init` (@anishkumar101/instiflow-greenfield); env vars can still override.
+const projectId = process.env.EAS_PROJECT_ID?.trim() || '39ce206b-92dd-494e-b08d-762e5215c002';
+const owner = process.env.EAS_OWNER?.trim() || 'anishkumar101';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
