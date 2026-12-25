@@ -95,7 +95,9 @@ function DriverRoute() {
       <AppText variant="title" style={{ marginTop: 6 }}>
         {r.name}
       </AppText>
-      <AppText muted>{[r.vehicle, `${r.students} students`].filter(Boolean).join(' · ')}</AppText>
+      <AppText muted>
+        {[r.vehicle, r.stops?.length ? `${r.stops.length} stops` : null, `${r.students} students`].filter(Boolean).join(' · ')}
+      </AppText>
       {error ? <View style={{ marginTop: 10 }}><ErrorBanner message={error} /></View> : null}
       <View style={{ marginTop: 16, gap: 12 }}>
         {trip ? (

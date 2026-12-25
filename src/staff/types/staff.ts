@@ -22,6 +22,21 @@ export interface MyAttendance {
   days: AttendanceDay[];
 }
 
+export type DriverStopStatus = 'upcoming' | 'arrived' | 'departed';
+
+export interface DriverRouteStop {
+  id: number;
+  name: string;
+  order: number;
+  lat: number | null;
+  lng: number | null;
+  landmark: string | null;
+  arrivalTime: string | null;
+  status: DriverStopStatus;
+  arrivedAt: string | null;
+  departedAt: string | null;
+}
+
 /** GET /api/transport/my-route */
 export interface MyRoute {
   routeId: number;
@@ -29,6 +44,7 @@ export interface MyRoute {
   startTime: string | null;
   vehicle: string | null;
   students: number;
+  stops?: DriverRouteStop[];
 }
 
 /** Own payslip row from GET /api/payroll/my (every status, newest first). */

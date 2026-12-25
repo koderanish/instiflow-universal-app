@@ -31,5 +31,8 @@ export function createStaffService(client: ApiClient) {
     postLocation(fix: LocationFix): Promise<void> {
       return client.post<void>('/transport/location', fix);
     },
+    markStopStatus(stopId: number, status: 'arrived' | 'departed'): Promise<unknown> {
+      return client.post<unknown>(`/transport/stops/${stopId}/status`, { status });
+    },
   };
 }

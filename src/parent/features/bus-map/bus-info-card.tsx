@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Chip } from '@parent/components/ui';
 import { PulseDot } from '@parent/components/learn/learn-parts';
 import { useT } from '@parent/i18n';
-import { agoLabel, type BusLive, type BusMapState } from '@parent/lib/bus-live';
+import { agoLabel, type BusLive, type BusMapState, type BusStopPoint } from '@parent/lib/bus-live';
 import { fonts, radius, useStyles, useTheme, type Theme } from '@parent/theme';
 
 function LivePill() {
@@ -33,8 +33,39 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
+function summarizeStopProgress(stops: BusStopPoint[]): { label: string; detail: string; tone: 'good' | 'neutral' } | null {
+  if (!stops.length) return null;
+  const arrived = stops.find((s) => s.status === 'arrived');
+  if (arrived) {
+    const next = stops.find((s) => s.order > arrived.order && s.status === 'upcoming');
+    return {
+      label: `Reached ${arrived.name}`,
+      detail: next ? `Next stop: ${next.name}` : 'Final stop on route',
+      tone: 'good',
+    };
+  }
+  const departed = stops.filter((s) => s.status === 'departed');
+  const lastDeparted = departed[departed.length - 1];
+  const nextUpcoming = stops.find((s) => s.status === 'upcoming');
+  if (lastDeparted) {
+    return {
+      label: `Departed ${lastDeparted.name}`,
+      detail: nextUpcoming ? `Next stop: ${nextUpcoming.name}` : 'All route stops completed',
+      tone: 'good',
+    };
+  }
+  if (nextUpcoming) {
+    return {
+      label: `Next stop: ${nextUpcoming.name}`,
+      detail: nextUpcoming.arrivalTime ? `Scheduled ${nextUpcoming.arrivalTime}` : `${stops.length} stops on route`,
+      tone: 'neutral',
+    };
+  }
+  return null;
+}
+
 /**
- * Sheet-like card at the bottom of the live map: route, live state, speed and how fresh the fix is.
+ * Sheet-like card at the bottom of the live map: route, live state, speed, stop progress and how fresh the fix is.
  * It carries all the information, so it is also the whole screen when the map cannot be shown.
  */
 export function BusInfoCard({ data, state, now }: { data: BusLive; state: BusMapState; now: Date }) {
@@ -45,6 +76,8 @@ export function BusInfoCard({ data, state, now }: { data: BusLive; state: BusMap
   const live = state.kind === 'live';
   const speed = live && location && typeof location.speedKmh === 'number' ? t('busMap.speedValue', { speed: Math.round(location.speedKmh) }) : null;
   const updated = location ? agoLabel(location.updatedAt, now, t) : null;
+  const stopSummary = summarizeStopProgress(data.stops);
+
   return (
     <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
       <View accessibilityElementsHidden importantForAccessibility="no" style={styles.grabber} />
@@ -54,6 +87,16 @@ export function BusInfoCard({ data, state, now }: { data: BusLive; state: BusMap
         </AppText>
         {live ? <LivePill /> : <Chip label={t('busMap.notLive')} />}
       </View>
+      {stopSummary ? (
+        <View style={stopSummary.tone === 'good' ? styles.stopBannerGood : styles.stopBannerNeutral}>
+          <AppText style={[styles.stopTitle, stopSummary.tone === 'good' ? styles.stopTitleGood : null]} numberOfLines={1}>
+            {stopSummary.label}
+          </AppText>
+          <AppText variant="caption" numberOfLines={1}>
+            {stopSummary.detail}
+          </AppText>
+        </View>
+      ) : null}
       {live ? (
         <View style={styles.stats}>
           {speed ? <Stat label={t('busMap.speed')} value={speed} /> : null}
@@ -84,4 +127,8 @@ const createStyles = ({ colors, shadow }: Theme) =>
     stat: { flex: 1, minWidth: 0 },
     livePill: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 30, paddingLeft: 6, paddingRight: 12, borderRadius: 15, backgroundColor: colors.goodBg },
     livePillText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.goodFg },
+    stopBannerGood: { backgroundColor: colors.goodBg, borderRadius: radius.card, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
+    stopBannerNeutral: { backgroundColor: colors.bg, borderRadius: radius.card, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
+    stopTitle: { fontFamily: fonts.semibold, fontSize: 14 },
+    stopTitleGood: { color: colors.goodFg },
   });

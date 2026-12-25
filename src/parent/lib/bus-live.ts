@@ -19,11 +19,19 @@ export interface BusLocation {
   updatedAt: string;
 }
 
+export type BusStopStatus = 'upcoming' | 'arrived' | 'departed';
+
 export interface BusStopPoint {
+  id?: number;
   name: string;
   order: number;
   lat: number | null;
   lng: number | null;
+  landmark?: string | null;
+  arrivalTime?: string | null;
+  status?: BusStopStatus;
+  arrivedAt?: string | null;
+  departedAt?: string | null;
 }
 
 export interface BusLive {
@@ -66,18 +74,37 @@ const locationSchema = z
     }),
   );
 
+const stopStatusSchema = z.enum(['upcoming', 'arrived', 'departed']).nullish();
+
 const stopSchema = z
   .object({
+    id: z.number().optional(),
     name: optionalText,
     lat: z.number().nullish(),
     lng: z.number().nullish(),
     order: z.number(),
+    landmark: optionalText,
+    arrivalTime: optionalText,
+    status: stopStatusSchema,
+    arrivedAt: optionalText,
+    departedAt: optionalText,
   })
   .transform((v): BusStopPoint | null => {
     if (!v.name) return null;
     const { lat, lng } = v;
     const hasPoint = validLat(lat) && validLng(lng);
-    return { name: v.name, order: v.order, lat: hasPoint ? lat : null, lng: hasPoint ? lng : null };
+    return {
+      id: v.id,
+      name: v.name,
+      order: v.order,
+      lat: hasPoint ? lat : null,
+      lng: hasPoint ? lng : null,
+      landmark: v.landmark,
+      arrivalTime: v.arrivalTime,
+      status: v.status ?? 'upcoming',
+      arrivedAt: v.arrivedAt,
+      departedAt: v.departedAt,
+    };
   });
 
 const responseSchema = z.object({

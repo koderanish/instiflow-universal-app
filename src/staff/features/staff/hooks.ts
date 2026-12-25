@@ -38,8 +38,19 @@ export const useMyAttendance = (month?: string) =>
   useQuery({ queryKey: keys.attendance(month), queryFn: () => staffApi.myAttendance(month) });
 
 /** Null data with a 404 means the driver has no route yet: do not keep retrying that. */
-export const useMyRoute = (enabled: boolean) =>
-  useQuery({ queryKey: keys.route, queryFn: () => staffApi.myRoute(), enabled, retry: false });
+export const useMyRoute = (enabled: boolean, refetchInterval: number | false = false) =>
+  useQuery({ queryKey: keys.route, queryFn: () => staffApi.myRoute(), enabled, retry: false, refetchInterval });
+
+export const useMarkStopStatus = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ stopId, status }: { stopId: number; status: 'arrived' | 'departed' }) =>
+      staffApi.markStopStatus(stopId, status),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.route });
+    },
+  });
+};
 
 export const useScan = (mode: 'in' | 'out') => {
   const queryClient = useQueryClient();
