@@ -114,7 +114,7 @@ function EventsBody({ studentId }: { studentId: number | undefined }) {
   const plan = useMemo(() => (q.data ? buildEventPlan(q.data, now) : null), [q.data, now]);
 
   if (q.isLoading) return <Loading label={t('common.loading')} />;
-  if (q.isError || !plan) return <ErrorState message={friendlyError(q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError || !plan) return <ErrorState message={friendlyError(q.error, t)} onRetry={() => void q.refetch()} />;
 
   return (
     <>

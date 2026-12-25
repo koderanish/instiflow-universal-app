@@ -42,7 +42,7 @@ function ParentShell() {
     HankenGrotesk_700Bold,
     DMSerifDisplay_400Regular,
   });
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
   const prefsReady = usePrefsStore((state) => state.hydrated);
@@ -61,11 +61,11 @@ function ParentShell() {
     void restorePrefs();
   }, [restorePrefs]);
 
-  useEffect(() => {
-    void restoreBranding().then(() => refreshBranding());
-  }, [restoreBranding, refreshBranding]);
-
   const signedInParent = status === 'authenticated' && getAvailableRoles(user).includes('parent');
+
+  useEffect(() => {
+    void restoreBranding().then(() => (signedInParent ? refreshParentBranding() : refreshBranding()));
+  }, [restoreBranding, refreshBranding, refreshParentBranding, signedInParent]);
 
   useEffect(() => {
     if (signedInParent) void refreshParentBranding();
@@ -74,8 +74,8 @@ function ParentShell() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next !== 'active') return;
-      void refreshBranding();
       if (signedInParent) void refreshParentBranding();
+      else void refreshBranding();
     });
     return () => sub.remove();
   }, [refreshBranding, refreshParentBranding, signedInParent]);
@@ -101,7 +101,7 @@ function ParentShell() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <OfflineBanner />
       <Stack
         screenOptions={{

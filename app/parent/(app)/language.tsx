@@ -1,7 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
 
-import { AppearancePicker } from '@parent/components/account/appearance-picker';
 import { BackButton } from '@parent/components/account/back-button';
 import { Hint } from '@parent/components/account/bits';
 import { CollapsingScreen } from '@parent/components/collapsing-screen';
@@ -78,9 +77,6 @@ export default function LanguageScreen() {
       </Reveal>
       <Reveal index={1}>
         <Hint>{t('account.language.hint')}</Hint>
-      </Reveal>
-      <Reveal index={2}>
-        <AppearancePicker />
       </Reveal>
     </CollapsingScreen>
   );

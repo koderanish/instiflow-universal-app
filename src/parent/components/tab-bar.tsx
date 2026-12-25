@@ -75,6 +75,9 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
     if (!event.defaultPrevented) navigateToTab(route.key);
   };
 
+  // Hide the bottom tab bar on hidden routes like `inbox` (opened via the Bell icon with a Back button).
+  if (found === -1) return null;
+
   return (
     <View
       accessibilityRole="tablist"

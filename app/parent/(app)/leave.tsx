@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { useErrorText } from '@parent/components/account/error-text';
@@ -14,7 +14,7 @@ import { QueryBoundary, useChildPage } from '@parent/components/account/page-sta
 import { SelectChip } from '@parent/components/account/select-chip';
 import { WashCard } from '@parent/components/account/surfaces';
 import { AppText, BackHeader, Card, Chip, ListCard, ListRow, PrimaryButton } from '@parent/components/ui';
-import { useApplyLeave, useChildProfile, useLeave } from '@parent/features/parent/hooks';
+import { useApplyLeave, useCancelLeave, useChildProfile, useLeave } from '@parent/features/parent/hooks';
 import { useLocale, useT } from '@parent/i18n';
 import { dayStrip, shortDate, toISODate } from '@parent/lib/dates';
 import { validationMessage } from '@parent/lib/errors';
@@ -200,15 +200,25 @@ function LeaveForm({ child, teacher }: { child: ParentChild; teacher: string | n
   );
 }
 
-function History({ data }: { data: LeaveData }) {
+function History({ childId, data }: { childId: number; data: LeaveData }) {
   const t = useT();
   const locale = useLocale();
+  const { colors } = useTheme();
+  const cancel = useCancelLeave(childId);
   const notes = [...data.notes].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+  const confirmCancel = (leaveId: number) => {
+    if (cancel.isPending) return;
+    Alert.alert('Cancel leave note?', 'This pending leave note will be removed.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Cancel note', style: 'destructive', onPress: () => cancel.mutate(leaveId) },
+    ]);
+  };
   return (
     <Section title={t('account.leave.earlier')}>
       <ListCard>
         {notes.map((n, i) => {
           const chip = leaveStatusChip(n.status, t);
+          const isPending = n.status.toLowerCase() === 'pending';
           const lines = [n.reason, n.reviewNote ? t('account.leave.schoolNote', { note: n.reviewNote }) : null].filter((l): l is string => !!l);
           return (
             <Reveal key={n.id} index={i}>
@@ -218,7 +228,16 @@ function History({ data }: { data: LeaveData }) {
                 icon="file-text"
                 dot={chip.tone}
                 last={i === notes.length - 1}
-                right={<Chip label={chip.label} tone={chip.tone} />}
+                right={
+                  <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                    <Chip label={chip.label} tone={chip.tone} />
+                    {isPending ? (
+                      <PressableScale accessibilityRole="button" accessibilityLabel="Cancel leave note" hitSlop={8} onPress={() => confirmCancel(n.id)}>
+                        <AppText style={{ fontFamily: fonts.semibold, fontSize: 12, color: colors.badFg }}>Cancel</AppText>
+                      </PressableScale>
+                    ) : null}
+                  </View>
+                }
               />
             </Reveal>
           );
@@ -255,7 +274,7 @@ export default function LeaveScreen() {
             isEmpty={(d) => d.notes.length === 0}
             empty={{ title: t('account.leave.emptyTitle'), message: t('account.leave.emptyMessage') }}
           >
-            {(data) => <History data={data} />}
+            {(data) => <History childId={page.child!.id} data={data} />}
           </QueryBoundary>
         </>
       ) : (

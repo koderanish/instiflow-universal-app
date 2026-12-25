@@ -6,7 +6,7 @@ import { QueryBoundary, useChildPage } from '@parent/components/account/page-sta
 import { WashCard, useWash } from '@parent/components/account/surfaces';
 import { AppText, BackHeader, EmptyState, Screen } from '@parent/components/ui';
 import { useSchool } from '@parent/branding';
-import { useNotices } from '@parent/features/parent/hooks';
+import { useNotice, useNotices } from '@parent/features/parent/hooks';
 import { monthName, useLocale, useT, type Locale, type TFunction } from '@parent/i18n';
 import { postedInfo } from '@parent/lib/dates';
 import { clock } from '@parent/lib/format';
@@ -82,26 +82,41 @@ export default function NoticeScreen() {
   const noticeId = Number(id);
   const page = useChildPage();
   const notices = useNotices(page.child?.id);
+  const cached = notices.data?.find((n) => n.id === noticeId);
+  const needDetail = notices.data !== undefined && !cached;
+  const detail = useNotice(page.child?.id, noticeId, needDetail);
   return (
     <Screen
       header={<BackHeader title={t('account.notice.title')} subtitle={t('account.notice.from', { school: school.name })} onBack={goBack} />}
-      refreshing={notices.isRefetching}
+      refreshing={notices.isRefetching || detail.isRefetching}
       onRefresh={() => {
         void page.refetch();
         void notices.refetch();
+        if (needDetail) void detail.refetch();
       }}
     >
       {page.child ? (
-        <QueryBoundary query={notices}>
-          {(data) => {
-            const notice = data.find((n) => n.id === noticeId);
-            return notice ? (
-              <NoticeCard notice={notice} />
-            ) : (
-              <EmptyState title={t('account.notice.missingTitle')} message={t('account.notice.missingMessage')} />
-            );
-          }}
-        </QueryBoundary>
+        cached ? (
+          <NoticeCard notice={cached} />
+        ) : needDetail ? (
+          <QueryBoundary
+            query={detail}
+            empty={{ title: t('account.notice.missingTitle'), message: t('account.notice.missingMessage') }}
+          >
+            {(notice) => <NoticeCard notice={notice} />}
+          </QueryBoundary>
+        ) : (
+          <QueryBoundary query={notices}>
+            {(data) => {
+              const notice = data.find((n) => n.id === noticeId);
+              return notice ? (
+                <NoticeCard notice={notice} />
+              ) : (
+                <EmptyState title={t('account.notice.missingTitle')} message={t('account.notice.missingMessage')} />
+              );
+            }}
+          </QueryBoundary>
+        )
       ) : (
         page.gate
       )}

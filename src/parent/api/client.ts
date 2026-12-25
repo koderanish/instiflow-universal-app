@@ -163,11 +163,11 @@ export class ApiClient {
       }
     }
 
-    // A 304 on GET means "use what you have": conditional revalidation answered
-    // with no body. It is a success, not an error — callers treat missing data
-    // with their `??` fallbacks instead of showing an error screen.
+    // If a proxy or client cache still returns 304 on GET despite no-cache headers,
+    // re-fetch once with a cache-busting param so TanStack Query v5 never receives `undefined`.
     if (response.status === 304 && (options.method ?? 'GET') === 'GET') {
-      return undefined as T;
+      const bustQuery = { ...(options.query ?? {}), _cb: Date.now() };
+      response = await this.execute({ ...options, query: bustQuery }, attachAuth);
     }
 
     return this.parse<T>(response);
@@ -182,6 +182,10 @@ export class ApiClient {
     options.signal?.addEventListener('abort', onExternalAbort);
 
     const headers: Record<string, string> = { Accept: 'application/json' };
+    if ((options.method ?? 'GET') === 'GET') {
+      headers['Cache-Control'] = 'no-cache';
+      headers.Pragma = 'no-cache';
+    }
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (attachAuth) {
       const accessToken = await this.tokens.getAccessToken();

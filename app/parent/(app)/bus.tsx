@@ -246,7 +246,7 @@ function BusBody({ childId, childName }: { childId: number; childName: string })
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <ErrorState message={friendlyError(q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError || !q.data) return <ErrorState message={friendlyError(q.error, t)} onRetry={() => void q.refetch()} />;
   const bus = q.data;
   if (!bus.onTransport) {
     return <EmptyState title={t('learn.bus.noBus')} message={t('learn.bus.noBusMessage', { name: childName })} icon="truck" />;

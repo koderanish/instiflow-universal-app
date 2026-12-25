@@ -108,14 +108,15 @@ function DiaryBody({ childId }: { childId: number }) {
   const entries = useMemo(() => dayQuery.data?.entries ?? [], [dayQuery]);
   const groups = useMemo(() => groupDiaryBySubject(entries), [entries]);
 
+  const loggedCount = entries.filter((e) => e.status !== 'pending').length;
   const totalPeriods = monthData?.periods?.[String(weekdayIndex(selected))] ?? null;
   const header =
     totalPeriods !== null && totalPeriods > 0
-      ? t('diary.updatedOf', { done: entries.length, total: totalPeriods })
-      : t('diary.updated', { count: entries.length });
+      ? t('diary.updatedOf', { done: loggedCount, total: totalPeriods })
+      : t('diary.updated', { count: loggedCount });
 
   if (monthQuery.isLoading) return <Loading />;
-  if (monthQuery.isError || !monthData) return <ErrorState message={friendlyError(monthQuery.error)} onRetry={() => void monthQuery.refetch()} />;
+  if (monthQuery.isError || !monthData) return <ErrorState message={friendlyError(monthQuery.error, t)} onRetry={() => void monthQuery.refetch()} />;
 
   return (
     <View style={{ gap: 12 }}>
@@ -146,27 +147,31 @@ function DiaryBody({ childId }: { childId: number }) {
               </AppText>
             </View>
           ))}
-          {cells.map((c, i) => (
-            <View key={i} style={styles.cell}>
-              {c ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${c.day}${dotted.has(`${monthData.month}-${String(c.day).padStart(2, '0')}`) ? `, ${t('learn.diary.hasLog')}` : ''}`}
-                  onPress={() => setSelected(`${monthData.month}-${String(c.day).padStart(2, '0')}`)}
-                  style={styles.day}
-                >
-                  <AppText tabular maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontFamily: fonts.semibold, color: colors.ink }}>
-                    {c.day}
-                  </AppText>
-                  {dotted.has(`${monthData.month}-${String(c.day).padStart(2, '0')}`) ? (
-                    <View style={[styles.dot, selected === `${monthData.month}-${String(c.day).padStart(2, '0')}` && styles.dotActive]} />
-                  ) : (
-                    <View style={styles.dotIdle} />
-                  )}
-                </Pressable>
-              ) : null}
-            </View>
-          ))}
+          {cells.map((c, i) => {
+            const dayIso = c ? `${monthData.month}-${String(c.day).padStart(2, '0')}` : '';
+            const isSelected = c !== null && selected === dayIso;
+            return (
+              <View key={i} style={styles.cell}>
+                {c ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.day}${dotted.has(dayIso) ? `, ${t('learn.diary.hasLog')}` : ''}`}
+                    onPress={() => setSelected(dayIso)}
+                    style={[styles.day, isSelected && styles.selected]}
+                  >
+                    <AppText tabular maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontFamily: fonts.semibold, color: colors.ink }}>
+                      {c.day}
+                    </AppText>
+                    {dotted.has(dayIso) ? (
+                      <View style={[styles.dot, isSelected && styles.dotActive]} />
+                    ) : (
+                      <View style={styles.dotIdle} />
+                    )}
+                  </Pressable>
+                ) : null}
+              </View>
+            );
+          })}
         </View>
       </Card>
 
@@ -177,7 +182,7 @@ function DiaryBody({ childId }: { childId: number }) {
       {dayQuery.isLoading ? (
         <Loading />
       ) : dayQuery.isError || !dayQuery.data ? (
-        <ErrorState message={friendlyError(dayQuery.error)} onRetry={() => void dayQuery.refetch()} />
+        <ErrorState message={friendlyError(dayQuery.error, t)} onRetry={() => void dayQuery.refetch()} />
       ) : entries.length === 0 ? (
         <EmptyState title={t('learn.diary.empty')} message={t('learn.diary.emptyMessage')} icon="book" />
       ) : (

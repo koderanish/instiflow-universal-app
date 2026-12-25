@@ -15,6 +15,7 @@ import { useChildren } from '@parent/features/parent/hooks';
 import { detectLocale, LOCALE_NAMES, useT } from '@parent/i18n';
 import { initials } from '@parent/lib/format';
 import { PressableScale } from '@parent/motion/pressable-scale';
+import { getAvailableRoles } from '@shared/auth/roles';
 import { Reveal } from '@parent/motion/reveal';
 import { useAuthStore } from '@parent/stores/auth-store';
 import { useChildStore } from '@parent/stores/child-store';
@@ -29,6 +30,8 @@ export default function ProfileScreen() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const availableRoles = getAvailableRoles(user);
+  const canSwitchRole = availableRoles.length > 1;
   // Tier-1: logout awaits push-unregister + server call (~4s) — lock the row.
   const [signingOut, setSigningOut] = useState(false);
   const signOut = () => {
@@ -121,7 +124,16 @@ export default function ProfileScreen() {
             <ListRow icon="file-text" title={t('account.profile.leave')} subtitle={t('account.profile.leaveHint')} href="/parent/(app)/leave" />
             <ListRow icon="phone" title={t('account.profile.contact')} href="/parent/(app)/contact" />
             <ListRow icon="bell" title={t('account.profile.notifications')} href="/parent/(app)/notification-settings" />
-            <ListRow icon="lock" title={t('account.profile.password')} href="/parent/(app)/change-password" last />
+            <ListRow icon="lock" title={t('account.profile.password')} href="/parent/(app)/change-password" last={!canSwitchRole} />
+            {canSwitchRole ? (
+              <ListRow
+                icon="repeat"
+                title="Switch role"
+                subtitle="Change between parent, teacher, or staff view"
+                href="/"
+                last
+              />
+            ) : null}
           </InsetList>
         </Tray>
       </Reveal>

@@ -19,6 +19,7 @@ export const queryKeys = {
   busLocation: (id: number) => ['parent', id, 'bus-location'] as const,
   fees: (id: number) => ['parent', id, 'fees'] as const,
   notices: (id: number) => ['parent', id, 'notices'] as const,
+  notice: (id: number, noticeId: number) => ['parent', id, 'notice', noticeId] as const,
   diary: (id: number, date: string | undefined) => ['parent', id, 'diary', date ?? 'today'] as const,
   diaryMonth: (id: number, month: string) => ['parent', id, 'diary', 'month', month] as const,
   timetable: (id: number) => ['parent', id, 'timetable'] as const,
@@ -95,6 +96,13 @@ export const useFees = (id: number | undefined) =>
 export const useNotices = (id: number | undefined) =>
   useQuery({ queryKey: queryKeys.notices(id ?? 0), queryFn: () => parentApi.notices(id as number), enabled: enabled(id) });
 
+export const useNotice = (id: number | undefined, noticeId: number, shouldFetch = true) =>
+  useQuery({
+    queryKey: queryKeys.notice(id ?? 0, noticeId),
+    queryFn: () => parentApi.notice(id as number, noticeId),
+    enabled: enabled(id) && Number.isInteger(noticeId) && noticeId > 0 && shouldFetch,
+  });
+
 export const useDiary = (id: number | undefined, date?: string) =>
   useQuery({ queryKey: queryKeys.diary(id ?? 0, date), queryFn: () => parentApi.diary(id as number, date), enabled: enabled(id) });
 
@@ -124,6 +132,17 @@ export const useApplyLeave = (id: number | undefined) => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: LeaveInput) => parentApi.applyLeave(id as number, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.leave(id ?? 0) });
+      void qc.invalidateQueries({ queryKey: queryKeys.attendance(id ?? 0, undefined) });
+    },
+  });
+};
+
+export const useCancelLeave = (id: number | undefined) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (leaveId: number) => parentApi.cancelLeave(id as number, leaveId),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.leave(id ?? 0) });
       void qc.invalidateQueries({ queryKey: queryKeys.attendance(id ?? 0, undefined) });

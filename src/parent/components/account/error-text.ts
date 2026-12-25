@@ -4,10 +4,10 @@ import { useCallback } from 'react';
 import { useT } from '@parent/i18n';
 import { friendlyError } from '@parent/lib/errors';
 
-/** True when the phone itself says it has no internet. Only an explicit "no" counts: unknown is treated as online. */
+/** True when the phone itself says it has no network connection. */
 export function useIsOffline(): boolean {
   const net = useNetInfo();
-  return net.isConnected === false || net.isInternetReachable === false;
+  return net.isConnected === false;
 }
 
 /**
