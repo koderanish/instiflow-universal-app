@@ -61,7 +61,7 @@ export default function LoginScreen() {
       email: values.email.trim(),
       password: values.password,
       ...(values.schoolCode ? { schoolCode: values.schoolCode.trim() } : {}),
-    });
+    }).catch(() => undefined);
   };
 
   const submit = () => void handleSubmit(onSubmit)();
@@ -70,11 +70,11 @@ export default function LoginScreen() {
     <View style={styles.screen}>
       <StatusBar style="light" />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}

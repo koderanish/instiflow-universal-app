@@ -12,11 +12,15 @@ import type { ApiClient } from '../client';
 export function createAuthService(client: ApiClient) {
   return {
     login(credentials: LoginCredentials): Promise<LoginResponse> {
-      return client.post<LoginResponse>('/auth/login', {
-        email: credentials.email,
-        password: credentials.password,
-        ...(credentials.schoolCode ? { school_code: credentials.schoolCode } : {}),
-      });
+      return client.post<LoginResponse>(
+        '/auth/login',
+        {
+          email: credentials.email,
+          password: credentials.password,
+          ...(credentials.schoolCode ? { school_code: credentials.schoolCode } : {}),
+        },
+        { auth: false, skipAuthRefresh: true },
+      );
     },
 
     logout(): Promise<void> {
@@ -34,6 +38,10 @@ export function createAuthService(client: ApiClient) {
         auth: false,
         skipAuthRefresh: true,
       });
+    },
+
+    changePassword(currentPassword: string, newPassword: string): Promise<void> {
+      return client.post<void>('/auth/change-password', { currentPassword, newPassword });
     },
   };
 }

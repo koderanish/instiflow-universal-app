@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'rea
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { ApiError } from '@teacher/api/client';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton } from '@teacher/components/ui/app-header';
@@ -141,11 +142,17 @@ function EnterMarksContent({ onSaved }: { onSaved: (count: number) => void }) {
     );
   }
 
-  if (classesQuery.isError) {
+  if ((classesQuery.isError && classesQuery.data === undefined) || (examsQuery.isError && examsQuery.data === undefined)) {
     return (
       <Shell>
         <Card>
-          <ErrorState error={classesQuery.error} onRetry={() => void classesQuery.refetch()} />
+          <ErrorState
+            error={classesQuery.error ?? examsQuery.error}
+            onRetry={() => {
+              if (classesQuery.isError) void classesQuery.refetch();
+              if (examsQuery.isError) void examsQuery.refetch();
+            }}
+          />
         </Card>
       </Shell>
     );
@@ -202,6 +209,7 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const save = useSaveMarks(sheet.exam.id, sheet.classId);
+  const submitLock = useSubmitLock();
   const [drafts, setDrafts] = useState<Drafts>(() => draftsFrom(sheet));
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -304,12 +312,17 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
   // complete sheet — "Submitted" itself is derived below and survives remounts.
   const submit = () => {
     if (entries.length === 0) return;
-    // Tier-1 guard: mutateAsync has no button-level lock by itself.
-    if (save.isPending) return;
-    void save.mutateAsync(entries).then(
-      (r) => onSaved(r.saved + r.cleared),
-      () => undefined,
-    );
+    // Tier-1 guard: synchronous ref lock prevents duplicate calls within the same frame.
+    if (save.isPending || !submitLock.acquire()) return;
+    void save
+      .mutateAsync(entries)
+      .then(
+        (r) => onSaved(r.saved + r.cleared),
+        () => undefined,
+      )
+      .finally(() => {
+        submitLock.release();
+      });
   };
 
   const canSave = entries.length > 0 && bad.length === 0 && !save.isPending;

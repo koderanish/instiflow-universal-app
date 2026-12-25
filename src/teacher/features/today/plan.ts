@@ -50,20 +50,22 @@ export const displayTime = (time: string): string => /^\d{1,2}:\d{2}:\d{2}$/.tes
 
 export const minutesOf = (date: Date): number => date.getHours() * 60 + date.getMinutes();
 
-/** The teaching periods of `day`, in time order. Breaks, free periods and unreadable times are left out. */
+/** The teaching periods of `day`, in time order. Breaks, free periods and unreadable/inverted times are left out. */
 export function buildDayPeriods(slots: readonly TimetableSlot[], periods: readonly TimetablePeriod[], day: string): DayPeriod[] {
+  const targetDay = norm(day);
   const slotByPeriod = new Map<string, TimetableSlot>();
   for (const slot of slots) {
-    if (slot.day === day && slot.periodId && !slotByPeriod.has(slot.periodId)) slotByPeriod.set(slot.periodId, slot);
+    const pid = slot.periodId !== null && slot.periodId !== undefined ? String(slot.periodId) : '';
+    if (norm(slot.day) === targetDay && pid && !slotByPeriod.has(pid)) slotByPeriod.set(pid, slot);
   }
   const result: DayPeriod[] = [];
   for (const period of periods) {
     if (period.isBreak) continue;
-    const slot = slotByPeriod.get(period.id);
+    const slot = slotByPeriod.get(String(period.id));
     const start = parseMinutes(period.startTime);
     const end = parseMinutes(period.endTime);
-    if (!slot || start === null || end === null) continue;
-    result.push({ id: period.id, name: period.name, startTime: period.startTime, endTime: period.endTime, start, end, slot });
+    if (!slot || start === null || end === null || end <= start) continue;
+    result.push({ id: String(period.id), name: period.name, startTime: period.startTime, endTime: period.endTime, start, end, slot });
   }
   return result.sort((a, b) => a.start - b.start);
 }
@@ -98,14 +100,19 @@ export const roomLabel = (room: string | null | undefined): string | null => {
 
 const norm = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase();
 
-/** The class id a slot carries, when the backend sends one (`classId` or `class_id`). */
-const slotClassId = (slot: Pick<TimetableSlot, 'classId' | 'class_id'>): number | null => slot.classId ?? slot.class_id ?? null;
+/** The class id a slot carries, when the backend sends one (`classId` or `class_id`), coercing Postgres BIGINT strings. */
+const slotClassId = (slot: Pick<TimetableSlot, 'classId' | 'class_id'>): number | null => {
+  const raw: unknown = slot.classId ?? slot.class_id;
+  if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+};
 
 /** The class a timetable slot belongs to: by class id when the slot has one and it is a known class, else by level and section name. */
 export function findClassForSlot(slot: Pick<TimetableSlot, 'classLevel' | 'section' | 'classId' | 'class_id'>, classes: readonly SchoolClass[]): SchoolClass | null {
   const id = slotClassId(slot);
   if (id !== null) {
-    const byId = classes.find((c) => c.id === id);
+    const byId = classes.find((c) => Number(c.id) === id);
     if (byId) return byId;
   }
   const level = norm(slot.classLevel);

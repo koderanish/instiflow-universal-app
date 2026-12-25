@@ -12,6 +12,8 @@ export interface TextProps {
   /** Keeps digits the same width so changing numbers (marks, counts) do not jiggle. */
   tabular?: boolean;
   numberOfLines?: number;
+  adjustsFontSizeToFit?: boolean;
+  minimumFontScale?: number;
   accessibilityRole?: AccessibilityRole;
   style?: StyleProp<TextStyle>;
 }
@@ -38,11 +40,27 @@ const tabularStyle: TextStyle = { fontVariant: ['tabular-nums'] };
 /**
  * Themed text. Each variant brings its own colour (ink, or muted for `caption`); pass `color` to override it.
  */
-export function Text({ variant = 'body', color, tabular, numberOfLines, accessibilityRole, style, children }: PropsWithChildren<TextProps>) {
+export function Text({
+  variant = 'body',
+  color,
+  tabular,
+  numberOfLines,
+  adjustsFontSizeToFit,
+  minimumFontScale,
+  accessibilityRole,
+  style,
+  children,
+}: PropsWithChildren<TextProps>) {
   const variants = useThemed(createVariants);
   const palette = useThemed(createColors);
   return (
-    <RNText numberOfLines={numberOfLines} accessibilityRole={accessibilityRole} style={[variants[variant], color ? palette[color] : null, tabular ? tabularStyle : null, style]}>
+    <RNText
+      numberOfLines={numberOfLines}
+      adjustsFontSizeToFit={adjustsFontSizeToFit}
+      minimumFontScale={minimumFontScale}
+      accessibilityRole={accessibilityRole}
+      style={[variants[variant], color ? palette[color] : null, tabular ? tabularStyle : null, style]}
+    >
       {children}
     </RNText>
   );

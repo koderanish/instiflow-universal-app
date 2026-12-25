@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
+import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
@@ -35,7 +36,7 @@ import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayShort } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
-import { todayIST } from '@teacher/utils/date-ist';
+import { nowIST, todayIST } from '@teacher/utils/date-ist';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import type { ClassLogEntry, SyllabusUnit } from '@teacher/types/models';
 type Tab = 'today' | 'history';
@@ -56,8 +57,10 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   const now = useNow();
-  const todayISO = todayIST();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const ist = useMemo(() => nowIST(now), [now]);
+  const istWallClock = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
+  const todayISO = todayIST(now);
+  const nowMin = ist.hour * 60 + ist.minute;
 
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
@@ -72,16 +75,18 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const [viewYear, setViewYear] = useState<number>(Number(todayISO.slice(0, 4)));
   const [viewMonth, setViewMonth] = useState<number>(Number(todayISO.slice(5, 7)));
   const month = useMemo(() => monthRange(viewYear, viewMonth), [viewYear, viewMonth]);
-  const historyQuery = useClassLogs(month.from, month.to);
+  const historyQuery = useClassLogs(month.from, month.to, 500, tab === 'history');
   const [completing, setCompleting] = useState<DayLogRow | null>(null);
   const [editing, setEditing] = useState<ClassLogEntry | null>(null);
   const [topic, setTopic] = useState('');
   const [topicDone, setTopicDone] = useState(true);
+  const [homework, setHomework] = useState('');
   const [remarks, setRemarks] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const save = useSaveDailyLog();
   const update = useUpdateDailyLog();
+  const submitLock = useSubmitLock();
   const busy = save.isPending || update.isPending;
 
   const timetableSlots = useMemo(() => timetableQuery.data ?? [], [timetableQuery.data]);
@@ -89,8 +94,8 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const syllabusUnits = useMemo(() => syllabusQuery.data ?? [], [syllabusQuery.data]);
 
   const dayPeriods = useMemo(
-    () => buildDayPeriods(timetableSlots, periodDefs, weekdayKey(now)),
-    [timetableSlots, periodDefs, now]
+    () => buildDayPeriods(timetableSlots, periodDefs, weekdayKey(istWallClock)),
+    [timetableSlots, periodDefs, istWallClock]
   );
   const logs = useMemo(() => todayLogsQuery.data ?? [], [todayLogsQuery.data]);
   const rows = useMemo(() => dayRows(dayPeriods, logs, todayISO, nowMin), [dayPeriods, logs, todayISO, nowMin]);
@@ -124,7 +129,11 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const todaySubjects = useMemo(() => subjectsForRows(syllabusUnits, rows, evidence), [syllabusUnits, rows, evidence]);
 
   const loading = timetableQuery.isPending || periodsQuery.isPending || todayLogsQuery.isPending;
-  const failed = timetableQuery.isError || periodsQuery.isError || todayLogsQuery.isError;
+  const failed =
+    (timetableQuery.isError && timetableQuery.data === undefined) ||
+    (periodsQuery.isError && periodsQuery.data === undefined) ||
+    (todayLogsQuery.isError && todayLogsQuery.data === undefined);
+  const [refreshing, setRefreshing] = useState(false);
 
   const shiftMonth = (delta: -1 | 1) => {
     const d = new Date(viewYear, viewMonth - 1 + delta, 1);
@@ -142,6 +151,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setEditing(null);
     setTopic(row.log?.topic ?? '');
     setTopicDone(true);
+    setHomework(row.log?.homework ?? '');
     setRemarks(row.log?.notes ?? '');
     setFormError(null);
     setCompleting(row);
@@ -151,6 +161,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setCompleting(null);
     setTopic(entry.topic);
     setTopicDone(entry.topicProgress >= 100 || entry.completedTopics.length > 0);
+    setHomework(entry.homework ?? '');
     setRemarks(entry.notes);
     setFormError(null);
     setEditing(entry);
@@ -164,14 +175,22 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   };
 
   const submit = () => {
+    if (busy) return;
     if (editing) {
       if (topic.trim() === '') {
         setFormError(t('classlog.modal.topicRequired'));
         return;
       }
+      if (!submitLock.acquire()) return;
       update.mutate(
-        { id: editing.id, patch: { topic: topic.trim(), notes: remarks.trim() } },
-        { onSuccess: () => closeModal(), onError: () => setFormError(t('classlog.modal.failed')) }
+        { id: editing.id, patch: { topic: topic.trim(), homework: homework.trim(), notes: remarks.trim() } },
+        {
+          onSuccess: () => closeModal(),
+          onError: () => setFormError(t('classlog.modal.failed')),
+          onSettled: () => {
+            submitLock.release();
+          },
+        }
       );
       return;
     }
@@ -183,6 +202,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     // Easy flow: the teacher just types what was taught. Structured
     // ticks (Unit/Chapter) happen from the Syllabus screen instead.
     const trimmedTopic = topic.trim();
+    if (!submitLock.acquire()) return;
     save.mutate(
       {
         entry: {
@@ -192,7 +212,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
           section: completing.classLabel.includes(' · ') ? completing.classLabel.split(' · ').slice(1).join(' · ') : '',
           subject: completing.subject,
           timetableSlotId: completing.slotId,
-          homework: '',
+          homework: homework.trim(),
           unitTitle: '',
           chapterTitle: '',
           topic: trimmedTopic,
@@ -201,7 +221,13 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
           notes: remarks.trim(),
         },
       },
-      { onSuccess: () => closeModal(), onError: () => setFormError(t('classlog.modal.failed')) }
+      {
+        onSuccess: () => closeModal(),
+        onError: () => setFormError(t('classlog.modal.failed')),
+        onSettled: () => {
+          submitLock.release();
+        },
+      }
     );
   };
 
@@ -220,12 +246,24 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     }
   };
 
-  const refetchAll = () => {
-    void timetableQuery.refetch();
-    void periodsQuery.refetch();
-    void todayLogsQuery.refetch();
-    void historyQuery.refetch();
-    void syllabusQuery.refetch();
+  const refetchAll = async () => {
+    const tasks: Promise<unknown>[] = [
+      timetableQuery.refetch(),
+      periodsQuery.refetch(),
+      todayLogsQuery.refetch(),
+      syllabusQuery.refetch(),
+    ];
+    if (tab === 'history') tasks.push(historyQuery.refetch());
+    await Promise.allSettled(tasks);
+  };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refetchAll();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (
@@ -234,8 +272,8 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
         title={t('classlog.title')}
         subtitle={t('classlog.subtitle')}
         leading={showBack ? <BackButton onBack={() => router.back()} /> : undefined}
-        refreshing={timetableQuery.isRefetching || todayLogsQuery.isRefetching || historyQuery.isRefetching}
-        onRefresh={refetchAll}
+        refreshing={refreshing}
+        onRefresh={() => void onRefresh()}
       >
         <View style={styles.tabs} accessibilityRole="tablist">
           <PressableScale
@@ -267,11 +305,17 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
             <SkeletonList count={4} label={t('common.loading')} />
           ) : failed ? (
             <Card>
-              <ErrorState error={timetableQuery.error ?? periodsQuery.error ?? todayLogsQuery.error} onRetry={() => void timetableQuery.refetch()} />
+              <ErrorState error={timetableQuery.error ?? periodsQuery.error ?? todayLogsQuery.error} onRetry={refetchAll} />
             </Card>
           ) : rows.length === 0 ? (
             <Card>
-              <EmptyState icon="calendar-outline" title={t('classlog.noClasses')} message={t('classlog.noClassesHint')} />
+              <EmptyState
+                icon="calendar-outline"
+                title={t('classlog.noClasses')}
+                message={t('classlog.noClassesHint')}
+                actionLabel={t('classlog.viewSchedule')}
+                onAction={() => router.push('/teacher/(app)/(tabs)/schedule')}
+              />
             </Card>
           ) : (
             <View style={styles.list}>
@@ -390,7 +434,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
             />
             {historyQuery.isPending ? (
               <SkeletonList count={3} label={t('common.loading')} />
-            ) : historyQuery.isError ? (
+            ) : historyQuery.isError && historyQuery.data === undefined ? (
               <Card>
                 <ErrorState error={historyQuery.error} onRetry={() => void historyQuery.refetch()} />
               </Card>
@@ -424,11 +468,19 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
                             {t('classlog.history.remarks')}: {entry.notes}
                           </Text>
                         ) : null}
+                        {group.logs.length > 1 ? (
+                          <View style={styles.rowFoot}>
+                            <Text variant="caption" tabular>
+                              {entry.time || entry.displayDate}
+                            </Text>
+                            <Button label={t('classlog.edit')} variant="secondary" onPress={() => openEdit(entry)} />
+                          </View>
+                        ) : null}
                       </View>
                     ))}
                     <View style={styles.rowFoot}>
                       <StatusPill status="completed" />
-                      {group.logs[0] ? (
+                      {group.logs.length === 1 && group.logs[0] ? (
                         <Button label={t('classlog.edit')} variant="secondary" onPress={() => openEdit(group.logs[0]!)} />
                       ) : null}
                     </View>
@@ -481,6 +533,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
                 <Text variant="body">{t('classlog.modal.topicCompleted')}</Text>
               </PressableScale>
             ) : null}
+            <FieldInput label={t('classlog.modal.homework')} value={homework} onChangeText={setHomework} placeholder={t('classlog.modal.homeworkPlaceholder')} multiline minHeight={56} />
             <FieldInput label={t('classlog.modal.remarks')} value={remarks} onChangeText={setRemarks} placeholder={t('classlog.modal.remarksPlaceholder')} multiline minHeight={64} />
             {formError ? (
               <Text variant="caption" style={styles.formError}>

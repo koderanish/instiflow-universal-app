@@ -28,7 +28,7 @@ const STATUS_TEXT: Record<PushStatus, TKey> = {
 export function PushCard({ userId }: { userId: number }) {
   const t = useT();
   const styles = useStyles(createStyles);
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const permission = usePushStore((s) => s.permission);
   const registered = usePushStore((s) => s.registered);
   const busy = usePushStore((s) => s.busy);
@@ -47,6 +47,8 @@ export function PushCard({ userId }: { userId: number }) {
   };
 
   const unavailable = status === 'unavailable';
+  const offTrack = isDark ? '#4A403A' : colors.border;
+  const thumb = isDark ? (unavailable ? '#9C918A' : '#F5F2EE') : colors.card;
   return (
     <View style={styles.card}>
       <View style={styles.top}>
@@ -59,8 +61,8 @@ export function PushCard({ userId }: { userId: number }) {
           value={status === 'on' || status === 'busy'}
           disabled={unavailable || busy}
           onValueChange={onToggle}
-          trackColor={{ false: colors.border, true: colors.accent }}
-          thumbColor={colors.card}
+          trackColor={{ false: offTrack, true: colors.accent }}
+          thumbColor={thumb}
         />
       </View>
       <Text variant="caption" style={styles.status} accessibilityRole="text">

@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { ApiError } from '@teacher/api/client';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { ActionBar } from '@teacher/components/form/action-bar';
@@ -17,20 +18,21 @@ import { Text } from '@teacher/components/ui/text';
 import { TARGET_TYPES, CONTENT_MAX, TITLE_MAX, canSend, validateDraft, type NoticeDraft, type TargetType } from '@teacher/features/communication/compose';
 import { useParentGroups, useParentsSearch, useSendNotice } from '@teacher/features/communication/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
+import { useT } from '@teacher/i18n';
 import { Reveal } from '@teacher/motion/reveal';
 import { useTheme } from '@teacher/theme';
 
 // ---- helpers ----
 
-const sendErrorText = (error: unknown): string => {
+const sendErrorText = (error: unknown, t: ReturnType<typeof useT>): string => {
   if (error instanceof ApiError) {
-    if (error.status === 401) return 'Session expired. Please log in again.';
+    if (error.status === 401) return t('communication.errorSessionExpired');
     // Phase 11: notices are opt-in per role — direct the teacher to the admin.
-    if (error.status === 403) return 'Notice permission required. Contact your administrator.';
-    if (error.isNetworkError || error.isTimeout) return 'Could not reach the school server. Check your connection.';
-    if (error.status === 400) return 'Please check the form and try again.';
+    if (error.status === 403) return t('communication.errorForbidden');
+    if (error.isNetworkError || error.isTimeout) return t('communication.errorNetwork');
+    if (error.status === 400) return t('communication.errorBadRequest');
   }
-  return 'Something went wrong. Please try again.';
+  return t('communication.errorGeneric');
 };
 
 /** A single selectable row for classes / groups / parents */
@@ -90,7 +92,9 @@ function TargetRow({
 export default function CommunicationScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const t = useT();
   const send = useSendNotice();
+  const submitLock = useSubmitLock();
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -111,19 +115,19 @@ export default function CommunicationScreen() {
 
   const titleError = draftErrors.title
     ? title.trim().length === 0
-      ? 'Title is required'
-      : `Keep the title under ${TITLE_MAX} characters`
+      ? t('communication.titleRequired')
+      : t('communication.titleTooLong', { max: TITLE_MAX })
     : null;
   const contentError = draftErrors.content
     ? content.trim().length === 0
-      ? 'Message is required'
-      : `Keep the message under ${CONTENT_MAX} characters`
+      ? t('communication.messageRequired')
+      : t('communication.messageTooLong', { max: CONTENT_MAX })
     : null;
   const targetError = touched && draftErrors.target ? draftErrors.target : null;
 
   // Reset targetIds when switching target type
-  const handleTargetTypeChange = (t: TargetType) => {
-    setTargetType(t);
+  const handleTargetTypeChange = (next: TargetType) => {
+    setTargetType(next);
     setTargetIds([]);
     setParentSearch('');
   };
@@ -135,8 +139,8 @@ export default function CommunicationScreen() {
   const submit = () => {
     setTouched(true);
     if (!canSend(draft)) return;
-    // Tier-1 guard: the button disables a frame later — never fire twice.
-    if (send.isPending) return;
+    // Tier-1 guard: synchronous ref lock prevents duplicate sends within the same frame.
+    if (send.isPending || !submitLock.acquire()) return;
     send.mutate(draft, {
       onSuccess: () => {
         setTitle('');
@@ -145,7 +149,10 @@ export default function CommunicationScreen() {
         setTouched(false);
         setSent(true);
       },
-      onError: (e) => Alert.alert('Notice not sent', sendErrorText(e)),
+      onError: (e) => Alert.alert(t('communication.sendFailed'), sendErrorText(e, t)),
+      onSettled: () => {
+        submitLock.release();
+      },
     });
   };
 
@@ -157,7 +164,7 @@ export default function CommunicationScreen() {
       return classes.map((c) => ({
         id: c.id,
         label: `${c.name}${c.section ? ` – ${c.section}` : ''}`,
-        detail: c.is_class_teacher ? 'Class teacher' : undefined,
+        detail: c.is_class_teacher ? t('communication.classTeacher') : undefined,
       }));
     }
     if (targetType === 'groups') {
@@ -166,7 +173,7 @@ export default function CommunicationScreen() {
       return groups.map((g) => ({
         id: g.id,
         label: g.name,
-        detail: `${g.member_count} members`,
+        detail: t('communication.membersCount', { count: g.member_count }),
       }));
     }
     // parents
@@ -174,39 +181,47 @@ export default function CommunicationScreen() {
     const parents = parentsQuery.data ?? [];
     return parents.map((p) => ({
       id: p.user_id,
-      label: p.name ?? 'Unknown',
+      label: p.name ?? t('communication.unknownParent'),
       detail: p.children ?? undefined,
     }));
-  }, [targetType, classesQuery.data, classesQuery.isPending, groupsQuery.data, groupsQuery.isPending, parentsQuery.data, parentsQuery.isPending]);
+  }, [targetType, classesQuery.data, classesQuery.isPending, groupsQuery.data, groupsQuery.isPending, parentsQuery.data, parentsQuery.isPending, t]);
+
+  const pickerError = targetType === 'classes'
+    ? (classesQuery.isError ? () => void classesQuery.refetch() : null)
+    : targetType === 'groups'
+      ? (groupsQuery.isError ? () => void groupsQuery.refetch() : null)
+      : parentsQuery.isError
+        ? () => void parentsQuery.refetch()
+        : null;
 
   const selectedLabel = useMemo(() => {
     if (!targetIds.length) return null;
-    return `${targetIds.length} selected`;
-  }, [targetIds.length]);
+    return t('communication.selectedCount', { count: targetIds.length });
+  }, [targetIds.length, t]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.flex, { backgroundColor: colors.bg }]}>
       <CollapsingScreen
-        title="Send Notice"
-        subtitle="Notify selected parents"
+        title={t('communication.title')}
+        subtitle={t('communication.subtitle')}
         leading={<BackButton onBack={() => router.back()} />}
       >
         <Reveal index={0}>
           <Card>
             <View style={styles.section}>
               <Input
-                label="Title"
+                label={t('communication.titleLabel')}
                 value={title}
                 onChangeText={setTitle}
-                placeholder="e.g. Annual Sports Meet"
+                placeholder={t('communication.titlePlaceholder')}
                 autoCapitalize="sentences"
                 error={titleError}
               />
               <FieldInput
-                label="Message"
+                label={t('communication.messageLabel')}
                 value={content}
                 onChangeText={setContent}
-                placeholder="Write the notice content here…"
+                placeholder={t('communication.messagePlaceholder')}
                 multiline
                 minHeight={120}
                 maxLength={CONTENT_MAX + 100}
@@ -221,20 +236,20 @@ export default function CommunicationScreen() {
           <Card style={styles.targetCard}>
             {/* Target type chips */}
             <View style={styles.section}>
-              <Text variant="label">Send to</Text>
+              <Text variant="label">{t('communication.sendTo')}</Text>
               <View style={styles.chips}>
-                {TARGET_TYPES.map((t) => (
+                {TARGET_TYPES.map((item) => (
                   <ChoiceChip
-                    key={t.value}
+                    key={item.value}
                     label={
-                      t.value === 'classes'
-                        ? 'By Class'
-                        : t.value === 'groups'
-                          ? 'By Group'
-                          : 'Select Parents'
+                      item.value === 'classes'
+                        ? t('communication.byClass')
+                        : item.value === 'groups'
+                          ? t('communication.byGroup')
+                          : t('communication.selectParents')
                     }
-                    selected={targetType === t.value}
-                    onPress={() => handleTargetTypeChange(t.value)}
+                    selected={targetType === item.value}
+                    onPress={() => handleTargetTypeChange(item.value)}
                   />
                 ))}
               </View>
@@ -253,23 +268,30 @@ export default function CommunicationScreen() {
             {/* Search bar (only for parents) */}
             {targetType === 'parents' && (
               <Input
-                label="Search"
+                label={t('communication.searchLabel')}
                 icon="search-outline"
                 value={parentSearch}
                 onChangeText={setParentSearch}
-                placeholder="Search parents by name or phone"
+                placeholder={t('communication.searchPlaceholder')}
               />
             )}
 
             {/* Picker list */}
             <ScrollView style={styles.pickerScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-              {pickerContent === null ? (
+              {pickerError ? (
+                <View style={{ padding: 16, alignItems: 'center', gap: 8 }}>
+                  <Text variant="caption" style={{ color: colors.badFg, textAlign: 'center' }}>
+                    {t('communication.pickerError')}
+                  </Text>
+                  <Button label={t('common.tryAgain')} variant="secondary" size="sm" onPress={pickerError} />
+                </View>
+              ) : pickerContent === null ? (
                 <Text variant="caption" style={{ color: colors.muted, padding: 16, textAlign: 'center' }}>
-                  Loading…
+                  {t('communication.loading')}
                 </Text>
               ) : pickerContent.length === 0 ? (
                 <Text variant="caption" style={{ color: colors.muted, padding: 16, textAlign: 'center' }}>
-                  {targetType === 'groups' ? 'No groups yet. Admin can create groups.' : 'No results found.'}
+                  {targetType === 'groups' ? t('communication.noGroups') : t('communication.noResults')}
                 </Text>
               ) : (
                 pickerContent.map((item) => (
@@ -289,10 +311,15 @@ export default function CommunicationScreen() {
       </CollapsingScreen>
 
       <ActionBar>
-        <Button label="Send Notice" onPress={submit} loading={send.isPending} fullWidth />
+        <Button label={t('communication.send')} onPress={submit} loading={send.isPending} fullWidth />
       </ActionBar>
 
-      <SuccessOverlay visible={sent} title="Notice Sent!" message="Parents will receive a push notification." onDone={dismissSent} />
+      <SuccessOverlay
+        visible={sent}
+        title={t('communication.sentTitle')}
+        message={t('communication.sentMessage')}
+        onDone={dismissSent}
+      />
     </KeyboardAvoidingView>
   );
 }

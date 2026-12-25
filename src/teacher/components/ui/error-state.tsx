@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated';
@@ -19,6 +20,7 @@ export interface ErrorStateProps {
  * message (never the raw backend error) and an optional retry action.
  */
 export function ErrorState({ error, onRetry }: ErrorStateProps) {
+  const router = useRouter();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   const t = useT();
@@ -29,14 +31,28 @@ export function ErrorState({ error, onRetry }: ErrorStateProps) {
     <Animated.View entering={enterFade()} style={styles.container}>
       <View accessibilityElementsHidden importantForAccessibility="no" style={styles.iconCircle}>
         <Ionicons
-          name={userError.canRetry ? 'cloud-offline-outline' : 'lock-closed-outline'}
+          name={
+            userError.action === 'change_password'
+              ? 'key-outline'
+              : userError.canRetry
+                ? 'cloud-offline-outline'
+                : 'lock-closed-outline'
+          }
           size={28}
           color={colors.badFg}
         />
       </View>
       <Text variant="title" style={styles.centered}>{userError.title}</Text>
       <Text variant="caption" style={styles.centered}>{userError.message}</Text>
-      {canRetry ? (
+      {userError.action === 'change_password' ? (
+        <View style={styles.action}>
+          <Button
+            label={t('errors.passwordChangeCta')}
+            onPress={() => router.push('/teacher/(app)/change-password')}
+            size="sm"
+          />
+        </View>
+      ) : canRetry ? (
         <View style={styles.action}>
           <Button label={t('common.tryAgain')} onPress={onRetry ?? (() => undefined)} variant="secondary" size="sm" />
         </View>

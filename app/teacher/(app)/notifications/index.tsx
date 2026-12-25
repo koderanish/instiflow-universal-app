@@ -7,6 +7,7 @@ import { IconTile, type IconName, type Tone } from '@teacher/components/icon-til
 import { BackButton } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { EmptyState } from '@teacher/components/ui/empty-state';
+import { ErrorState } from '@teacher/components/ui/error-state';
 import { Modal } from '@teacher/components/ui/modal';
 import { Skeleton } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
@@ -52,13 +53,22 @@ export default function NotificationsScreen() {
   const notices = noticesQuery.items;
   const visible = mineOnly && user ? notices.filter((n) => n.created_by === user.id) : notices;
   const selectedStyle = selected ? noticeStyle(selected) : DEFAULT_STYLE;
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([noticesQuery.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <CollapsingScreen
       title={t('notifications.title')}
       leading={<BackButton onBack={() => router.back()} />}
-      refreshing={noticesQuery.isRefetching}
-      onRefresh={() => void noticesQuery.refetch()}
+      refreshing={refreshing}
+      onRefresh={() => void onRefresh()}
     >
       {noticesQuery.isPending ? (
         <View style={styles.list}>
@@ -73,12 +83,8 @@ export default function NotificationsScreen() {
             {t('notifications.loading')}
           </Text>
         </View>
-      ) : noticesQuery.isError ? (
-        <View style={styles.emptyCard}>
-          <Text variant="caption" style={styles.centered}>
-            {t('notifications.error')}
-          </Text>
-        </View>
+      ) : noticesQuery.isError && notices.length === 0 ? (
+        <ErrorState error={noticesQuery.error} onRetry={() => void onRefresh()} />
       ) : notices.length === 0 ? (
         <EmptyState icon="notifications-off-outline" title={t('notifications.empty.title')} message={t('notifications.empty.message')} />
       ) : (

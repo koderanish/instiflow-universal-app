@@ -33,4 +33,7 @@ export const attendanceHi: Record<keyof typeof attendance, string> = {
   'attendance.doneTitle': 'उपस्थिति सहेज ली गई',
   'attendance.doneBody': '{class}: {present} उपस्थित, {absent} अनुपस्थित, {late} देर से',
   'attendance.markAnother': 'दूसरी कक्षा की हाज़िरी लगाएँ',
+  'attendance.markAllPresent': 'सभी को उपस्थित करें',
+  'attendance.draftRestored': 'इस डिवाइस पर सहेजे गए बिना-सेव बदलाव वापस लाए गए',
+  'attendance.draftDiscard': 'हटाएँ',
 };

@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react';
 
 import { onColour } from '@teacher/branding/rules';
 import { PressableScale } from '@teacher/motion/pressable-scale';
-import { fonts, radius, typography, useStyles, useThemed, type Theme } from '@teacher/theme';
+import { fonts, radius, typography, useStyles, useTheme, useThemed, type Theme } from '@teacher/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -40,8 +40,15 @@ export function Button({
   fullWidth = false,
 }: ButtonProps) {
   const styles = useStyles(createStyles);
-  const color = useThemed(contentColors)[variant];
+  const { isDark, colors } = useTheme();
+  const baseColor = useThemed(contentColors)[variant];
   const isDisabled = disabled || loading;
+  const color =
+    variant === 'primary' && isDisabled && !loading
+      ? isDark
+        ? colors.ink
+        : '#FFFFFF'
+      : baseColor;
   const iconSize = size === 'sm' ? 14 : 16;
 
   return (
@@ -50,7 +57,13 @@ export function Button({
       disabled={isDisabled}
       haptic={variant === 'primary' || variant === 'danger' ? 'press' : 'tap'}
       scaleTo={0.97}
-      style={[styles.base, styles[size], styles[variant], fullWidth && styles.fullWidth]}
+      style={[
+        styles.base,
+        styles[size],
+        styles[variant],
+        variant === 'primary' && isDisabled && !loading && (isDark ? styles.primaryDisabledDark : styles.primaryDisabledLight),
+        fullWidth && styles.fullWidth,
+      ]}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
@@ -75,6 +88,8 @@ const createStyles = ({ colors }: Theme) =>
     md: { minHeight: 52, paddingHorizontal: 24 },
     sm: { minHeight: 38, paddingHorizontal: 16 },
     primary: { backgroundColor: colors.accent },
+    primaryDisabledDark: { backgroundColor: '#5B3328' },
+    primaryDisabledLight: { backgroundColor: '#C9B8B0' },
     secondary: { backgroundColor: colors.accentTint },
     danger: { backgroundColor: colors.badFg },
     ghost: { backgroundColor: 'transparent' },

@@ -32,4 +32,7 @@ export const attendance = {
   'attendance.doneTitle': 'Attendance saved',
   'attendance.doneBody': '{class}: {present} present, {absent} absent, {late} late',
   'attendance.markAnother': 'Mark another class',
+  'attendance.markAllPresent': 'Mark all present',
+  'attendance.draftRestored': 'Unsaved changes restored on this device',
+  'attendance.draftDiscard': 'Discard',
 } as const;

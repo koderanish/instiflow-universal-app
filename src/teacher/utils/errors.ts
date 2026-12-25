@@ -6,6 +6,8 @@ export interface UserFacingError {
   message: string;
   /** Whether the screen should offer a retry action. */
   canRetry: boolean;
+  /** Optional recovery navigation action (e.g. forced temporary password reset). */
+  action?: 'change_password';
 }
 
 /**
@@ -24,6 +26,13 @@ export function toUserFacingError(error: unknown, t: TFunction = currentT()): Us
       return { title: t('errors.offlineTitle'), message: t('errors.offlineBody'), canRetry: true };
     case error.status === 401:
       return { title: t('errors.sessionTitle'), message: t('errors.sessionBody'), canRetry: false };
+    case error.status === 403 && error.backendCode === 'PASSWORD_CHANGE_REQUIRED':
+      return {
+        title: t('errors.passwordChangeTitle'),
+        message: t('errors.passwordChangeBody'),
+        canRetry: false,
+        action: 'change_password',
+      };
     case error.status === 403 && error.backendCode === 'NOT_CLASS_TEACHER':
       return { title: t('errors.notClassTeacherTitle'), message: t('errors.notClassTeacherBody'), canRetry: false };
     case error.status === 403:

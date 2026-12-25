@@ -47,7 +47,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: `instiflow${variant.schemeSuffix}`,
-  userInterfaceStyle: 'light',
+  userInterfaceStyle: 'automatic',
   ...(owner ? { owner } : {}),
   ...(projectId
     ? {

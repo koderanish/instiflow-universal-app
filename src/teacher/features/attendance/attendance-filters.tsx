@@ -39,7 +39,7 @@ export function AttendanceFilters({ classLabel, onOpenClass, dateLabel, onPrevDa
         <PressableScale onPress={onPrevDay} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('attendance.prevDay')} style={styles.arrow}>
           <Ionicons name="chevron-back" size={20} color={colors.ink} />
         </PressableScale>
-        <Text tabular numberOfLines={1} style={styles.dateText}>
+        <Text tabular numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.dateText}>
           {dateLabel}
         </Text>
         <PressableScale
@@ -63,6 +63,7 @@ const createStyles = ({ colors }: Theme) =>
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     classChip: {
       flexShrink: 1,
+      maxWidth: '42%',
       minHeight: 44,
       flexDirection: 'row',
       alignItems: 'center',
@@ -83,6 +84,6 @@ const createStyles = ({ colors }: Theme) =>
       borderWidth: 1,
       borderColor: colors.border,
     },
-    arrow: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
-    dateText: { ...fonts.semibold, flexShrink: 1, fontSize: 14, textAlign: 'center' },
+    arrow: { width: 34, height: 44, alignItems: 'center', justifyContent: 'center' },
+    dateText: { ...fonts.semibold, flex: 1, fontSize: 14, textAlign: 'center' },
   });

@@ -238,27 +238,29 @@ export default function MarksScreen() {
           void classesQuery.refetch();
         }}
       >
-        <View style={styles.tabs} accessibilityRole="tablist">
-          {(['pending', 'submitted', 'all'] as const).map((key) => {
-            const active = tab === key;
-            const count = key === 'pending' ? counts.pending : key === 'submitted' ? counts.submitted : counts.all;
-            const label = key === 'pending' ? t('marks.tabs.pending') : key === 'submitted' ? t('marks.tabs.submitted') : t('marks.tabs.all');
-            return (
-              <PressableScale
-                key={key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={label}
-                onPress={() => setTab(key)}
-                style={[styles.tab, active && styles.tabActive]}
-              >
-                <Text variant="caption" style={active ? styles.tabTextActive : undefined}>
-                  {label} {count}
-                </Text>
-              </PressableScale>
-            );
-          })}
-        </View>
+        {!failed ? (
+          <View style={styles.tabs} accessibilityRole="tablist">
+            {(['pending', 'submitted', 'all'] as const).map((key) => {
+              const active = tab === key;
+              const count = key === 'pending' ? counts.pending : key === 'submitted' ? counts.submitted : counts.all;
+              const label = key === 'pending' ? t('marks.tabs.pending') : key === 'submitted' ? t('marks.tabs.submitted') : t('marks.tabs.all');
+              return (
+                <PressableScale
+                  key={key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={label}
+                  onPress={() => setTab(key)}
+                  style={[styles.tab, active && styles.tabActive]}
+                >
+                  <Text variant="caption" style={active ? styles.tabTextActive : undefined}>
+                    {label} {count}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+        ) : null}
 
         {loading ? (
           <View style={styles.list} accessibilityLabel={t('common.loading')}>
@@ -346,6 +348,7 @@ export default function MarksScreen() {
             })}
           </View>
         )}
+        <View style={{ height: Math.max(insets.bottom, spacing.lg) }} />
       </CollapsingScreen>
 
       <Modal visible={confirmGroup !== null} onClose={() => setConfirmKey(null)} title={t('marks.confirmTitle')}>

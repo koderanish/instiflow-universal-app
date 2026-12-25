@@ -16,6 +16,7 @@ export const classlog = {
   'classlog.edit': 'Edit',
   'classlog.noClasses': 'No classes on your timetable today.',
   'classlog.noClassesHint': 'Once your school adds timetable slots for you, they will appear here.',
+  'classlog.viewSchedule': 'View weekly schedule',
   'classlog.modal.class': 'Class',
   'classlog.modal.subject': 'Subject',
   'classlog.modal.time': 'Time',

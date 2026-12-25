@@ -61,7 +61,13 @@ export default function MessagesScreen() {
   );
 
   return (
-    <CollapsingScreen title={t('inbox.title')} subtitle={t('inbox.subtitle')} trailing={noticeButton} refreshing={pulling} onRefresh={() => void onRefresh()}>
+    <CollapsingScreen
+      title={t('inbox.title')}
+      subtitle={t('inbox.subtitle')}
+      trailing={conversations === undefined && query.isError ? undefined : noticeButton}
+      refreshing={pulling}
+      onRefresh={() => void onRefresh()}
+    >
       {conversations === undefined ? (
         query.isError ? (
           <ErrorState error={query.error} onRetry={() => void refetch()} />

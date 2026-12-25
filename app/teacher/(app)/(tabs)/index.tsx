@@ -15,7 +15,7 @@ import { useClasses } from '@teacher/features/dashboard/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { buildDayPeriods, findClassForSlot, periodState, pickUpNext, weekdayKey, type DayPeriod } from '@teacher/features/today/plan';
 import { useNow } from '@teacher/features/today/use-now';
-import { todayIST } from '@teacher/utils/date-ist';
+import { nowIST, todayIST } from '@teacher/utils/date-ist';
 import { monthName, useLocale, useT, weekdayName, type TKey } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
@@ -44,9 +44,11 @@ export default function TodayScreen() {
   const periodsQuery = usePeriods();
   const classesQuery = useClasses();
 
-  const day = weekdayKey(now);
+  const ist = useMemo(() => nowIST(now), [now]);
+  const istWallClock = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
+  const day = weekdayKey(istWallClock);
   const dayPeriods = useMemo(() => buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day), [timetableQuery.data, periodsQuery.data, day]);
-  const upNext = useMemo(() => pickUpNext(dayPeriods, now), [dayPeriods, now]);
+  const upNext = useMemo(() => pickUpNext(dayPeriods, istWallClock), [dayPeriods, istWallClock]);
   const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
   const todayISO = useMemo(() => todayIST(now), [now]);
   const takenQuery = useAttendanceTaken(todayISO);
@@ -55,9 +57,9 @@ export default function TodayScreen() {
     () =>
       dayPeriods.map((period) => {
         const classId = findClassForSlot(period.slot, classes)?.id ?? null;
-        return { period, state: periodState(period, now), taken: classId !== null && takenClassIds.has(classId) };
+        return { period, state: periodState(period, istWallClock), taken: classId !== null && takenClassIds.has(classId) };
       }),
-    [dayPeriods, now, classes, takenClassIds]
+    [dayPeriods, istWallClock, classes, takenClassIds]
   );
 
   const openAttendance = (period: DayPeriod | null) => {
@@ -67,8 +69,13 @@ export default function TodayScreen() {
   };
   const openClass = (period: DayPeriod) => {
     const match = findClassForSlot(period.slot, classes);
-    if (match) router.push(`/teacher/(app)/classes/${match.id}`);
-    else router.push('/teacher/(app)/(tabs)/diary');
+    if (match) {
+      router.push(`/teacher/(app)/classes/${match.id}`);
+    } else if (classesQuery.isError) {
+      void classesQuery.refetch();
+    } else {
+      router.push('/teacher/(app)/(tabs)/diary');
+    }
   };
 
   const upNextClassId = upNext ? findClassForSlot(upNext.period.slot, classes)?.id : undefined;
@@ -83,6 +90,8 @@ export default function TodayScreen() {
   ];
 
   const loading = timetableQuery.isPending || periodsQuery.isPending;
+  const scheduleError = timetableQuery.isError || periodsQuery.isError;
+  const auxiliaryError = !scheduleError && (classesQuery.isError || takenQuery.isError);
   const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching;
   const refresh = () => {
     void timetableQuery.refetch();
@@ -96,7 +105,7 @@ export default function TodayScreen() {
   }
 
   const firstName = user.full_name ? getFirstName(user.full_name) : '';
-  const dateLine = t('dashboard.date', { weekday: weekdayName(locale, now.getDay()), day: now.getDate(), month: monthName(locale, now.getMonth() + 1) });
+  const dateLine = t('dashboard.date', { weekday: weekdayName(locale, ist.weekday), day: ist.day, month: monthName(locale, ist.month) });
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -117,7 +126,7 @@ export default function TodayScreen() {
 
         <Reveal index={1} style={styles.greeting}>
           <RNText maxFontSizeMultiplier={1.2} style={styles.greetingTitle}>
-            {t(greetingKey(now.getHours()))}
+            {t(greetingKey(ist.hour))}
             {firstName ? `, ${firstName}` : ''}
           </RNText>
           <Text variant="caption">{dateLine}</Text>
@@ -128,7 +137,17 @@ export default function TodayScreen() {
         ) : (
           <>
             <Reveal index={2}>
-              {upNext ? (
+              {scheduleError ? (
+                <View accessibilityRole="alert" style={styles.doneCard}>
+                  <View style={[styles.doneIcon, { backgroundColor: colors.badBg }]}>
+                    <Ionicons name="alert-circle-outline" size={26} color={colors.badFg} />
+                  </View>
+                  <Text variant="title">{t('dashboard.timeline.title')}</Text>
+                  <Text variant="caption" style={styles.centered}>
+                    {t('dashboard.timeline.error')}
+                  </Text>
+                </View>
+              ) : upNext ? (
                 <UpNextCard upNext={upNext} taken={upNextTaken} onTakeAttendance={() => openAttendance(upNext.period)} />
               ) : (
                 <View style={styles.doneCard}>
@@ -143,16 +162,23 @@ export default function TodayScreen() {
               )}
             </Reveal>
 
-            <View>
-              <Reveal index={3}>
-                <SectionHeader title={t('dashboard.timeline.title')} countText={dayPeriods.length > 0 ? t('dashboard.timeline.count', { count: dayPeriods.length }) : undefined} />
-              </Reveal>
-              {timetableQuery.isError || periodsQuery.isError ? (
-                <Text variant="caption">{t('dashboard.timeline.error')}</Text>
-              ) : dayPeriods.length > 0 ? (
+            {auxiliaryError ? (
+              <PressableScale accessibilityRole="alert" onPress={refresh} style={styles.warningBanner}>
+                <Ionicons name="alert-circle-outline" size={18} color={colors.badFg} />
+                <Text variant="caption" style={styles.warningText}>
+                  {t('errors.genericTitle')} — {t('common.tryAgain')}
+                </Text>
+              </PressableScale>
+            ) : null}
+
+            {!scheduleError && dayPeriods.length > 0 ? (
+              <View>
+                <Reveal index={3}>
+                  <SectionHeader title={t('dashboard.timeline.title')} countText={t('dashboard.timeline.count', { count: dayPeriods.length })} />
+                </Reveal>
                 <ClassTimeline entries={entries} onOpen={openClass} />
-              ) : null}
-            </View>
+              </View>
+            ) : null}
 
             <Reveal index={4}>
               <QuickActions actions={actions} />
@@ -176,4 +202,6 @@ const createStyles = ({ colors, shadow }: Theme) =>
     doneCard: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxxl, paddingHorizontal: spacing.xl, backgroundColor: colors.card, borderRadius: radius.hero, ...shadow.card },
     doneIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.goodBg, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
     centered: { textAlign: 'center' },
+    warningBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.badBg },
+    warningText: { flex: 1, color: colors.badFg },
   });

@@ -1,3 +1,4 @@
+import { encodeSegment } from '@shared/utils/api-path';
 import type { Assignment, AssignmentStatus, AssignmentSubmissions, SubmissionRow, SubmissionStatus } from '@teacher/types/models';
 import type { ApiClient } from '../client';
 
@@ -36,22 +37,25 @@ export function createAssignmentsService(client: ApiClient) {
       return client.get<Assignment[]>('/assignments', query).then((rows) => rows ?? []);
     },
     detail(id: number | string): Promise<Assignment | undefined> {
-      return client.get<Assignment>(`/assignments/${id}`);
+      return client.get<Assignment>(`/assignments/${encodeSegment(id)}`);
     },
     create(input: AssignmentInput): Promise<Assignment> {
       return client.post<Assignment>('/assignments', input);
     },
     update(id: number | string, input: AssignmentInput): Promise<Assignment> {
-      return client.put<Assignment>(`/assignments/${id}`, input);
+      return client.put<Assignment>(`/assignments/${encodeSegment(id)}`, input);
     },
     remove(id: number | string): Promise<void> {
-      return client.delete<void>(`/assignments/${id}`);
+      return client.delete<void>(`/assignments/${encodeSegment(id)}`);
     },
     submissions(id: number | string): Promise<AssignmentSubmissions | undefined> {
-      return client.get<AssignmentSubmissions>(`/assignments/${id}/submissions`);
+      return client.get<AssignmentSubmissions>(`/assignments/${encodeSegment(id)}/submissions`);
     },
     grade(id: number | string, studentId: number | string, input: GradeInput): Promise<SubmissionRow> {
-      return client.put<SubmissionRow>(`/assignments/${id}/submissions/${studentId}`, input);
+      return client.put<SubmissionRow>(
+        `/assignments/${encodeSegment(id)}/submissions/${encodeSegment(studentId)}`,
+        input,
+      );
     },
   };
 }

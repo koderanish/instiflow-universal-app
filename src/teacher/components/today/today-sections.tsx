@@ -47,14 +47,14 @@ export function ClassTimeline({ entries, onOpen }: { entries: readonly TimelineE
     <View style={styles.card}>
       {entries.map(({ period, state, taken }, index) => {
         const current = state === 'current';
-        const done = state === 'done' || taken === true;
+        const done = state === 'done';
         return (
           <Fragment key={period.id}>
             {index > 0 ? <View style={styles.divider} /> : null}
             <Reveal index={index}>
               <PressableScale
                 accessibilityRole="button"
-                accessibilityLabel={[displayTime(period.startTime), classLabel(period.slot), current ? t('dashboard.upNext.now') : done ? (taken === true ? t('dashboard.attendanceDone') : t('dashboard.timeline.done')) : null].filter(Boolean).join(', ')}
+                accessibilityLabel={[displayTime(period.startTime), classLabel(period.slot), current ? t('dashboard.upNext.now') : null, taken === true ? t('dashboard.attendanceDone') : done ? t('dashboard.timeline.done') : null].filter(Boolean).join(', ')}
                 scaleTo={0.985}
                 onPress={() => onOpen(period)}
                 style={[styles.timelineRow, current && styles.timelineRowCurrent, done && styles.timelineRowDone]}
@@ -70,12 +70,19 @@ export function ClassTimeline({ entries, onOpen }: { entries: readonly TimelineE
                     {[period.slot.subject, roomLabel(period.slot.room)].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
-                {current && !taken ? (
-                  <View style={styles.nowChip}>
-                    <Text style={styles.nowChipText}>{t('dashboard.upNext.now')}</Text>
+                {current ? (
+                  <View style={styles.nowGroup}>
+                    {taken === true ? (
+                      <Ionicons name="checkmark-circle" size={18} color={colors.goodFg} accessibilityElementsHidden importantForAccessibility="no" />
+                    ) : null}
+                    <View style={styles.nowChip}>
+                      <Text style={styles.nowChipText}>{t('dashboard.upNext.now')}</Text>
+                    </View>
                   </View>
+                ) : taken === true ? (
+                  <Ionicons name="checkmark-circle" size={18} color={colors.goodFg} accessibilityElementsHidden importantForAccessibility="no" />
                 ) : done ? (
-                  <Ionicons name="checkmark-circle" size={18} color={taken === true ? colors.goodFg : colors.faint} accessibilityElementsHidden importantForAccessibility="no" />
+                  <Ionicons name="checkmark-circle" size={18} color={colors.faint} accessibilityElementsHidden importantForAccessibility="no" />
                 ) : (
                   <Ionicons name="chevron-forward" size={16} color={colors.faint} />
                 )}
@@ -126,6 +133,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
     timeCurrent: { color: colors.accentInk },
     timelineText: { flex: 1, gap: 2 },
     timelineClass: { fontSize: 15 },
+    nowGroup: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     nowChip: { backgroundColor: colors.accent, borderRadius: radius.full, paddingHorizontal: spacing.md, paddingVertical: 3 },
     nowChipText: { ...fonts.semibold, fontSize: 12, color: colors.onAccent },
     actions: { flexDirection: 'row', justifyContent: 'space-between' },

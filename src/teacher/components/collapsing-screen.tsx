@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +27,17 @@ type Props = PropsWithChildren<{
 export function CollapsingScreen({ title, subtitle, leading, trailing, refreshing, onRefresh, children }: Props) {
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
+  const [userPulling, setUserPulling] = useState(false);
+
+  useEffect(() => {
+    if (!refreshing) setUserPulling(false);
+  }, [refreshing]);
+
+  const handleRefresh = () => {
+    setUserPulling(true);
+    onRefresh?.();
+  };
+
   const y = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((e) => {
     y.set(e.contentOffset.y);
@@ -60,7 +71,17 @@ export function CollapsingScreen({ title, subtitle, leading, trailing, refreshin
         contentContainerStyle={styles.page}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.accent} /> : undefined}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={userPulling && !!refreshing}
+              onRefresh={handleRefresh}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.card}
+            />
+          ) : undefined
+        }
       >
         <Animated.View style={[styles.large, largeTitle]}>
           <Text maxFontSizeMultiplier={1.2} style={styles.largeTitle}>

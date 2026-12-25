@@ -17,11 +17,22 @@ export const DEFAULT_BRANDING: Branding = { name: 'InstiFlow Teacher', shortName
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const IMAGE_DATA_URL = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_LOGO_DATA_URL_LENGTH = 256 * 1024;
 
 export const isHexColour = (value: unknown): value is string => typeof value === 'string' && HEX.test(value);
 
-export const isUsableLogo = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && (value.startsWith('https://') || IMAGE_DATA_URL.test(value));
+export const isUsableLogo = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  if (value.startsWith('https://')) {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  return value.length <= MAX_LOGO_DATA_URL_LENGTH && IMAGE_DATA_URL.test(value);
+};
 
 const text = (value: unknown, fallback: string): string => (typeof value === 'string' && value.trim() ? value.trim() : fallback);
 

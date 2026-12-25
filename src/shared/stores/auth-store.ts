@@ -15,7 +15,6 @@ import { queryClient as teacherQueryClient } from '@teacher/lib/query-client';
 import type { AuthUser, LoginCredentials, LoginResponse } from '@teacher/types/auth';
 
 import { getAvailableRoles, type AppRole } from '../auth/roles';
-import { SCHOOL } from '../config/school';
 import { SHARED_STORAGE_KEYS } from '../constants/storage-keys';
 
 export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'unauthenticated';
@@ -47,6 +46,9 @@ function getWebSessionStorage(): Storage | null {
 }
 
 const isWeb = Platform.OS === 'web';
+const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
 
 async function persistUser(user: AuthUser): Promise<void> {
   const raw = JSON.stringify(user);
@@ -54,7 +56,7 @@ async function persistUser(user: AuthUser): Promise<void> {
     getWebSessionStorage()?.setItem(SHARED_STORAGE_KEYS.user, raw);
     return;
   }
-  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.user, raw);
+  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.user, raw, SECURE_STORE_OPTIONS);
 }
 
 async function clearPersistedUser(): Promise<void> {
@@ -93,7 +95,7 @@ async function persistActiveRole(role: AppRole): Promise<void> {
     getWebSessionStorage()?.setItem(SHARED_STORAGE_KEYS.activeRole, role);
     return;
   }
-  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.activeRole, role).catch(() => undefined);
+  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.activeRole, role, SECURE_STORE_OPTIONS).catch(() => undefined);
 }
 
 async function clearPersistedActiveRole(): Promise<void> {
@@ -205,8 +207,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await persistUser(user);
       if (activeRole) await persistActiveRole(activeRole);
       else await clearPersistedActiveRole();
-    } catch {
-      // Keep the persisted session; transient connectivity issues must not silently log users out.
+    } catch (error) {
+      const status = asErrorShape(error).status;
+      if (status === 401 || status === 403) {
+        await wipeLocalSession();
+        set({ status: 'unauthenticated', user: null, activeRole: null });
+      }
+      // Keep the persisted session on transient connectivity/5xx issues.
     }
   },
 
@@ -219,7 +226,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       response = await teacherAuthApi.login({
         email: credentials.email.trim(),
         password: credentials.password,
-        schoolCode: credentials.schoolCode?.trim() || SCHOOL.code,
+        ...(credentials.schoolCode?.trim() ? { schoolCode: credentials.schoolCode.trim() } : {}),
       });
     } catch (error) {
       if (__DEV__) console.log('[login] failed:', error);
@@ -299,14 +306,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await persistUser(user);
       if (activeRole) await persistActiveRole(activeRole);
       else await clearPersistedActiveRole();
-    } catch {
-      // Profile refresh is best effort.
+    } catch (error) {
+      const status = asErrorShape(error).status;
+      if (status === 401 || status === 403) {
+        await wipeLocalSession();
+        set({ status: 'unauthenticated', user: null, activeRole: null });
+      }
     }
   },
 
   handleSessionExpired: () => {
     if (get().status !== 'authenticated') return;
+    const activeRole = get().activeRole;
     set({ status: 'unauthenticated', user: null, activeRole: null });
+    if (activeRole === 'teacher') {
+      void import('@teacher/notifications/service').then(({ unregisterPush }) => unregisterPush()).catch(() => undefined);
+    } else if (activeRole === 'parent') {
+      void import('@parent/notifications/service').then(({ unregisterPush }) => unregisterPush()).catch(() => undefined);
+    }
     void wipeLocalSession();
     void import('@staff/tracking/trip').then(({ stopTrip }) => stopTrip()).catch(() => undefined);
   },

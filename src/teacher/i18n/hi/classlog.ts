@@ -17,6 +17,7 @@ export const classlogHi: Record<keyof typeof classlog, string> = {
   'classlog.edit': 'बदलें',
   'classlog.noClasses': 'आज आपकी समय-सारणी में कोई कक्षा नहीं।',
   'classlog.noClassesHint': 'स्कूल के स्लॉट जोड़ते ही वे यहाँ दिखेंगी।',
+  'classlog.viewSchedule': 'साप्ताहिक समय-सारणी देखें',
   'classlog.modal.class': 'कक्षा',
   'classlog.modal.subject': 'विषय',
   'classlog.modal.time': 'समय',

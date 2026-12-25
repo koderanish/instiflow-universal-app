@@ -5,13 +5,16 @@ import { StyleSheet, View } from 'react-native';
 
 import type { TimetablePeriod, TimetableSlot } from '@teacher/api/services/timetable.service';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
+import { ErrorState } from '@teacher/components/ui/error-state';
 import { Skeleton } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
+import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayName, weekdayShort } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { nowIST } from '@teacher/utils/date-ist';
 
 type Row =
   | { kind: 'class'; key: string; slot: TimetableSlot; period: TimetablePeriod; index: number }
@@ -23,12 +26,11 @@ const DAY_KEYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 /** Monday-first position of a weekday -> Sunday-first index used by the i18n weekday names. */
 const sundayIndex = (mondayIndex: number): number => (mondayIndex + 1) % 7;
 
-function currentWeekDays(): { day: string; dayIndex: number; date: number }[] {
-  const now = new Date();
-  const monday = new Date(now);
-  const dow = now.getDay(); // 0 Sun..6 Sat
+function currentWeekDays(istWallClock: Date): { day: string; dayIndex: number; date: number }[] {
+  const monday = new Date(istWallClock);
+  const dow = istWallClock.getDay(); // 0 Sun..6 Sat
   const diff = dow === 0 ? -6 : 1 - dow;
-  monday.setDate(now.getDate() + diff);
+  monday.setDate(istWallClock.getDate() + diff);
   return DAY_KEYS.map((day, i) => {
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
@@ -49,41 +51,54 @@ export default function ScheduleScreen() {
   const { colors } = useTheme();
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
-  const todayName = DAY_KEYS[(new Date().getDay() + 6) % 7] ?? 'Monday';
+  const nowRaw = useNow();
+  const ist = useMemo(() => nowIST(nowRaw), [nowRaw]);
+  const now = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
+  const todayName = DAY_KEYS[(ist.weekday + 6) % 7] ?? 'Monday';
   const [selectedDay, setSelectedDay] = useState<string>(todayName);
-  const weekDays = useMemo(() => currentWeekDays(), []);
-  const now = new Date();
+  const weekDays = useMemo(() => currentWeekDays(now), [now]);
 
   const rows = useMemo<Row[]>(() => {
     const periods = periodsQuery.data ?? [];
-    const slots = (timetableQuery.data ?? []).filter((s) => s.day === selectedDay);
+    const targetDay = selectedDay.trim().toLowerCase();
+    const slots = (timetableQuery.data ?? []).filter((s) => (s.day ?? '').trim().toLowerCase() === targetDay);
     const byPeriod = new Map<string, TimetableSlot>();
     for (const slot of slots) {
-      if (slot.periodId) byPeriod.set(slot.periodId, slot);
+      if (slot.periodId !== null && slot.periodId !== undefined && String(slot.periodId) !== '') {
+        byPeriod.set(String(slot.periodId), slot);
+      }
     }
     const out: Row[] = [];
     let classIndex = 0;
     for (const period of periods) {
+      const periodKey = String(period.id);
       if (period.isBreak) {
-        out.push({ kind: 'break', key: period.id, period });
+        out.push({ kind: 'break', key: periodKey, period });
         continue;
       }
-      const slot = byPeriod.get(period.id);
+      const slot = byPeriod.get(periodKey);
       if (slot) {
         classIndex += 1;
-        out.push({ kind: 'class', key: period.id, slot, period, index: classIndex });
+        out.push({ kind: 'class', key: periodKey, slot, period, index: classIndex });
       } else {
-        out.push({ kind: 'free', key: period.id, period });
+        out.push({ kind: 'free', key: periodKey, period });
       }
     }
     return out;
   }, [periodsQuery.data, timetableQuery.data, selectedDay]);
 
   const loading = timetableQuery.isPending || periodsQuery.isPending;
-  const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching;
-  const refresh = () => {
-    void timetableQuery.refetch();
-    void periodsQuery.refetch();
+  const failed =
+    (timetableQuery.isError && timetableQuery.data === undefined) ||
+    (periodsQuery.isError && periodsQuery.data === undefined);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([timetableQuery.refetch(), periodsQuery.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (
@@ -96,7 +111,7 @@ export default function ScheduleScreen() {
         </View>
       }
       refreshing={refreshing}
-      onRefresh={refresh}
+      onRefresh={() => void refresh()}
     >
       <Reveal index={0} style={styles.weekStrip}>
         {weekDays.map(({ day, dayIndex, date }) => {
@@ -135,12 +150,8 @@ export default function ScheduleScreen() {
             {t('schedule.loading')}
           </Text>
         </View>
-      ) : timetableQuery.isError || periodsQuery.isError ? (
-        <View style={styles.emptyCard}>
-          <Text variant="caption" style={styles.centered}>
-            {t('schedule.error')}
-          </Text>
-        </View>
+      ) : failed ? (
+        <ErrorState error={timetableQuery.error ?? periodsQuery.error} onRetry={() => void refresh()} />
       ) : rows.length === 0 ? (
         <Reveal index={1} style={styles.emptyCard}>
           <View style={styles.emptyIcon}>

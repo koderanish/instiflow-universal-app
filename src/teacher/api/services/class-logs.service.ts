@@ -1,3 +1,4 @@
+import { encodeSegment } from '@shared/utils/api-path';
 import type { ClassLogEntry, NewClassLogEntry } from '@teacher/types/models';
 import { currentLocale, currentT } from '@teacher/i18n';
 import { daysBetweenISO, todayIST } from '@teacher/utils/date-ist';
@@ -94,11 +95,11 @@ export function createClassLogsService(client: ApiClient) {
       return toEntry(row);
     },
     async update(id: string, patch: { topic?: string; homework?: string; notes?: string; log_time?: string }): Promise<ClassLogEntry> {
-      const row = await client.put<ClassLogRow>(`/class-logs/${id}`, patch);
+      const row = await client.put<ClassLogRow>(`/class-logs/${encodeSegment(id)}`, patch);
       return toEntry(row);
     },
     remove(id: string): Promise<void> {
-      return client.delete<void>(`/class-logs/${id}`);
+      return client.delete<void>(`/class-logs/${encodeSegment(id)}`);
     },
   };
 }

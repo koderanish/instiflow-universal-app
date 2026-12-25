@@ -1,3 +1,4 @@
+import { encodeSegment } from '@shared/utils/api-path';
 import type { SyllabusUnit } from '@teacher/types/models';
 import type { ApiClient } from '../client';
 
@@ -70,12 +71,12 @@ export function createSyllabusService(client: ApiClient) {
 
     /** GET /api/subjects/:subjectId/curriculum -> units with their topics and status. */
     async curriculum(subjectId: number): Promise<CurriculumUnit[]> {
-      return toCurriculumUnits(await client.get<CurriculumWire>(`/subjects/${subjectId}/curriculum`));
+      return toCurriculumUnits(await client.get<CurriculumWire>(`/subjects/${encodeSegment(subjectId)}/curriculum`));
     },
 
     /** PATCH /api/subjects/topics/:topicId { status: 'completed' } (teachers: only for their own subjects). */
     async completeTopic(topicId: string): Promise<void> {
-      await client.patch<unknown>(`/subjects/topics/${encodeURIComponent(topicId)}`, { status: 'completed' });
+      await client.patch<unknown>(`/subjects/topics/${encodeSegment(topicId)}`, { status: 'completed' });
     },
   };
 }

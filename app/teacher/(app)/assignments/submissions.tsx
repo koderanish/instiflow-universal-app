@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
+import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { FieldInput } from '@teacher/components/form/field-input';
 import { BackButton } from '@teacher/components/ui/app-header';
@@ -43,6 +44,8 @@ export default function SubmissionsScreen() {
   const [marks, setMarks] = useState('');
   const [feedback, setFeedback] = useState('');
   const [marksError, setMarksError] = useState<string | null>(null);
+  const submitLock = useSubmitLock();
+  const [refreshing, setRefreshing] = useState(false);
 
   const maxMarks = query.data?.assignment.max_marks ?? null;
   const all = useMemo(() => query.data?.submissions ?? [], [query.data]);
@@ -50,6 +53,15 @@ export default function SubmissionsScreen() {
   const percentage = completionPercent(done.length, all.length);
   const rows = filter === 'done' ? done : filter === 'pending' ? pending : all;
   const busyId = grade.isPending && grade.variables ? String(grade.variables.studentId) : null;
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([query.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const openRow = (row: SubmissionRow) => {
     const key = String(row.student_id);
@@ -61,29 +73,38 @@ export default function SubmissionsScreen() {
   };
 
   const toggle = (row: SubmissionRow) => {
-    if (grade.isPending) return;
+    if (grade.isPending || !submitLock.acquire()) return;
     grade.mutate(
       { studentId: row.student_id, input: { status: isDone(row.status) ? 'pending' : 'submitted' } },
       {
         onError: () => Alert.alert(t('assignments.sub.saveFailed'), t('assignments.sub.saveFailedMessage')),
+        onSettled: () => {
+          submitLock.release();
+        },
       },
     );
   };
 
   const save = (row: SubmissionRow, input: { marks?: number | null; feedback?: string | null; status?: SubmissionStatus }) => {
+    if (grade.isPending || !submitLock.acquire()) return;
     grade.mutate(
       { studentId: row.student_id, input },
       {
         onSuccess: () => setOpenId(null),
         onError: () => Alert.alert(t('assignments.sub.saveFailed'), t('assignments.sub.saveFailedMessage')),
+        onSettled: () => {
+          submitLock.release();
+        },
       },
     );
   };
 
   const saveGrade = (row: SubmissionRow) => {
+    if (grade.isPending) return;
     const trimmed = marks.trim();
     const value = trimmed === '' ? null : Number(trimmed);
-    if (value !== null && (!Number.isFinite(value) || value < 0)) {
+    const upperLimit = maxMarks !== null && Number.isFinite(Number(maxMarks)) ? Number(maxMarks) : null;
+    if (value !== null && (!Number.isFinite(value) || value < 0 || (upperLimit !== null && value > upperLimit))) {
       setMarksError(t('assignments.sub.marksInvalid'));
       return;
     }
@@ -110,8 +131,8 @@ export default function SubmissionsScreen() {
         title={t('assignments.sub.title')}
         subtitle={query.data?.assignment.title}
         leading={<BackButton onBack={() => router.back()} />}
-        refreshing={query.isRefetching}
-        onRefresh={() => void query.refetch()}
+        refreshing={refreshing}
+        onRefresh={() => void onRefresh()}
       >
         {query.data ? (
           <Reveal index={0}>
@@ -135,28 +156,30 @@ export default function SubmissionsScreen() {
           </Reveal>
         ) : null}
 
-        <Reveal index={1} style={styles.chips}>
-          <ChoiceChip
-            label={`${t('assignments.sub.filter.all')} ${all.length}`}
-            selected={filter === 'all'}
-            onPress={() => setFilter('all')}
-          />
-          <ChoiceChip
-            label={`${t('assignments.sub.filter.done')} ${done.length}`}
-            selected={filter === 'done'}
-            onPress={() => setFilter('done')}
-          />
-          <ChoiceChip
-            label={`${t('assignments.sub.filter.notComplete')} ${pending.length}`}
-            selected={filter === 'pending'}
-            onPress={() => setFilter('pending')}
-          />
-        </Reveal>
+        {!(query.isError && !query.data) ? (
+          <Reveal index={1} style={styles.chips}>
+            <ChoiceChip
+              label={`${t('assignments.sub.filter.all')} ${all.length}`}
+              selected={filter === 'all'}
+              onPress={() => setFilter('all')}
+            />
+            <ChoiceChip
+              label={`${t('assignments.sub.filter.done')} ${done.length}`}
+              selected={filter === 'done'}
+              onPress={() => setFilter('done')}
+            />
+            <ChoiceChip
+              label={`${t('assignments.sub.filter.notComplete')} ${pending.length}`}
+              selected={filter === 'pending'}
+              onPress={() => setFilter('pending')}
+            />
+          </Reveal>
+        ) : null}
 
         {query.isPending ? (
           <LoadingState />
-        ) : query.isError ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : query.isError && query.data === undefined ? (
+          <ErrorState error={query.error} onRetry={() => void onRefresh()} />
         ) : rows.length === 0 ? (
           <EmptyState icon="document-text-outline" title={emptyCopy.title} message={emptyCopy.message} />
         ) : (

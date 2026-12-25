@@ -134,10 +134,17 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
                     value={activeClassId === null ? null : String(activeClassId)}
                     options={classOptions}
                     onSelect={(value) => setClassId(classes.find((c) => String(c.id) === value)?.id ?? null)}
-                    placeholder={classes.length === 0 ? t('assignments.form.classLoading') : t('assignments.form.classPlaceholder')}
+                    placeholder={classesQuery.isPending ? t('assignments.form.classLoading') : t('assignments.form.classPlaceholder')}
                     disabled={classes.length === 0}
                   />
-                  {showErrors && errors.class ? (
+                  {classesQuery.isError ? (
+                    <View style={styles.classErrorRow}>
+                      <Text variant="caption" color="danger" style={styles.flex}>
+                        {t('errors.genericTitle')}
+                      </Text>
+                      <Button label={t('common.tryAgain')} variant="ghost" size="sm" onPress={() => void classesQuery.refetch()} />
+                    </View>
+                  ) : showErrors && errors.class ? (
                     <Text variant="caption" color="danger" style={styles.fieldError}>
                       {errors.class}
                     </Text>
@@ -164,48 +171,50 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
             </Card>
           </Reveal>
 
-          <Reveal index={1}>
-            <Text variant="label" style={styles.sectionLabel}>
-              {t('assignments.form.prevHomework')}
-            </Text>
-            {assignmentsQuery.isPending ? (
-              <Card>
-                <Text variant="caption">{t('common.loading')}</Text>
-              </Card>
-            ) : previous.length === 0 ? (
-              <Card>
-                <Text variant="caption">{t('assignments.form.prevHomeworkEmpty')}</Text>
-              </Card>
-            ) : (
-              <Card>
-                <View style={styles.prevList}>
-                  {previous.map((a) => {
-                    const due = formatDue(a.due_date);
-                    return (
-                      <PressableScale
-                        key={String(a.id)}
-                        scaleTo={0.985}
-                        style={styles.prevRow}
-                        accessibilityRole="button"
-                        accessibilityLabel={a.title}
-                        onPress={() => router.push({ pathname: '/teacher/(app)/assignments/details', params: { id: String(a.id) } } as never)}
-                      >
-                        <View style={styles.prevText}>
-                          <Text numberOfLines={1} style={styles.prevTitle}>
-                            {a.title}
-                          </Text>
-                          <Text variant="caption" tabular numberOfLines={1}>
-                            {due ?? t('assignments.noDue')} · {a.submitted_count}/{a.total_students}
-                          </Text>
-                        </View>
-                        <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-              </Card>
-            )}
-          </Reveal>
+          {activeClassId !== null ? (
+            <Reveal index={1}>
+              <Text variant="label" style={styles.sectionLabel}>
+                {t('assignments.form.prevHomework')}
+              </Text>
+              {assignmentsQuery.isPending ? (
+                <Card>
+                  <Text variant="caption">{t('common.loading')}</Text>
+                </Card>
+              ) : previous.length === 0 ? (
+                <Card>
+                  <Text variant="caption">{t('assignments.form.prevHomeworkEmpty')}</Text>
+                </Card>
+              ) : (
+                <Card>
+                  <View style={styles.prevList}>
+                    {previous.map((a) => {
+                      const due = formatDue(a.due_date);
+                      return (
+                        <PressableScale
+                          key={String(a.id)}
+                          scaleTo={0.985}
+                          style={styles.prevRow}
+                          accessibilityRole="button"
+                          accessibilityLabel={a.title}
+                          onPress={() => router.push({ pathname: '/teacher/(app)/assignments/details', params: { id: String(a.id) } } as never)}
+                        >
+                          <View style={styles.prevText}>
+                            <Text numberOfLines={1} style={styles.prevTitle}>
+                              {a.title}
+                            </Text>
+                            <Text variant="caption" tabular numberOfLines={1}>
+                              {due ?? t('assignments.noDue')} · {a.submitted_count}/{a.total_students}
+                            </Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
+                </Card>
+              )}
+            </Reveal>
+          ) : null}
 
           <Reveal index={2}>
             <PressableScale
@@ -235,7 +244,13 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
                       <Button label={t('assignments.form.clearDate')} variant="ghost" size="sm" icon="close-circle" onPress={() => setDueDate(null)} />
                     ) : null}
                     {!editId ? (
-                      <Button label={t('assignments.form.saveDraft')} variant="secondary" onPress={() => submit('draft')} disabled={save.isPending} fullWidth />
+                      <Button
+                        label={t('assignments.form.saveDraft')}
+                        variant="secondary"
+                        onPress={() => submit('draft')}
+                        disabled={save.isPending || activeClassId === null || classesQuery.isPending || classesQuery.isError}
+                        fullWidth
+                      />
                     ) : null}
                   </View>
                 </Card>
@@ -249,6 +264,7 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
             label={save.isPending ? t('assignments.form.saving') : editId ? t('assignments.form.saveChanges') : t('assignments.form.create')}
             onPress={() => submit('active')}
             loading={save.isPending}
+            disabled={activeClassId === null || classesQuery.isPending || classesQuery.isError}
             fullWidth
           />
         </ActionBar>
@@ -266,6 +282,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   fields: { gap: 16 },
   fieldError: { marginTop: 8 },
+  classErrorRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   moreToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
   sectionLabel: { ...fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 4, marginBottom: 8 },
   prevList: { gap: 4 },

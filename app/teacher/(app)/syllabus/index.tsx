@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
@@ -23,7 +24,7 @@ import { useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
-import { todayIST } from '@teacher/utils/date-ist';
+import { nowIST, todayIST } from '@teacher/utils/date-ist';
 import type { SyllabusChapter, SyllabusUnit } from '@teacher/types/models';
 
 type FilterMode = 'all' | 'pending' | 'completed';
@@ -85,6 +86,8 @@ export default function SyllabusScreen() {
   const [markRemarks, setMarkRemarks] = useState('');
   const [markError, setMarkError] = useState<string | null>(null);
   const saveMark = useSaveDailyLog();
+  const submitLock = useSubmitLock();
+  const [refreshing, setRefreshing] = useState(false);
 
   const openMark = (unit: SyllabusUnit, chapter: SyllabusChapter) => {
     setMarkTopic(chapter.title);
@@ -100,7 +103,7 @@ export default function SyllabusScreen() {
   };
 
   const submitMark = (subjectName: string, classKey: string) => {
-    if (!marking) return;
+    if (!marking || saveMark.isPending) return;
     const trimmed = markTopic.trim();
     if (trimmed === '') {
       setMarkError(t('classlog.modal.topicRequired'));
@@ -108,10 +111,13 @@ export default function SyllabusScreen() {
     }
     const [className, ...sectionParts] = classKey.split(' · ');
     const normText = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
+    const ist = nowIST(now);
+    const istWallClock = new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute);
+    const todayISO = todayIST(now);
     // Same rule as the class log: subject + class come from the timetable.
     // Fill the period's time and section so syllabus-tapped logs look
     // identical to timetable-completed ones in History.
-    const dayPeriods = buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], weekdayKey(now));
+    const dayPeriods = buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], weekdayKey(istWallClock));
     const slotPeriod = dayPeriods.find(
       (p) => normText(p.slot.subject) === normText(subjectName) && normText(p.slot.classLevel) === normText(className ?? '')
     );
@@ -120,7 +126,7 @@ export default function SyllabusScreen() {
     // single History entry — block the duplicate, edit from History instead.
     const already = (logsQuery.data ?? []).some(
       (l) =>
-        l.date.slice(0, 10) === todayIST() &&
+        l.date.slice(0, 10) === todayISO &&
         normText(l.subject) === normText(subjectName) &&
         normText(l.className) === normText(className ?? '') &&
         normText(l.section) === normText(section) &&
@@ -131,10 +137,11 @@ export default function SyllabusScreen() {
       setMarkError(t('classlog.modal.alreadyLogged'));
       return;
     }
+    if (!submitLock.acquire()) return;
     saveMark.mutate(
       {
         entry: {
-          date: todayIST(),
+          date: todayISO,
           time: slotPeriod ? `${slotPeriod.startTime} - ${slotPeriod.endTime}` : '',
           className: className ?? classKey,
           section,
@@ -149,7 +156,13 @@ export default function SyllabusScreen() {
           notes: markRemarks.trim(),
         },
       },
-      { onSuccess: () => closeMark(), onError: () => setMarkError(t('classlog.modal.failed')) }
+      {
+        onSuccess: () => closeMark(),
+        onError: () => setMarkError(t('classlog.modal.failed')),
+        onSettled: () => {
+          submitLock.release();
+        },
+      }
     );
   };
 
@@ -224,18 +237,27 @@ export default function SyllabusScreen() {
     completed: t('syllabus.filterDone'),
   };
 
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([
+        syllabusQuery.refetch(),
+        logsQuery.refetch(),
+        timetableQuery.refetch(),
+        periodsQuery.refetch(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <>
     <CollapsingScreen
       title={t('syllabus.title')}
       leading={<BackButton onBack={() => router.back()} />}
-      refreshing={syllabusQuery.isRefetching || logsQuery.isRefetching}
-      onRefresh={() => {
-        void syllabusQuery.refetch();
-        void logsQuery.refetch();
-        void timetableQuery.refetch();
-        void periodsQuery.refetch();
-      }}
+      refreshing={refreshing}
+      onRefresh={() => void onRefresh()}
     >
       {/* Class and section */}
       <Reveal index={0} style={styles.filters}>
@@ -279,8 +301,8 @@ export default function SyllabusScreen() {
 
       {syllabusQuery.isPending ? (
         <LoadingState />
-      ) : syllabusQuery.isError ? (
-        <ErrorState error={syllabusQuery.error} onRetry={() => void syllabusQuery.refetch()} />
+      ) : syllabusQuery.isError && syllabusQuery.data === undefined ? (
+        <ErrorState error={syllabusQuery.error} onRetry={() => void onRefresh()} />
       ) : currentSubject ? (
         <>
           {/* Overview */}

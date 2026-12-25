@@ -1,3 +1,4 @@
+import { encodeSegment } from '@shared/utils/api-path';
 import type { SchoolClass } from '@teacher/types/models';
 import type { ApiClient } from '../client';
 import { withNotFoundFallback } from '../fallback';
@@ -21,7 +22,7 @@ export function createClassesService(client: ApiClient) {
     },
 
     async detail(id: number): Promise<SchoolClass | undefined> {
-      const row = await client.get<SchoolClass>(`/classes/${id}`);
+      const row = await client.get<SchoolClass>(`/classes/${encodeSegment(id)}`);
       return row === undefined ? undefined : normalizeClass(row);
     },
   };

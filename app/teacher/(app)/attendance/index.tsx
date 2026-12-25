@@ -1,16 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { attendanceApi } from '@teacher/api/services';
 import { queryKeys } from '@teacher/constants/query-keys';
 import { BackButton, Card, EmptyState, ErrorState, Skeleton, Text } from '@teacher/components/ui';
 import { AttendanceFilters } from '@teacher/features/attendance/attendance-filters';
 import { AttendanceRow } from '@teacher/features/attendance/attendance-row';
 import { ClassSheet, type ClassOption } from '@teacher/features/attendance/class-sheet';
+import { clearAttendanceDraft, loadAttendanceDraft, saveAttendanceDraft } from '@teacher/features/attendance/draft';
 import { useAttendanceDay } from '@teacher/features/attendance/hooks';
 import { validDayParam } from '@teacher/features/attendance/history';
 import { hasSeenLegend, markLegendSeen, recallClass, recallSection, rememberClass } from '@teacher/features/attendance/saved';
@@ -30,6 +32,7 @@ import { attendanceTargets, pickAttendanceTarget } from '@teacher/features/class
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { SaveSuccess } from '@teacher/features/save-success';
 import { useStudents } from '@teacher/features/students/hooks';
+import { useNow } from '@teacher/features/today/use-now';
 import { useLocale, useT, monthShort, weekdayShort, type Locale, type TFunction } from '@teacher/i18n';
 import { errorHaptic } from '@teacher/motion/haptics';
 import { PressableScale } from '@teacher/motion/pressable-scale';
@@ -55,7 +58,8 @@ export default function AttendanceScreen() {
   // Attendance belongs to the class teacher and is taken per section: only her own sections are ever offered.
   const targets = useMemo(() => attendanceTargets(classesQuery.data ?? []), [classesQuery.data]);
 
-  const todayISO = useMemo(() => todayIST(), []);
+  const now = useNow();
+  const todayISO = useMemo(() => todayIST(now), [now]);
   const [iso, setIso] = useState(() => {
     const fromLink = validDayParam(params.date);
     return fromLink && !isFutureISODate(fromLink, todayISO) ? fromLink : todayISO;
@@ -183,12 +187,34 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
 
   // What the teacher changed on this screen, on top of what the server already has.
   const [edits, setEdits] = useState<StatusMap>({});
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
   const statuses = useMemo<StatusMap>(() => ({ ...serverStatuses, ...edits }), [serverStatuses, edits]);
   const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
+  const submitLock = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [legendOpen, setLegendOpen] = useState(() => !hasSeenLegend());
+
+  useEffect(() => {
+    let active = true;
+    void loadAttendanceDraft(classId, sectionId, iso).then((stored) => {
+      if (!active) return;
+      if (Object.keys(stored).length > 0) {
+        setEdits((prev) => (Object.keys(prev).length > 0 ? prev : stored));
+        setDraftRestored(true);
+      }
+      setDraftHydrated(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [classId, sectionId, iso]);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    void saveAttendanceDraft(classId, sectionId, iso, edits);
+  }, [draftHydrated, classId, sectionId, iso, edits]);
 
   const counts = useMemo(() => countStatuses(ids, statuses), [ids, statuses]);
   const pending = useMemo(() => rowsToSave(ids, statuses, records), [ids, statuses, records]);
@@ -211,18 +237,42 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
     [closeLegend, serverStatuses],
   );
 
+  const markAllPresent = useCallback(() => {
+    setEdits((prev) => {
+      const next: StatusMap = { ...prev };
+      for (const id of ids) {
+        const current = next[id] ?? serverStatuses[id] ?? 'present';
+        if (current !== 'present') next[id] = 'present';
+      }
+      return next;
+    });
+    setError(null);
+  }, [ids, serverStatuses]);
+
+  const discardDraft = useCallback(() => {
+    setEdits({});
+    setDraftRestored(false);
+    void clearAttendanceDraft(classId, sectionId, iso);
+  }, [classId, sectionId, iso]);
+
   const save = async () => {
-    if (!institutionId || roster.length === 0 || savingRef.current || !attendanceQuery.isSuccess) return;
-    savingRef.current = true;
+    if (!institutionId || roster.length === 0 || pending.length === 0 || !attendanceQuery.isSuccess) return;
+    if (!submitLock.acquire()) return;
     setSaving(true);
     setError(null);
     try {
       await attendanceApi.markBulk(pending.map((row) => ({ ...row, class_id: classId, attendance_date: iso })));
       // Re-read what the server now holds; Save stays busy until it is back, so a second tap cannot resend.
       const dayKey = queryKeys.attendance.day(classId, iso, sectionId);
+      const prevUpdatedAt = queryClient.getQueryState(dayKey)?.dataUpdatedAt ?? 0;
       await queryClient.invalidateQueries({ queryKey: dayKey });
       await queryClient.invalidateQueries({ queryKey: queryKeys.attendance.taken(iso) });
-      if (queryClient.getQueryState(dayKey)?.status === 'success') setEdits({});
+      const postState = queryClient.getQueryState(dayKey);
+      if (postState?.status === 'success' && (postState.dataUpdatedAt ?? 0) > prevUpdatedAt && !postState.error) {
+        setEdits({});
+      }
+      setDraftRestored(false);
+      await clearAttendanceDraft(classId, sectionId, iso);
       setDone(true);
     } catch (e) {
       // Phase 11: a subject teacher tapping save must learn the class-teacher
@@ -230,7 +280,7 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
       setError(toUserFacingError(e, t).message);
       errorHaptic();
     } finally {
-      savingRef.current = false;
+      submitLock.release();
       setSaving(false);
     }
   };
@@ -250,7 +300,7 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
             <Skeleton key={n} height={64} />
           ))}
         </View>
-      ) : rosterQuery.isError || attendanceQuery.isError ? (
+      ) : (rosterQuery.isError && rosterQuery.data === undefined) || (attendanceQuery.isError && attendanceQuery.data === undefined) ? (
         <View style={styles.pad}>
           <Card>
             <ErrorState
@@ -274,19 +324,49 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={
-              legendOpen ? (
-                <Reveal index={0} style={styles.legendWrap}>
-                  <View style={styles.legend}>
-                    <Ionicons name="hand-left-outline" size={18} color={colors.accentInk} />
-                    <Text variant="caption" style={styles.legendText}>
-                      {t('attendance.legend')}
+              <View style={styles.listHeader}>
+                {draftRestored ? (
+                  <View style={styles.draftBanner}>
+                    <Ionicons name="cloud-offline-outline" size={16} color={colors.warnFg} />
+                    <Text variant="caption" style={styles.draftText}>
+                      {t('attendance.draftRestored')}
                     </Text>
-                    <PressableScale onPress={closeLegend} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('attendance.legendClose')} haptic={false}>
-                      <Ionicons name="close" size={18} color={colors.muted} />
+                    <PressableScale onPress={discardDraft} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('attendance.draftDiscard')}>
+                      <Text variant="caption" style={styles.draftDiscard}>
+                        {t('attendance.draftDiscard')}
+                      </Text>
                     </PressableScale>
                   </View>
-                </Reveal>
-              ) : null
+                ) : null}
+                {counts.absent > 0 || counts.late > 0 ? (
+                  <View style={styles.quickActionRow}>
+                    <PressableScale
+                      onPress={markAllPresent}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('attendance.markAllPresent')}
+                      style={styles.markAllBtn}
+                    >
+                      <Ionicons name="checkmark-done-outline" size={16} color={colors.accentInk} />
+                      <Text variant="caption" style={styles.markAllText}>
+                        {t('attendance.markAllPresent')}
+                      </Text>
+                    </PressableScale>
+                  </View>
+                ) : null}
+                {legendOpen ? (
+                  <Reveal index={0} style={styles.legendWrap}>
+                    <View style={styles.legend}>
+                      <Ionicons name="hand-left-outline" size={18} color={colors.accentInk} />
+                      <Text variant="caption" style={styles.legendText}>
+                        {t('attendance.legend')}
+                      </Text>
+                      <PressableScale onPress={closeLegend} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('attendance.legendClose')} haptic={false}>
+                        <Ionicons name="close" size={18} color={colors.muted} />
+                      </PressableScale>
+                    </View>
+                  </Reveal>
+                ) : null}
+              </View>
             }
             renderItem={({ item, index }) => (
               <AttendanceRow
@@ -328,7 +408,30 @@ const createStyles = ({ colors }: Theme) =>
     pad: { paddingHorizontal: spacing.xl },
     skeletons: { gap: ROW_GAP, paddingHorizontal: spacing.xl },
     listContent: { paddingHorizontal: spacing.xl, paddingBottom: spacing.lg },
-    legendWrap: { marginBottom: spacing.md },
+    listHeader: { gap: spacing.sm, marginBottom: spacing.sm },
+    draftBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.lg,
+      backgroundColor: colors.warnBg,
+    },
+    draftText: { ...fonts.medium, flex: 1, color: colors.warnFg },
+    draftDiscard: { ...fonts.semibold, color: colors.warnFg, textDecorationLine: 'underline' },
+    quickActionRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+    markAllBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.full,
+      backgroundColor: colors.accentTint,
+    },
+    markAllText: { ...fonts.semibold, color: colors.accentInk },
+    legendWrap: { marginBottom: spacing.xs },
     legend: {
       flexDirection: 'row',
       alignItems: 'center',

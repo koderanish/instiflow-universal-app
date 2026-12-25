@@ -4,10 +4,11 @@ import { classLogsApi } from '@teacher/api/services';
 import { queryKeys } from '@teacher/constants/query-keys';
 import type { NewClassLogEntry } from '@teacher/types/models';
 
-export function useClassLogs(from?: string, to?: string, limit = 500) {
+export function useClassLogs(from?: string, to?: string, limit = 500, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.classLogs.all, { from: from ?? null, to: to ?? null, limit }],
     queryFn: () => classLogsApi.list({ from, to, limit }),
+    enabled,
   });
 }
 

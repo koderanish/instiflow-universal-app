@@ -35,7 +35,11 @@ export default function StudentProfileScreen() {
   });
 
   const load = useCallback(async () => {
-    if (!Number.isInteger(studentId)) return;
+    if (!Number.isInteger(studentId) || studentId <= 0) {
+      setError(new Error('Invalid student id'));
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -89,6 +93,10 @@ export default function StudentProfileScreen() {
             </Text>
             {resultsQuery.isPending ? (
               <SkeletonList count={2} />
+            ) : resultsQuery.isError ? (
+              <Card>
+                <ErrorState error={resultsQuery.error} onRetry={() => void resultsQuery.refetch()} />
+              </Card>
             ) : marks.length === 0 ? (
               <Text variant="caption">{t('students.profile.noMarks')}</Text>
             ) : (

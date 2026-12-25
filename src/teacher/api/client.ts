@@ -338,6 +338,12 @@ export class ApiClient {
       });
     }
 
+    if (text && json === undefined) {
+      throw new ApiError(response.status, 'Unexpected non-JSON response from server.', {
+        code: 'network_error',
+      });
+    }
+
     if (json !== null && typeof json === 'object' && 'data' in (json as Record<string, unknown>)) {
       return (json as ApiEnvelope<T>).data;
     }
