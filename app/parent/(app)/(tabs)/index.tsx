@@ -13,7 +13,7 @@ import { QuickLinks } from '@parent/components/quick-links';
 import { AppText, ErrorState, ListCard, ListRow, Loading, Screen } from '@parent/components/ui';
 import { SchoolMark } from '@parent/components/account/brand';
 import { useSchool } from '@parent/branding';
-import { useChildren, useToday } from '@parent/features/parent/hooks';
+import { useChildren, usePrefetchParentTabs, useToday } from '@parent/features/parent/hooks';
 import { useLocale, useT } from '@parent/i18n';
 import { firstName, greeting } from '@parent/lib/format';
 import { attendanceHero, busLine, diaryLine, feesLine } from '@parent/lib/status-copy';
@@ -32,6 +32,7 @@ function TodayBody({ child, stagger }: { child: ParentChild; stagger: boolean })
   const locale = useLocale();
   const errorText = useErrorText();
   const today = useToday(child.id);
+  usePrefetchParentTabs(child.id, Boolean(today.data));
   if (today.isLoading) return <Loading label={t('account.today.loadingDay', { name: firstName(child.name) })} />;
   // Saved data stays on screen when a refresh fails (for example offline); only an empty page shows the error.
   if (!today.data) {

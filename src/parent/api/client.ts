@@ -116,6 +116,8 @@ export class ApiClient {
   private readonly defaultTimeoutMs: number;
   private onSessionExpired?: () => void;
   private refreshInFlight: Promise<TokenPair> | null = null;
+  /** In-memory cache avoids hitting Android Keystore / SecureStore on every request. */
+  private cachedAccessToken: string | null | undefined = undefined;
 
   constructor(options: ApiClientOptions) {
     this.baseUrl = (options.baseUrl ?? env.apiUrl).replace(/\/+$/, '');
@@ -126,6 +128,10 @@ export class ApiClient {
 
   setSessionExpiredHandler(handler: () => void): void {
     this.onSessionExpired = handler;
+  }
+
+  clearTokenCache(): void {
+    this.cachedAccessToken = undefined;
   }
 
   get<T>(path: string, query?: QueryParams, options?: Partial<RequestOptions>): Promise<T | undefined> {
@@ -155,6 +161,7 @@ export class ApiClient {
     let response = await this.execute(options, attachAuth);
 
     if (response.status === 401 && attachAuth && !options.skipAuthRefresh) {
+      this.cachedAccessToken = undefined;
       const refreshed = await this.tryRefresh();
       if (refreshed) {
         response = await this.execute(options, attachAuth);
@@ -188,8 +195,10 @@ export class ApiClient {
     }
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (attachAuth) {
-      const accessToken = await this.tokens.getAccessToken();
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      if (this.cachedAccessToken === undefined) {
+        this.cachedAccessToken = await this.tokens.getAccessToken();
+      }
+      if (this.cachedAccessToken) headers.Authorization = `Bearer ${this.cachedAccessToken}`;
     }
 
     try {
@@ -275,11 +284,13 @@ export class ApiClient {
         throw new ApiError(401, 'Your session has expired. Please sign in again.');
       }
       await this.tokens.storeTokens(json.data);
+      this.cachedAccessToken = json.data.token;
       return json.data;
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) {
         // Network failure during refresh: keep tokens, let the caller retry later.
         if (error instanceof ApiError && (error.isNetworkError || error.isTimeout)) throw error;
+        this.cachedAccessToken = undefined;
         await this.tokens.clearTokens();
         this.onSessionExpired?.();
       }

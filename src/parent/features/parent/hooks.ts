@@ -33,9 +33,17 @@ export const queryKeys = {
   events: (id: number | undefined) => ['parent', 'events', id ?? 'all'] as const,
 };
 
+const SLOW_STALE = 5 * 60_000;
+const MED_STALE = 2 * 60_000;
+const TODAY_STALE = 60_000;
+
 /** All of this school's children plus the one currently selected. */
 export function useChildren() {
-  const query = useQuery({ queryKey: queryKeys.dashboard, queryFn: () => parentApi.dashboard() });
+  const query = useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: () => parentApi.dashboard(),
+    staleTime: SLOW_STALE,
+  });
   const selectedId = useChildStore((s) => s.selectedId);
   const restore = useChildStore((s) => s.restore);
   useEffect(() => {
@@ -49,19 +57,35 @@ export function useChildren() {
 const enabled = (id: number | undefined) => id !== undefined;
 
 export const useToday = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.today(id ?? 0), queryFn: () => parentApi.today(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.today(id ?? 0),
+    queryFn: () => parentApi.today(id as number),
+    enabled: enabled(id),
+    staleTime: TODAY_STALE,
+  });
 
 export const useAttendance = (id: number | undefined, month?: string) =>
-  useQuery({ queryKey: queryKeys.attendance(id ?? 0, month), queryFn: () => parentApi.attendance(id as number, month), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.attendance(id ?? 0, month),
+    queryFn: () => parentApi.attendance(id as number, month),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useBus = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.bus(id ?? 0), queryFn: () => parentApi.bus(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.bus(id ?? 0),
+    queryFn: () => parentApi.bus(id as number),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useBusAlerts = (id: number | undefined) =>
   useQuery({
     queryKey: queryKeys.busAlerts(id ?? 0),
     queryFn: async () => parseBusAlerts(await parentApi.busAlerts(id as number)),
     enabled: enabled(id),
+    staleTime: TODAY_STALE,
   });
 
 /**
@@ -78,6 +102,7 @@ export const useBusLocation = (id: number | undefined, active: boolean) => {
       return withResolvedHeading(next, qc.getQueryData<BusLive>(queryKeys.busLocation(id ?? 0)) ?? null);
     },
     enabled: enabled(id),
+    staleTime: 0,
     retry: 1,
     refetchInterval: (q) => pollInterval(q.state.data?.live, active),
   });
@@ -91,42 +116,84 @@ export const useBusLocation = (id: number | undefined, active: boolean) => {
 };
 
 export const useFees = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.fees(id ?? 0), queryFn: () => parentApi.fees(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.fees(id ?? 0),
+    queryFn: () => parentApi.fees(id as number),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useNotices = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.notices(id ?? 0), queryFn: () => parentApi.notices(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.notices(id ?? 0),
+    queryFn: () => parentApi.notices(id as number),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useNotice = (id: number | undefined, noticeId: number, shouldFetch = true) =>
   useQuery({
     queryKey: queryKeys.notice(id ?? 0, noticeId),
     queryFn: () => parentApi.notice(id as number, noticeId),
     enabled: enabled(id) && Number.isInteger(noticeId) && noticeId > 0 && shouldFetch,
+    staleTime: SLOW_STALE,
   });
 
 export const useDiary = (id: number | undefined, date?: string) =>
-  useQuery({ queryKey: queryKeys.diary(id ?? 0, date), queryFn: () => parentApi.diary(id as number, date), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.diary(id ?? 0, date),
+    queryFn: () => parentApi.diary(id as number, date),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useDiaryMonth = (id: number | undefined, month: string) =>
-  useQuery({ queryKey: queryKeys.diaryMonth(id ?? 0, month), queryFn: () => parentApi.diaryMonth(id as number, month), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.diaryMonth(id ?? 0, month),
+    queryFn: () => parentApi.diaryMonth(id as number, month),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useTimetable = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.timetable(id ?? 0), queryFn: () => parentApi.timetable(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.timetable(id ?? 0),
+    queryFn: () => parentApi.timetable(id as number),
+    enabled: enabled(id),
+    staleTime: SLOW_STALE,
+  });
 
 export const useExams = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.exams(id ?? 0), queryFn: () => parentApi.exams(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.exams(id ?? 0),
+    queryFn: () => parentApi.exams(id as number),
+    enabled: enabled(id),
+    staleTime: SLOW_STALE,
+  });
 
 export const useResults = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.results(id ?? 0), queryFn: () => parentApi.results(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.results(id ?? 0),
+    queryFn: () => parentApi.results(id as number),
+    enabled: enabled(id),
+    staleTime: SLOW_STALE,
+  });
 
 export const useHomework = (id: number | undefined, all = false) =>
   useQuery({
     queryKey: queryKeys.homework(id ?? 0, all),
     queryFn: () => parentApi.homework(id as number, all),
     enabled: enabled(id),
+    staleTime: MED_STALE,
   });
 
 export const useLeave = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.leave(id ?? 0), queryFn: () => parentApi.leave(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.leave(id ?? 0),
+    queryFn: () => parentApi.leave(id as number),
+    enabled: enabled(id),
+    staleTime: MED_STALE,
+  });
 
 export const useApplyLeave = (id: number | undefined) => {
   const qc = useQueryClient();
@@ -155,13 +222,51 @@ export const useInvoice = (id: number | undefined, invoiceId: number | undefined
     queryKey: queryKeys.invoice(id ?? 0, invoiceId ?? 0),
     queryFn: () => parentApi.invoice(id as number, invoiceId as number),
     enabled: enabled(id) && invoiceId !== undefined,
+    staleTime: SLOW_STALE,
   });
 
 export const useChildProfile = (id: number | undefined) =>
-  useQuery({ queryKey: queryKeys.profile(id ?? 0), queryFn: () => parentApi.profile(id as number), enabled: enabled(id) });
+  useQuery({
+    queryKey: queryKeys.profile(id ?? 0),
+    queryFn: () => parentApi.profile(id as number),
+    enabled: enabled(id),
+    staleTime: SLOW_STALE,
+  });
 
-export const useSchoolContact = () => useQuery({ queryKey: queryKeys.school, queryFn: () => parentApi.school() });
+export const useSchoolContact = () =>
+  useQuery({ queryKey: queryKeys.school, queryFn: () => parentApi.school(), staleTime: SLOW_STALE });
 
 /** School events. `id` is optional: the school-wide list still loads when no child is selected. */
 export const useEvents = (id: number | undefined, ready = true) =>
-  useQuery({ queryKey: queryKeys.events(id), queryFn: async () => parseEvents(await parentApi.events(id)), enabled: ready });
+  useQuery({
+    queryKey: queryKeys.events(id),
+    queryFn: async () => parseEvents(await parentApi.events(id)),
+    enabled: ready,
+    staleTime: SLOW_STALE,
+  });
+
+/**
+ * Silently warms the primary secondary tabs (Fees, Attendance, Notices) after Today renders
+ * so switching tabs feels instant with zero loading spinner.
+ */
+export function usePrefetchParentTabs(childId: number | undefined, ready: boolean) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!ready || childId === undefined) return;
+    void qc.prefetchQuery({
+      queryKey: queryKeys.fees(childId),
+      queryFn: () => parentApi.fees(childId),
+      staleTime: MED_STALE,
+    });
+    void qc.prefetchQuery({
+      queryKey: queryKeys.attendance(childId, undefined),
+      queryFn: () => parentApi.attendance(childId),
+      staleTime: MED_STALE,
+    });
+    void qc.prefetchQuery({
+      queryKey: queryKeys.notices(childId),
+      queryFn: () => parentApi.notices(childId),
+      staleTime: MED_STALE,
+    });
+  }, [qc, childId, ready]);
+}

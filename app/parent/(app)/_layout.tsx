@@ -13,11 +13,14 @@ import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 
 import { getAvailableRoles } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
+import { apiClient, parentApi } from '@parent/api/services';
 import { useBrandingStore } from '@parent/branding';
 import { OfflineBanner } from '@parent/components/offline-banner';
+import { queryKeys } from '@parent/features/parent/hooks';
 import { I18nProvider } from '@parent/i18n';
 import { usePushWiring } from '@parent/notifications/use-push-wiring';
-import { AppProviders } from '@parent/providers/query-provider';
+import { AppProviders, queryClient } from '@parent/providers/query-provider';
+import { useChildStore } from '@parent/stores/child-store';
 import { usePrefsStore } from '@parent/stores/prefs-store';
 import { ThemeProvider, useTheme } from '@parent/theme';
 
@@ -63,13 +66,35 @@ function ParentShell() {
 
   const signedInParent = status === 'authenticated' && getAvailableRoles(user).includes('parent');
 
+  // Drop in-memory access token cache whenever auth session or user changes.
+  useEffect(() => {
+    apiClient.clearTokenCache();
+  }, [status, user?.id]);
+
+  // Single branding restore + refresh (no duplicate call on mount).
   useEffect(() => {
     void restoreBranding().then(() => (signedInParent ? refreshParentBranding() : refreshBranding()));
   }, [restoreBranding, refreshBranding, refreshParentBranding, signedInParent]);
 
+  // Kill the 2-step startup waterfall: fire dashboard and last-selected child's Today in parallel.
   useEffect(() => {
-    if (signedInParent) void refreshParentBranding();
-  }, [signedInParent, refreshParentBranding]);
+    if (!signedInParent) return;
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.dashboard,
+      queryFn: () => parentApi.dashboard(),
+      staleTime: 5 * 60_000,
+    });
+    void useChildStore.getState().restore().then(() => {
+      const savedChildId = useChildStore.getState().selectedId;
+      if (savedChildId) {
+        void queryClient.prefetchQuery({
+          queryKey: queryKeys.today(savedChildId),
+          queryFn: () => parentApi.today(savedChildId),
+          staleTime: 60_000,
+        });
+      }
+    });
+  }, [signedInParent]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
@@ -107,7 +132,7 @@ function ParentShell() {
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',
-          animationDuration: 260,
+          animationDuration: 180,
           contentStyle: { backgroundColor: colors.bg },
           gestureEnabled: true,
           fullScreenGestureEnabled: true,
