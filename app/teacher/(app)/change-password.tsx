@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
 import { useSubmitLock } from '@shared/hooks/use-submit-lock';
+import { ApiError } from '@teacher/api/client';
 import { authApi } from '@teacher/api/services';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton } from '@teacher/components/ui/app-header';
@@ -58,7 +59,7 @@ export default function TeacherChangePasswordScreen() {
       await queryClient.invalidateQueries();
       setDone(true);
     } catch (e) {
-      setError(toUserFacingError(e, t).message);
+      setError(e instanceof ApiError && e.status === 400 && e.message ? e.message : toUserFacingError(e, t).message);
     } finally {
       setBusy(false);
       submitLock.release();

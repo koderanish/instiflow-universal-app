@@ -41,7 +41,10 @@ export function createAuthService(client: ApiClient) {
     },
 
     changePassword(currentPassword: string, newPassword: string): Promise<void> {
-      return client.post<void>('/auth/change-password', { currentPassword, newPassword });
+      return client.put<void>('/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
     },
   };
 }
