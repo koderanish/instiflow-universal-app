@@ -1,10 +1,11 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { AppText, BrandRow, Button, Card, Chip, ErrorBanner, IconTile, Loading, Row } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
-import { useActiveTrip, useMyAttendance, useMyDuties, useMyRoute } from '@staff/features/staff/hooks';
+import { useActiveTrip, useMyAttendance, useMyDuties, useMyDutyWallet, useMyRoute } from '@staff/features/staff/hooks';
 import { firstName, formatClock, greeting, longDate } from '@staff/lib/dates';
 import { friendlyError, isNotFound } from '@staff/lib/errors';
 import { isDriver, roleLabel } from '@staff/lib/roles';
@@ -12,7 +13,7 @@ import { summarize } from '@staff/lib/summary';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { startTrip } from '@staff/tracking/trip';
-import { useTheme } from '@staff/theme';
+import { fonts, useTheme } from '@staff/theme';
 
 const START_ERRORS = {
   unsupported: 'Trips can only be started from the phone app.',
@@ -173,24 +174,51 @@ function DutiesPreviewCard() {
 }
 
 export default function TodayScreen() {
+  const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const driver = isDriver(user);
   const now = new Date();
   const attendance = useMyAttendance();
   const route = useMyRoute(driver);
   const duties = useMyDuties();
+  const wallet = useMyDutyWallet();
   const name = firstName(attendance.data?.employee.name ?? user?.full_name);
-  const refreshing = attendance.isRefetching || duties.isRefetching || (driver && route.isRefetching);
+  const refreshing = attendance.isRefetching || duties.isRefetching || wallet.isRefetching || (driver && route.isRefetching);
+  const walletBalance = Number(wallet.data?.pending_payout ?? 0);
 
   const onRefresh = () => {
     void attendance.refetch();
     void duties.refetch();
+    void wallet.refetch();
     if (driver) void route.refetch();
   };
 
   return (
     <Screen refreshing={refreshing} onRefresh={onRefresh}>
-      <BrandRow />
+      <BrandRow
+        right={
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Duty wallet"
+            onPress={() => router.push('/staff/my-duties')}
+            scaleTo={0.96}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderRadius: 999,
+              backgroundColor: colors.accentTint,
+            }}
+          >
+            <Ionicons name="wallet" size={15} color={colors.accentInk} />
+            <AppText style={{ fontSize: 13, lineHeight: 17, fontFamily: fonts.bold, color: colors.accentInk }}>
+              ₹{walletBalance.toLocaleString('en-IN')}
+            </AppText>
+          </PressableScale>
+        }
+      />
       <View style={{ marginTop: 6 }}>
         <AppText variant="caption" style={{ fontSize: 14 }}>
           {longDate(now)}

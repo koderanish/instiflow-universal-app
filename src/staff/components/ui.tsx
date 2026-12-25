@@ -120,7 +120,7 @@ export function BrandMark({ size = 36 }: { size?: number }) {
   );
 }
 
-export function BrandRow() {
+export function BrandRow({ right }: { right?: ReactNode }) {
   const institution = useAuthStore((s) => s.user?.institution);
   const name = institution?.name?.trim() || SCHOOL.name;
   return (
@@ -129,6 +129,7 @@ export function BrandRow() {
       <AppText variant="heading" style={{ fontSize: 15, flex: 1 }} numberOfLines={1}>
         {name}
       </AppText>
+      {right}
     </View>
   );
 }

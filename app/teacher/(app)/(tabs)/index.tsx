@@ -13,6 +13,7 @@ import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
+import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { buildDayPeriods, findClassForSlot, periodState, pickUpNext, weekdayKey, type DayPeriod } from '@teacher/features/today/plan';
 import { useNow } from '@teacher/features/today/use-now';
@@ -45,6 +46,8 @@ export default function TodayScreen() {
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
   const classesQuery = useClasses();
+  const walletQuery = useMyDutyWallet();
+  const walletBalance = Number(walletQuery.data?.pending_payout ?? 0);
 
   const ist = useMemo(() => nowIST(now), [now]);
   const istWallClock = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
@@ -96,12 +99,13 @@ export default function TodayScreen() {
   const scheduleErrorObj = timetableQuery.error ?? periodsQuery.error;
   const passwordChangeRequired = scheduleError && toUserFacingError(scheduleErrorObj, t).action === 'change_password';
   const auxiliaryError = !scheduleError && (classesQuery.isError || takenQuery.isError);
-  const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching;
+  const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching || walletQuery.isRefetching;
   const refresh = () => {
     void timetableQuery.refetch();
     void periodsQuery.refetch();
     void classesQuery.refetch();
     void takenQuery.refetch();
+    void walletQuery.refetch();
   };
 
   if (!user) {
@@ -123,6 +127,18 @@ export default function TodayScreen() {
           <Text variant="label" numberOfLines={1} style={styles.schoolName}>
             {school.name}
           </Text>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Duty wallet"
+            hitSlop={4}
+            onPress={() => router.push('/teacher/(app)/duties')}
+            style={styles.walletPill}
+          >
+            <Ionicons name="wallet-outline" size={16} color={colors.accent} />
+            <Text variant="caption" style={styles.walletText} tabular>
+              ₹{walletBalance.toLocaleString('en-IN')}
+            </Text>
+          </PressableScale>
           <PressableScale accessibilityRole="button" accessibilityLabel={t('dashboard.notifications')} hitSlop={4} onPress={() => router.push('/teacher/(app)/notifications')} style={styles.bell}>
             <Ionicons name="notifications-outline" size={20} color={colors.ink} />
           </PressableScale>
@@ -202,8 +218,19 @@ const createStyles = ({ colors, shadow }: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.bg },
     content: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.huge, gap: spacing.xxl },
-    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
     schoolName: { flex: 1 },
+    walletPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      height: 40,
+      paddingHorizontal: 12,
+      borderRadius: 20,
+      backgroundColor: colors.card,
+      ...shadow.card,
+    },
+    walletText: { ...fonts.semibold, fontSize: 13, color: colors.ink },
     bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow.card },
     greeting: { gap: 4 },
     greetingTitle: { ...fonts.semibold, fontSize: 28, lineHeight: 33, letterSpacing: -0.6, color: colors.ink },
