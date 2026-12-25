@@ -36,4 +36,9 @@ export const attendanceHi: Record<keyof typeof attendance, string> = {
   'attendance.markAllPresent': 'सभी को उपस्थित करें',
   'attendance.draftRestored': 'इस डिवाइस पर सहेजे गए बिना-सेव बदलाव वापस लाए गए',
   'attendance.draftDiscard': 'हटाएँ',
+  'attendance.queuedTitle': 'ऑफ़लाइन सहेजा गया',
+  'attendance.queuedBody': '{class} की उपस्थिति इस डिवाइस पर सेव है और नेटवर्क आते ही अपने-आप सिंक हो जाएगी।',
+  'attendance.pendingSync': '{count} ऑफ़लाइन उपस्थिति सिंक होने के लिए तैयार है',
+  'attendance.syncNow': 'अभी सिंक करें',
+  'attendance.syncing': 'सिंक हो रहा है…',
 };

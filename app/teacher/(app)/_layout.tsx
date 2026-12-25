@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Stack, Redirect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
@@ -6,7 +7,10 @@ import { getAvailableRoles } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { ScreenThemeBoundary } from '@teacher/components/screen-theme-boundary';
 import { FullScreenLoading } from '@teacher/components/ui/loading-state';
+import { queryKeys } from '@teacher/constants/query-keys';
+import { useAttendanceQueueStore } from '@teacher/features/attendance/offline-queue';
 import { I18nProvider } from '@teacher/i18n';
+import { useConnectivityStore } from '@teacher/lib/connectivity';
 import { usePushWiring } from '@teacher/notifications/use-push-wiring';
 import { AppProviders } from '@teacher/providers/query-provider';
 import { usePrefsStore } from '@teacher/stores/prefs-store';
@@ -30,6 +34,11 @@ function TeacherShell() {
   const user = useAuthStore((state) => state.user);
   const restorePrefs = usePrefsStore((state) => state.restore);
   const prefsReady = usePrefsStore((state) => state.hydrated);
+  const queryClient = useQueryClient();
+  const offline = useConnectivityStore((state) => state.offline);
+  const queuedCount = useAttendanceQueueStore((state) => state.items.length);
+  const hydrateQueue = useAttendanceQueueStore((state) => state.hydrate);
+  const flushQueue = useAttendanceQueueStore((state) => state.flush);
   const { colors, isDark } = useTheme();
 
   useEffect(() => {
@@ -39,6 +48,23 @@ function TeacherShell() {
   const signedInAsTeacher =
     status === 'authenticated' && getAvailableRoles(user).includes('teacher');
   usePushWiring(signedInAsTeacher, user?.id ?? null);
+
+  useEffect(() => {
+    if (!signedInAsTeacher) return;
+    void hydrateQueue();
+  }, [signedInAsTeacher, hydrateQueue]);
+
+  useEffect(() => {
+    if (!signedInAsTeacher || offline || queuedCount === 0) return;
+    void flushQueue().then(({ syncedItems }) => {
+      for (const item of syncedItems) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.attendance.day(item.classId, item.iso, item.sectionId),
+        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.taken(item.iso) });
+      }
+    });
+  }, [signedInAsTeacher, offline, queuedCount, flushQueue, queryClient]);
 
   if (status === 'idle' || status === 'restoring') {
     return <FullScreenLoading />;

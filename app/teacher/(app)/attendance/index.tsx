@@ -14,6 +14,8 @@ import { AttendanceRow } from '@teacher/features/attendance/attendance-row';
 import { ClassSheet, type ClassOption } from '@teacher/features/attendance/class-sheet';
 import { clearAttendanceDraft, loadAttendanceDraft, saveAttendanceDraft } from '@teacher/features/attendance/draft';
 import { useAttendanceDay } from '@teacher/features/attendance/hooks';
+import { useAttendanceQueueStore } from '@teacher/features/attendance/offline-queue';
+import { isConnectivityFailure, useConnectivityStore } from '@teacher/lib/connectivity';
 import { validDayParam } from '@teacher/features/attendance/history';
 import { hasSeenLegend, markLegendSeen, recallClass, recallSection, rememberClass } from '@teacher/features/attendance/saved';
 import {
@@ -194,7 +196,13 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
   const submitLock = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [queuedOffline, setQueuedOffline] = useState(false);
   const [legendOpen, setLegendOpen] = useState(() => !hasSeenLegend());
+  const offline = useConnectivityStore((state) => state.offline);
+  const queuedItems = useAttendanceQueueStore((state) => state.items);
+  const queueSyncing = useAttendanceQueueStore((state) => state.syncing);
+  const enqueueAttendance = useAttendanceQueueStore((state) => state.enqueue);
+  const flushQueue = useAttendanceQueueStore((state) => state.flush);
 
   useEffect(() => {
     let active = true;
@@ -255,13 +263,33 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
     void clearAttendanceDraft(classId, sectionId, iso);
   }, [classId, sectionId, iso]);
 
+  const syncQueuedNow = useCallback(async () => {
+    const { syncedItems } = await flushQueue();
+    for (const item of syncedItems) {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.attendance.day(item.classId, item.iso, item.sectionId),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance.taken(item.iso) });
+    }
+  }, [flushQueue, queryClient]);
+
   const save = async () => {
     if (!institutionId || roster.length === 0 || pending.length === 0 || !attendanceQuery.isSuccess) return;
     if (!submitLock.acquire()) return;
     setSaving(true);
     setError(null);
+    const payload = pending.map((row) => ({ ...row, class_id: classId, attendance_date: iso }));
     try {
-      await attendanceApi.markBulk(pending.map((row) => ({ ...row, class_id: classId, attendance_date: iso })));
+      if (useConnectivityStore.getState().offline) {
+        await enqueueAttendance({ classId, sectionId, classLabel, iso, records: payload });
+        setEdits({});
+        setDraftRestored(false);
+        await clearAttendanceDraft(classId, sectionId, iso);
+        setQueuedOffline(true);
+        setDone(true);
+        return;
+      }
+      await attendanceApi.markBulk(payload);
       // Re-read what the server now holds; Save stays busy until it is back, so a second tap cannot resend.
       const dayKey = queryKeys.attendance.day(classId, iso, sectionId);
       const prevUpdatedAt = queryClient.getQueryState(dayKey)?.dataUpdatedAt ?? 0;
@@ -273,8 +301,18 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
       }
       setDraftRestored(false);
       await clearAttendanceDraft(classId, sectionId, iso);
+      setQueuedOffline(false);
       setDone(true);
     } catch (e) {
+      if (isConnectivityFailure(e)) {
+        await enqueueAttendance({ classId, sectionId, classLabel, iso, records: payload });
+        setEdits({});
+        setDraftRestored(false);
+        await clearAttendanceDraft(classId, sectionId, iso);
+        setQueuedOffline(true);
+        setDone(true);
+        return;
+      }
       // Phase 11: a subject teacher tapping save must learn the class-teacher
       // rule, not stare at a generic failure.
       setError(toUserFacingError(e, t).message);
@@ -325,6 +363,27 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={
               <View style={styles.listHeader}>
+                {queuedItems.length > 0 ? (
+                  <View style={styles.draftBanner}>
+                    <Ionicons name="cloud-upload-outline" size={16} color={colors.warnFg} />
+                    <Text variant="caption" style={styles.draftText}>
+                      {t('attendance.pendingSync', { count: queuedItems.length })}
+                    </Text>
+                    {!offline ? (
+                      <PressableScale
+                        onPress={() => void syncQueuedNow()}
+                        disabled={queueSyncing}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('attendance.syncNow')}
+                      >
+                        <Text variant="caption" style={styles.draftDiscard}>
+                          {queueSyncing ? t('attendance.syncing') : t('attendance.syncNow')}
+                        </Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
+                ) : null}
                 {draftRestored ? (
                   <View style={styles.draftBanner}>
                     <Ionicons name="cloud-offline-outline" size={16} color={colors.warnFg} />
@@ -385,8 +444,12 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
 
       {done ? (
         <SaveSuccess
-          title={t('attendance.doneTitle')}
-          subtitle={t('attendance.doneBody', { class: classLabel, present: counts.present, absent: counts.absent, late: counts.late })}
+          title={queuedOffline ? t('attendance.queuedTitle') : t('attendance.doneTitle')}
+          subtitle={
+            queuedOffline
+              ? t('attendance.queuedBody', { class: classLabel })
+              : t('attendance.doneBody', { class: classLabel, present: counts.present, absent: counts.absent, late: counts.late })
+          }
           doneLabel={t('common.done')}
           onDone={onDone}
           secondaryLabel={anotherClass ? t('attendance.markAnother') : undefined}

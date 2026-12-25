@@ -35,4 +35,9 @@ export const attendance = {
   'attendance.markAllPresent': 'Mark all present',
   'attendance.draftRestored': 'Unsaved changes restored on this device',
   'attendance.draftDiscard': 'Discard',
+  'attendance.queuedTitle': 'Saved offline',
+  'attendance.queuedBody': '{class} attendance is queued on this device and will sync automatically once online.',
+  'attendance.pendingSync': '{count} offline attendance batch waiting to sync',
+  'attendance.syncNow': 'Sync now',
+  'attendance.syncing': 'Syncing…',
 } as const;
