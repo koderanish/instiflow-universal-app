@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -213,7 +213,7 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
   const [drafts, setDrafts] = useState<Drafts>(() => draftsFrom(sheet));
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const inputRefs = useRef<Record<string, TextInput | null>>({});
+  const inputRefs = useRef<Record<string, ComponentRef<typeof TextInput> | null>>({});
 
   const wantsFocus = focusSubjectId != null && sheet.subjects.some((s) => s.subjectId === focusSubjectId);
   const viewSheet: MarksSheet = wantsFocus

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState, type ComponentRef, type RefObject } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,7 +12,7 @@ type Props = {
   value: string;
   onChangeText: (text: string) => void;
   onSend: () => void;
-  inputRef: RefObject<TextInput | null>;
+  inputRef: RefObject<ComponentRef<typeof TextInput> | null>;
 };
 
 /** True while the on-screen keyboard is up, so the safe-area padding is not added on top of it. */

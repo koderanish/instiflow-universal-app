@@ -1,14 +1,16 @@
 import { useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 
 import { useTheme, type Theme } from './provider';
+
+type NamedStyles<T> = { [P in keyof T]: ViewStyle | TextStyle | ImageStyle };
 
 /**
  * Themed StyleSheet. Declare the factory once at module level so it stays stable:
  *   const createStyles = (t: Theme) => ({ card: { backgroundColor: t.colors.card } });
  *   const styles = useStyles(createStyles);
  */
-export function useStyles<T extends StyleSheet.NamedStyles<T>>(factory: (theme: Theme) => T): T {
+export function useStyles<T extends NamedStyles<T>>(factory: (theme: Theme) => T): T {
   const theme = useTheme();
   return useMemo(() => StyleSheet.create(factory(theme)), [factory, theme]);
 }

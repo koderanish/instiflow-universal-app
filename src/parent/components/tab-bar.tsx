@@ -13,9 +13,10 @@ import { fonts, useStyles, useTheme, type Theme } from '@parent/theme';
 import { useReleasedGroups, isTabReleased } from './release-groups';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 type TabSpec = { name: string; icon: IoniconName; label: TKey };
+
+type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 /** Visible tabs, in order. Routes not listed here (the hidden inbox) get no slot. */
 const TABS: TabSpec[] = [
@@ -32,7 +33,7 @@ const BAR_H_PADDING = 20;
  * (tap another tab and it re-aims from where it is), while icon and label fade in.
  * Same motion as the Teacher app, in the school's own colour.
  */
-export function TabBar({ state, navigation }: BottomTabBarProps) {
+export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const t = useT();
   const insets = useSafeAreaInsets();
   const styles = useStyles(createStyles);
@@ -70,8 +71,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const open = (name: string) => {
     const route = state.routes.find((r) => r.name === name);
     if (!route) return;
-    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!event.defaultPrevented) navigation.navigate(route.name);
+    const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (!event.defaultPrevented) navigateToTab(route.key);
   };
 
   return (

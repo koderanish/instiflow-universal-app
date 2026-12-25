@@ -46,7 +46,7 @@ export function LearnTitle({ title, subtitle }: { title: string; subtitle?: stri
 }
 
 /** Shadow shell for a hero block. Outer radius 28 = inner radius + padding is handled by `HeroFill`. */
-const heroShellStyle = ({ colors, shadow }: Theme): ViewStyle => StyleSheet.flatten<ViewStyle>([{ borderRadius: radius.hero, backgroundColor: colors.card }, shadow.card]);
+const heroShellStyle = ({ colors, shadow }: Theme): ViewStyle => ({ borderRadius: radius.hero, backgroundColor: colors.card, ...shadow.card });
 
 /** One flat style object, safe to hand to a `Pressable` under `<Link asChild>`. */
 export const useHeroShell = (): ViewStyle => useThemed(heroShellStyle);

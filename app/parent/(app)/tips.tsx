@@ -1,5 +1,5 @@
 import { Stack, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native';
 import Animated, {
   interpolate,
@@ -122,7 +122,7 @@ export default function TipsScreen() {
   const markSeen = usePrefsStore((s) => s.markTipsSeen);
   const [index, setIndex] = useState(0);
   const scrollX = useSharedValue(0);
-  const scroller = useRef<ScrollView | null>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const tips = tipsFor(child ? firstName(child.name) : t('account.tips.yourChild'), t);
   const last = index === tips.length - 1;
 
@@ -130,7 +130,7 @@ export default function TipsScreen() {
     scrollX.set(e.contentOffset.x);
   });
   const setScroller = useCallback((node: unknown) => {
-    scroller.current = node as ScrollView | null;
+    scroller.current = node as ComponentRef<typeof ScrollView> | null;
   }, []);
 
   const settle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {

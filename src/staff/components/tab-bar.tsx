@@ -13,9 +13,10 @@ import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, useStyles, useTheme, type Theme } from '@staff/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 type TabSpec = { name: string; icon: IoniconName; label: string; driverOnly?: boolean };
+
+type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 const TABS: TabSpec[] = [
   { name: 'index', icon: 'calendar', label: 'Today' },
@@ -30,7 +31,7 @@ const BAR_H_PADDING = 20;
  * Bottom tab bar: an accent pill glides between tabs on an interruptible spring.
  * Same motion as the Teacher and Parents apps. Drivers get a Trip tab, other staff do not.
  */
-export function TabBar({ state, navigation }: BottomTabBarProps) {
+export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
@@ -65,8 +66,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const open = (name: string) => {
     const route = state.routes.find((r) => r.name === name);
     if (!route) return;
-    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!event.defaultPrevented) navigation.navigate(route.name);
+    const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (!event.defaultPrevented) navigateToTab(route.key);
   };
 
   return (

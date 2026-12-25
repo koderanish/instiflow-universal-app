@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, View, type ListRenderItem, type NativeScrollEvent, type NativeSyntheticEvent, type TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -26,7 +26,7 @@ export default function MessagesScreen() {
   const now = useNow();
   const { query, rows, hasMessages, send, retry, discard, isFresh } = useChatThread();
   const [text, setText] = useState('');
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const listRef = useRef<FlatList<ChatRow>>(null);
   const nearBottom = useRef(true);
 

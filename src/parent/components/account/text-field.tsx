@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -13,7 +13,7 @@ type TextFieldProps = Omit<TextInputProps, 'style' | 'onFocus' | 'onBlur' | 'pla
   right?: ReactNode;
   /** A control or icon that sits inside the field on the left. */
   left?: ReactNode;
-  inputRef?: Ref<TextInput>;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
 };
 
 /** Labelled input. A focus ring grows around it (colour and width animate) without moving anything else. */

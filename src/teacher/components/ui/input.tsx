@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type Ref } from 'react';
+import { useState, type ComponentProps, type ComponentRef, type Ref } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { Controller } from 'react-hook-form';
@@ -27,7 +27,7 @@ export interface InputProps {
   icon?: IoniconName;
   returnKeyType?: ComponentProps<typeof TextInput>['returnKeyType'];
   onSubmitEditing?: () => void;
-  inputRef?: Ref<TextInput>;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
 }
 
 /** Controlled text input with label, optional show/hide for passwords and inline error. */

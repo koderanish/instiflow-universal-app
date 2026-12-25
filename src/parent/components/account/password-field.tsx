@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { StyleSheet, type TextInput, type TextInputProps } from 'react-native';
 
 import { IconSwap } from '@parent/components/account/icon-swap';
@@ -26,7 +26,7 @@ export function PasswordField({
   autoComplete?: TextInputProps['autoComplete'];
   returnKeyType?: TextInputProps['returnKeyType'];
   onSubmitEditing?: () => void;
-  inputRef?: Ref<TextInput>;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
   error?: boolean;
 }) {
   const { colors } = useTheme();

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, StyleSheet, type TextInput, View } from 'react-native';
 
 import { authApi } from '@parent/api/services';
@@ -32,8 +32,8 @@ export default function ChangePasswordScreen() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const nextRef = useRef<TextInput>(null);
-  const confirmRef = useRef<TextInput>(null);
+  const nextRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const change = useMutation({ mutationFn: authApi.changePassword });
   const check = checkChangePassword({ current, next, confirm }, t);

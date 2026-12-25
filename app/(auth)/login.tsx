@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   Keyboard,
@@ -49,7 +49,7 @@ export default function LoginScreen() {
     defaultValues: { email: '', password: '', schoolCode: '' },
     mode: 'onChange',
   });
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => () => clearLoginError(), [clearLoginError]);
 
