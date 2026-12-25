@@ -86,6 +86,7 @@ function StaffShell() {
         <Tabs.Screen name="attendance" />
         <Tabs.Screen name="profile" />
         <Tabs.Screen name="my-pay" options={{ href: null }} />
+        <Tabs.Screen name="my-duties" options={{ href: null }} />
         <Tabs.Screen name="change-password" options={{ href: null }} />
       </Tabs>
     </>

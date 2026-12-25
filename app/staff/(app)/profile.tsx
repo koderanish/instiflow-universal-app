@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { AppText, Button, Card, Chip, Row, SegmentedControl } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
-import { useMyAttendance } from '@staff/features/staff/hooks';
+import { useMyAttendance, useMyDuties } from '@staff/features/staff/hooks';
 import { roleLabel } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -19,6 +19,8 @@ export default function ProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const attendance = useMyAttendance();
+  const duties = useMyDuties();
+  const pendingDuties = (duties.data ?? []).filter((d) => d.status === 'assigned').length;
   const themeMode = usePrefsStore((s) => s.themeMode);
   const setThemeMode = usePrefsStore((s) => s.setThemeMode);
   const [busy, setBusy] = useState(false);
@@ -31,7 +33,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <Screen refreshing={attendance.isRefetching} onRefresh={() => void attendance.refetch()}>
+    <Screen refreshing={attendance.isRefetching || duties.isRefetching} onRefresh={() => { void attendance.refetch(); void duties.refetch(); }}>
       <View style={{ marginTop: 8 }}>
         <AppText variant="display" style={{ fontSize: 40, lineHeight: 44 }}>
           {name}
@@ -48,6 +50,16 @@ export default function ProfileScreen() {
           </AppText>
         ) : null}
       </View>
+      <Card style={{ paddingVertical: 4, marginTop: 8 }}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="My duties" onPress={() => router.push('/staff/my-duties')} scaleTo={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
+          <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="clipboard" size={18} color={colors.accentInk} />
+          </View>
+          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My duties</AppText>
+          {pendingDuties > 0 ? <Chip label={`${pendingDuties} new`} tone="warn" /> : null}
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </PressableScale>
+      </Card>
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
         <PressableScale accessibilityRole="button" accessibilityLabel="My pay" onPress={() => router.push('/staff/my-pay')} scaleTo={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
           <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
-import { payApi, staffApi } from '@staff/api/services';
+import { dutiesApi, payApi, staffApi } from '@staff/api/services';
 import type { CheckInResult, CheckOutResult } from '@staff/api/services/staff.service';
 import { readTrip } from '@staff/tracking/trip';
 import type { TripState } from '@staff/tracking/rules';
@@ -10,10 +10,22 @@ export const keys = {
   attendance: (month: string | undefined) => ['attendance', month ?? 'current'] as const,
   route: ['my-route'] as const,
   pay: ['my-pay'] as const,
+  duties: ['my-duties'] as const,
 };
 
 /** The staff member's own payslips, every status, newest first. */
 export const useMyPay = () => useQuery({ queryKey: keys.pay, queryFn: () => payApi.mySlips() });
+
+/** The staff member's own assigned duties, newest first. */
+export const useMyDuties = () => useQuery({ queryKey: keys.duties, queryFn: () => dutiesApi.myDuties() });
+
+export const useAcceptDuty = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => dutiesApi.acceptDuty(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.duties }),
+  });
+};
 
 export const useMyAttendance = (month?: string) =>
   useQuery({ queryKey: keys.attendance(month), queryFn: () => staffApi.myAttendance(month) });

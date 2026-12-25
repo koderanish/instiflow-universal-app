@@ -13,6 +13,7 @@ import { Text } from '@teacher/components/ui/text';
 import { env } from '@teacher/config/env';
 import { useLeaveRequests } from '@teacher/features/leave/hooks';
 import { countPending } from '@teacher/features/leave/model';
+import { useMyDuties } from '@teacher/features/duties/hooks';
 import { useT, type TKey } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
@@ -45,6 +46,7 @@ export default function ProfileScreen() {
   // Tier-1: logout awaits push-unregister + server revoke — lock the row meanwhile.
   const [loggingOut, setLoggingOut] = useState(false);
   const pendingLeave = countPending(useLeaveRequests().data);
+  const pendingDuties = (useMyDuties().data ?? []).filter((d) => d.status === 'assigned').length;
 
   // Connected to the API: re-fetch the latest profile (GET /api/auth/me) on focus.
   useFocusEffect(
@@ -98,6 +100,15 @@ export default function ProfileScreen() {
             {t('leave.title')}
           </Text>
           {pendingLeave > 0 ? <Badge label={String(pendingLeave)} tone="warning" /> : null}
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </PressableScale>
+        <View style={styles.divider} />
+        <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/duties')}>
+          <IconTile icon="clipboard" size={36} />
+          <Text variant="label" style={styles.rowLabel}>
+            My Duties
+          </Text>
+          {pendingDuties > 0 ? <Badge label={String(pendingDuties)} tone="warning" /> : null}
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
         {LINKS.map((item) => (

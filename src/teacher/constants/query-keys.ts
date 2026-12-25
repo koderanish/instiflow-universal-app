@@ -26,6 +26,9 @@ export const queryKeys = {
   pay: {
     all: ['pay'] as const,
   },
+  duties: {
+    all: ['duties'] as const,
+  },
   exams: {
     all: ['exams'] as const,
     schedule: (examId: number) => ['exams', 'schedule', examId] as const,

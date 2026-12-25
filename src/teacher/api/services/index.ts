@@ -17,6 +17,7 @@ import { createStudentInsightsService } from './student-insights.service';
 import { createInboxService } from './inbox.service';
 import { createPushService } from './push.service';
 import { createPayService } from './pay.service';
+import { createDutiesService } from './duties.service';
 
 export const apiClient = new ApiClient({ tokens: secureTokenStorage });
 
@@ -37,6 +38,7 @@ export const studentInsightsApi = createStudentInsightsService(apiClient);
 export const inboxApi = createInboxService(apiClient);
 export const pushApi = createPushService(apiClient);
 export const payApi = createPayService(apiClient);
+export const dutiesApi = createDutiesService(apiClient);
 
 export { ApiError } from '../client';
 export type { RequestOptions, SessionTokenProvider } from '../client';

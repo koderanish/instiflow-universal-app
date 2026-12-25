@@ -4,11 +4,12 @@ import { View } from 'react-native';
 
 import { AppText, BrandRow, Button, Card, Chip, ErrorBanner, IconTile, Loading, Row } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
-import { useActiveTrip, useMyAttendance, useMyRoute } from '@staff/features/staff/hooks';
+import { useActiveTrip, useMyAttendance, useMyDuties, useMyRoute } from '@staff/features/staff/hooks';
 import { firstName, formatClock, greeting, longDate } from '@staff/lib/dates';
 import { friendlyError, isNotFound } from '@staff/lib/errors';
 import { isDriver, roleLabel } from '@staff/lib/roles';
 import { summarize } from '@staff/lib/summary';
+import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { startTrip } from '@staff/tracking/trip';
 import { useTheme } from '@staff/theme';
@@ -136,17 +137,54 @@ function StaffSummary() {
   );
 }
 
+function DutiesPreviewCard() {
+  const duties = useMyDuties();
+  const active = (duties.data ?? []).filter((d) => d.status === 'assigned' || d.status === 'accepted');
+  const next = active[0];
+  if (!next) return null;
+  const pendingCount = active.filter((d) => d.status === 'assigned').length;
+  return (
+    <Card>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="View my duties"
+        onPress={() => router.push('/staff/my-duties')}
+        scaleTo={0.985}
+      >
+        <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <Row style={{ flex: 1 }}>
+            <IconTile name="clipboard" tone={pendingCount > 0 ? 'accent' : 'good'} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="heading" numberOfLines={1}>
+                {next.duty_label || next.duty_type}
+              </AppText>
+              <AppText variant="caption" style={{ marginTop: 2 }} numberOfLines={1}>
+                {[next.duty_date, next.location, active.length > 1 ? `+${active.length - 1} more` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </AppText>
+            </View>
+          </Row>
+          <Chip label={pendingCount > 0 ? `${pendingCount} new` : `${active.length} active`} tone={pendingCount > 0 ? 'warn' : 'neutral'} />
+        </Row>
+      </PressableScale>
+    </Card>
+  );
+}
+
 export default function TodayScreen() {
   const user = useAuthStore((s) => s.user);
   const driver = isDriver(user);
   const now = new Date();
   const attendance = useMyAttendance();
   const route = useMyRoute(driver);
+  const duties = useMyDuties();
   const name = firstName(attendance.data?.employee.name ?? user?.full_name);
-  const refreshing = attendance.isRefetching || (driver && route.isRefetching);
+  const refreshing = attendance.isRefetching || duties.isRefetching || (driver && route.isRefetching);
 
   const onRefresh = () => {
     void attendance.refetch();
+    void duties.refetch();
     if (driver) void route.refetch();
   };
 
@@ -167,6 +205,7 @@ export default function TodayScreen() {
         ) : null}
       </View>
       <CheckInCard />
+      <DutiesPreviewCard />
       {driver ? <DriverRoute /> : <><Button label="Scan gate QR" icon="scan" onPress={() => router.push('/staff/attendance')} /><StaffSummary /></>}
     </Screen>
   );

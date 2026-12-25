@@ -53,3 +53,21 @@ export interface MyPayslip {
   } | null;
   createdAt: string;
 }
+
+export type DutyStatus = 'assigned' | 'accepted' | 'completed' | 'cancelled';
+
+/** Own duty row from GET /api/duties/my. */
+export interface MyDuty {
+  id: number;
+  employee_id: number;
+  duty_type: string;
+  duty_label: string | null;
+  duty_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  location: string | null;
+  status: DutyStatus;
+  allowance: string | number | null;
+  expected_allowance?: string | number | null;
+  notes: string | null;
+}
