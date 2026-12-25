@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
-import { Feather } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 
 import { BusAlerts } from '@parent/components/bus-alerts';
 import { ChildGate } from '@parent/components/child-gate';
 import { CollapsingScreen } from '@parent/components/collapsing-screen';
 import { BackButton } from '@parent/components/learn/back-button';
 import { useNow, usePullRefresh } from '@parent/components/learn/hooks';
-import { HeroSurface, PulseDot } from '@parent/components/learn/learn-parts';
+import { HeroSurface } from '@parent/components/learn/learn-parts';
 import { AppText, Card, Chip, EmptyState, ErrorState, Loading } from '@parent/components/ui';
 import { TrackLiveCard } from '@parent/features/bus-map/track-live-card';
 import { useBus } from '@parent/features/parent/hooks';
@@ -66,7 +66,7 @@ function StopDot({ state, isChildStop }: { state: StopState; isChildStop: boolea
   if (state === 'current') {
     return (
       <View style={[styles.stopDot, styles.stopDotCurrent]}>
-        <PulseDot size={8} />
+        <Ionicons name="bus" size={13} color={colors.onAccent} />
       </View>
     );
   }
@@ -331,7 +331,7 @@ const createStyles = ({ colors }: Theme) =>
     stop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     stopDot: { position: 'absolute', left: -34, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.faint, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
     stopDotPassed: { backgroundColor: colors.accent, borderColor: colors.accent },
-    stopDotCurrent: { borderColor: colors.accent, backgroundColor: colors.card },
+    stopDotCurrent: { left: -37, width: 26, height: 26, borderRadius: 13, borderColor: colors.accent, backgroundColor: colors.accent },
     driver: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
     avatar: { width: 44, height: 44, borderRadius: 15, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' },
     avatarText: { fontFamily: fonts.bold, fontSize: 15, color: colors.accentInk },

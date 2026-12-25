@@ -16,6 +16,8 @@ import type { DriverRouteStop } from '@staff/types/staff';
 function StopRow({
   stop,
   index,
+  isLast,
+  showBus,
   driverPos,
   isNext,
   busy,
@@ -24,6 +26,8 @@ function StopRow({
 }: {
   stop: DriverRouteStop;
   index: number;
+  isLast: boolean;
+  showBus: boolean;
   driverPos: Point | null;
   isNext: boolean;
   busy: boolean;
@@ -50,8 +54,8 @@ function StopRow({
         : 'Locating...'
       : 'No GPS pin';
 
-  const circleBg = isDeparted ? colors.goodBg : isArrived || isNext ? colors.accentTint : colors.border;
-  const circleFg = isDeparted ? colors.goodFg : isArrived || isNext ? colors.accentInk : colors.muted;
+  const circleBg = showBus ? colors.accent : isDeparted ? colors.goodBg : isNext ? colors.accentTint : colors.border;
+  const circleFg = showBus ? colors.onAccent : isDeparted ? colors.goodFg : isNext ? colors.accentInk : colors.muted;
 
   return (
     <Row
@@ -65,21 +69,47 @@ function StopRow({
       }}
     >
       <Row style={{ flex: 1, alignItems: 'center', gap: 10 }}>
-        <View
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            backgroundColor: circleBg,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {isDeparted ? (
-            <Ionicons name="checkmark" size={16} color={circleFg} />
-          ) : (
-            <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>{index + 1}</AppText>
-          )}
+        <View style={{ width: 32, alignItems: 'center', justifyContent: 'center' }}>
+          {index > 0 ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: -16,
+                height: 18,
+                width: 2,
+                backgroundColor: isDeparted || showBus ? colors.accent : colors.border,
+              }}
+            />
+          ) : null}
+          {!isLast ? (
+            <View
+              style={{
+                position: 'absolute',
+                bottom: -16,
+                height: 18,
+                width: 2,
+                backgroundColor: isDeparted ? colors.accent : colors.border,
+              }}
+            />
+          ) : null}
+          <View
+            style={{
+              width: showBus ? 32 : 28,
+              height: showBus ? 32 : 28,
+              borderRadius: showBus ? 16 : 14,
+              backgroundColor: circleBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {showBus ? (
+              <Ionicons name="bus" size={16} color={circleFg} />
+            ) : isDeparted ? (
+              <Ionicons name="checkmark" size={16} color={circleFg} />
+            ) : (
+              <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>{index + 1}</AppText>
+            )}
+          </View>
         </View>
         <View style={{ flex: 1 }}>
           <Row style={{ alignItems: 'center', gap: 6 }}>
@@ -222,7 +252,10 @@ export default function TripScreen() {
         {stops.length > 0 ? (
           <Card>
             <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-              <AppText variant="label">Route stops</AppText>
+              <Row style={{ alignItems: 'center', gap: 6 }}>
+                <Ionicons name="bus" size={15} color={colors.accentInk} />
+                <AppText variant="label">Route stops</AppText>
+              </Row>
               <Chip label={`${stops.length} stops`} />
             </Row>
             {stops.map((stop, ix) => (
@@ -230,6 +263,8 @@ export default function TripScreen() {
                 key={stop.id}
                 stop={stop}
                 index={ix}
+                isLast={ix === stops.length - 1}
+                showBus={ix === 0}
                 driverPos={fallbackPos}
                 isNext={ix === 0}
                 busy={false}
@@ -247,7 +282,9 @@ export default function TripScreen() {
   const driverPos = trip.last ?? fallbackPos;
   const minutes = elapsedMinutes(trip.startedAt);
   const completedCount = stops.filter((s) => s.status === 'departed').length;
+  const arrivedStop = stops.find((s) => s.status === 'arrived') ?? null;
   const nextStop = stops.find((s) => s.status === 'upcoming') ?? null;
+  const busStopId = arrivedStop?.id ?? nextStop?.id ?? null;
   const nextStopDist =
     nextStop && driverPos && nextStop.lat != null && nextStop.lng != null
       ? formatStopDistance(haversineKm(driverPos, { lat: nextStop.lat, lng: nextStop.lng }))
@@ -256,7 +293,10 @@ export default function TripScreen() {
   return (
     <Screen gap={16}>
       <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
-        <AppText muted>{route.data?.name ?? 'Your route'}</AppText>
+        <Row style={{ alignItems: 'center', gap: 6 }}>
+          <Ionicons name="bus" size={16} color={colors.accentInk} />
+          <AppText muted>{route.data?.name ?? 'Your route'}</AppText>
+        </Row>
         <Chip label="Live" tone="good" dot />
       </Row>
       <View style={{ backgroundColor: colors.accentTint, borderRadius: 28, padding: 24 }}>
@@ -270,7 +310,7 @@ export default function TripScreen() {
         </AppText>
         {nextStop ? (
           <Row style={{ alignItems: 'center', gap: 6, marginTop: 12 }}>
-            <Ionicons name="navigate" size={14} color={colors.accentInk} />
+            <Ionicons name="bus" size={14} color={colors.accentInk} />
             <AppText style={{ fontSize: 13, fontFamily: fonts.semibold, color: colors.accentInk }} numberOfLines={1}>
               {`Next: ${nextStop.name}${nextStopDist ? ` · ${nextStopDist}` : ''}`}
             </AppText>
@@ -293,7 +333,10 @@ export default function TripScreen() {
       {/* Live Route Stoppages Timeline with Live Distances */}
       <Card>
         <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-          <AppText variant="label">Route stops</AppText>
+          <Row style={{ alignItems: 'center', gap: 6 }}>
+            <Ionicons name="bus" size={15} color={colors.accentInk} />
+            <AppText variant="label">Route stops</AppText>
+          </Row>
           {stops.length > 0 ? (
             <Chip label={`${completedCount}/${stops.length} done`} tone={completedCount === stops.length ? 'good' : 'neutral'} />
           ) : null}
@@ -308,6 +351,8 @@ export default function TripScreen() {
               key={stop.id}
               stop={stop}
               index={ix}
+              isLast={ix === stops.length - 1}
+              showBus={busStopId === stop.id}
               driverPos={driverPos}
               isNext={nextStop?.id === stop.id}
               busy={markStop.isPending}

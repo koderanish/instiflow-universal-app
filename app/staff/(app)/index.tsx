@@ -106,7 +106,9 @@ function DriverRoute() {
   const r = route.data;
   const stops = r.stops ?? [];
   const driverPos = trip?.last ?? fallbackPos;
+  const arrivedStop = stops.find((s) => s.status === 'arrived') ?? null;
   const nextStop = stops.find((s) => s.status === 'upcoming') ?? null;
+  const busStopId = arrivedStop?.id ?? nextStop?.id ?? stops[0]?.id ?? null;
 
   const start = async () => {
     setStarting(true);
@@ -121,7 +123,10 @@ function DriverRoute() {
     <>
       <Card style={{ gap: 6 }}>
         <Row style={{ justifyContent: 'space-between' }}>
-          <AppText variant="label">Your route</AppText>
+          <Row style={{ alignItems: 'center', gap: 6 }}>
+            <Ionicons name="bus" size={15} color={colors.accentInk} />
+            <AppText variant="label">Your route</AppText>
+          </Row>
           {r.startTime ? <Chip label={`Morning run · ${formatClock(r.startTime)}`} /> : null}
         </Row>
         <AppText variant="title" style={{ marginTop: 6 }}>
@@ -146,13 +151,18 @@ function DriverRoute() {
       {stops.length > 0 ? (
         <Card>
           <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-            <AppText variant="label">Route stops</AppText>
+            <Row style={{ alignItems: 'center', gap: 6 }}>
+              <Ionicons name="bus" size={15} color={colors.accentInk} />
+              <AppText variant="label">Route stops</AppText>
+            </Row>
             <Chip label={`${stops.length} stops`} />
           </Row>
           {stops.map((stop, ix) => {
             const isDeparted = stop.status === 'departed';
             const isArrived = stop.status === 'arrived';
             const isNext = nextStop?.id === stop.id;
+            const showBus = busStopId === stop.id;
+            const isLast = ix === stops.length - 1;
             const distKm =
               driverPos && stop.lat != null && stop.lng != null
                 ? haversineKm(driverPos, { lat: stop.lat, lng: stop.lng })
@@ -167,8 +177,8 @@ function DriverRoute() {
                 : stop.lat != null && stop.lng != null
                 ? 'Start trip for distance'
                 : 'No GPS pin';
-            const circleBg = isDeparted ? colors.goodBg : isArrived || isNext ? colors.accentTint : colors.border;
-            const circleFg = isDeparted ? colors.goodFg : isArrived || isNext ? colors.accentInk : colors.muted;
+            const circleBg = showBus ? colors.accent : isDeparted ? colors.goodBg : isNext ? colors.accentTint : colors.border;
+            const circleFg = showBus ? colors.onAccent : isDeparted ? colors.goodFg : isNext ? colors.accentInk : colors.muted;
             return (
               <Row
                 key={stop.id}
@@ -182,21 +192,47 @@ function DriverRoute() {
                 }}
               >
                 <Row style={{ flex: 1, alignItems: 'center', gap: 10 }}>
-                  <View
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: 13,
-                      backgroundColor: circleBg,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {isDeparted ? (
-                      <Ionicons name="checkmark" size={15} color={circleFg} />
-                    ) : (
-                      <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>{ix + 1}</AppText>
-                    )}
+                  <View style={{ width: 30, alignItems: 'center', justifyContent: 'center' }}>
+                    {ix > 0 ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          top: -14,
+                          height: 16,
+                          width: 2,
+                          backgroundColor: isDeparted || showBus ? colors.accent : colors.border,
+                        }}
+                      />
+                    ) : null}
+                    {!isLast ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          bottom: -14,
+                          height: 16,
+                          width: 2,
+                          backgroundColor: isDeparted ? colors.accent : colors.border,
+                        }}
+                      />
+                    ) : null}
+                    <View
+                      style={{
+                        width: showBus ? 30 : 26,
+                        height: showBus ? 30 : 26,
+                        borderRadius: showBus ? 15 : 13,
+                        backgroundColor: circleBg,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {showBus ? (
+                        <Ionicons name="bus" size={15} color={circleFg} />
+                      ) : isDeparted ? (
+                        <Ionicons name="checkmark" size={15} color={circleFg} />
+                      ) : (
+                        <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>{ix + 1}</AppText>
+                      )}
+                    </View>
                   </View>
                   <View style={{ flex: 1 }}>
                     <AppText variant="heading" numberOfLines={1} style={{ fontSize: 14 }}>
