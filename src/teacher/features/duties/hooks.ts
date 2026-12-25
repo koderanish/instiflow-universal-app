@@ -11,10 +11,21 @@ export function useMyDuties() {
   });
 }
 
+/** The teacher's payroll-linked duty allowance wallet. */
+export function useMyDutyWallet() {
+  return useQuery({
+    queryKey: ['duties', 'wallet'] as const,
+    queryFn: () => dutiesApi.myWallet(),
+  });
+}
+
 export function useAcceptDuty() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => dutiesApi.acceptDuty(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.duties.all }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.duties.all });
+      void queryClient.invalidateQueries({ queryKey: ['duties', 'wallet'] });
+    },
   });
 }

@@ -71,3 +71,24 @@ export interface MyDuty {
   expected_allowance?: string | number | null;
   notes: string | null;
 }
+
+export interface DutyWalletEntry {
+  id: number;
+  duty_type: string;
+  duty_label: string;
+  duty_date: string;
+  status: DutyStatus;
+  amount: number;
+  payout_status: 'paid' | 'pending_payout' | 'upcoming' | 'none';
+  payroll_month: string;
+}
+
+export interface DutyWallet {
+  earned: number;
+  paid: number;
+  pending_payout: number;
+  upcoming: number;
+  completed_count: number;
+  active_count: number;
+  entries: DutyWalletEntry[];
+}

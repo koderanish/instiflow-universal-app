@@ -13,10 +13,10 @@ import { ErrorState } from '@teacher/components/ui/error-state';
 import { SkeletonList } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
 import type { DutyStatus, MyDuty } from '@teacher/api/services/duties.service';
-import { useAcceptDuty, useMyDuties } from '@teacher/features/duties/hooks';
+import { useAcceptDuty, useMyDuties, useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
-import { radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 
 type Filter = 'active' | 'completed' | 'all';
 
@@ -26,6 +26,8 @@ const STATUS_META: Record<DutyStatus, { label: string; tone: 'neutral' | 'succes
   completed: { label: 'Completed', tone: 'success' },
   cancelled: { label: 'Cancelled', tone: 'danger' },
 };
+
+const inr = (n: number): string => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 const formatDate = (iso: string): string => {
   const [y, m, day] = iso.slice(0, 10).split('-').map(Number);
@@ -52,22 +54,25 @@ export default function TeacherDutiesScreen() {
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   const query = useMyDuties();
+  const walletQuery = useMyDutyWallet();
   const accept = useAcceptDuty();
   const [filter, setFilter] = useState<Filter>('active');
   const [acceptingId, setAcceptingId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const duties = useMemo(() => query.data ?? [], [query.data]);
+  const wallet = walletQuery.data;
+  const payoutById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const e of wallet?.entries ?? []) map.set(e.id, e.payout_status);
+    return map;
+  }, [wallet]);
+
   const visible = useMemo(() => {
     if (filter === 'active') return duties.filter((d) => d.status === 'assigned' || d.status === 'accepted');
     if (filter === 'completed') return duties.filter((d) => d.status === 'completed');
     return duties;
   }, [duties, filter]);
-
-  const earnedTotal = useMemo(
-    () => duties.filter((d) => d.status === 'completed').reduce((sum, d) => sum + (Number(d.allowance) || 0), 0),
-    [duties],
-  );
 
   const onAccept = async (id: number) => {
     setAcceptingId(id);
@@ -81,18 +86,60 @@ export default function TeacherDutiesScreen() {
     }
   };
 
+  const onRefresh = () => {
+    void query.refetch();
+    void walletQuery.refetch();
+  };
+
   return (
     <CollapsingScreen
       title="My Duties"
-      subtitle={
-        earnedTotal > 0
-          ? `Assigned duties · ₹${earnedTotal.toLocaleString('en-IN')} earned`
-          : 'Duties assigned to you by school admin'
-      }
+      subtitle="Duties & payroll-linked allowance wallet"
       leading={<BackButton onBack={() => router.back()} />}
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      refreshing={query.isRefetching || walletQuery.isRefetching}
+      onRefresh={onRefresh}
     >
+      <View style={styles.walletCard}>
+        <View style={styles.walletHead}>
+          <View>
+            <Text variant="caption" style={styles.walletLabel}>
+              DUTY WALLET
+            </Text>
+            <Text style={styles.walletHero} tabular>
+              {inr(wallet?.pending_payout ?? 0)}
+            </Text>
+            <Text variant="caption">Pending payroll payout</Text>
+          </View>
+          <View style={styles.walletIcon}>
+            <Ionicons name="wallet" size={20} color={colors.accent} />
+          </View>
+        </View>
+        <View style={styles.walletTiles}>
+          <View style={[styles.walletTile, { backgroundColor: colors.goodBg }]}>
+            <Text style={[styles.walletTileVal, { color: colors.goodFg }]} tabular>
+              {inr(wallet?.paid ?? 0)}
+            </Text>
+            <Text variant="caption" style={{ color: colors.goodFg }}>
+              Paid
+            </Text>
+          </View>
+          <View style={[styles.walletTile, { backgroundColor: colors.warnBg }]}>
+            <Text style={[styles.walletTileVal, { color: colors.warnFg }]} tabular>
+              {inr(wallet?.upcoming ?? 0)}
+            </Text>
+            <Text variant="caption" style={{ color: colors.warnFg }}>
+              Upcoming
+            </Text>
+          </View>
+          <View style={[styles.walletTile, { backgroundColor: colors.bg }]}>
+            <Text style={[styles.walletTileVal, { color: colors.ink }]} tabular>
+              {inr(wallet?.earned ?? 0)}
+            </Text>
+            <Text variant="caption">Earned</Text>
+          </View>
+        </View>
+      </View>
+
       <View style={styles.filterRow}>
         {([
           { key: 'active', label: 'Active' },
@@ -147,6 +194,7 @@ export default function TeacherDutiesScreen() {
             const meta = STATUS_META[duty.status] ?? STATUS_META.assigned;
             const time = formatTimeRange(duty);
             const amt = allowanceAmount(duty);
+            const payout = payoutById.get(duty.id);
             return (
               <Reveal key={duty.id} index={i}>
                 <View style={styles.rowCard}>
@@ -180,8 +228,8 @@ export default function TeacherDutiesScreen() {
                       <Ionicons name="wallet-outline" size={14} color={colors.faint} />
                       <Text variant="caption" tabular>
                         {duty.status === 'completed'
-                          ? `₹${amt.toLocaleString('en-IN')} allowance earned`
-                          : `₹${amt.toLocaleString('en-IN')} allowance on completion`}
+                          ? `${inr(amt)} · ${payout === 'paid' ? 'Paid in payroll' : 'Pending payroll payout'}`
+                          : `${inr(amt)} allowance on completion`}
                       </Text>
                     </View>
                   ) : null}
@@ -207,6 +255,27 @@ export default function TeacherDutiesScreen() {
 
 const createStyles = ({ colors, shadow }: Theme) =>
   StyleSheet.create({
+    walletCard: {
+      padding: spacing.lg,
+      backgroundColor: colors.card,
+      borderRadius: radius.card,
+      gap: spacing.md,
+      ...shadow.card,
+    },
+    walletHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    walletLabel: { fontWeight: '700', letterSpacing: 0.6 },
+    walletHero: { ...fonts.semibold, fontSize: 26, lineHeight: 32, color: colors.ink, marginTop: 2 },
+    walletIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 14,
+      backgroundColor: colors.bg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    walletTiles: { flexDirection: 'row', gap: spacing.sm },
+    walletTile: { flex: 1, borderRadius: 14, paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.sm },
+    walletTileVal: { ...fonts.semibold, fontSize: 15, lineHeight: 20 },
     filterRow: { flexDirection: 'row', gap: spacing.sm },
     filterPill: { paddingHorizontal: spacing.md + 2, paddingVertical: spacing.xs + 3, borderRadius: 999 },
     list: { gap: spacing.md },

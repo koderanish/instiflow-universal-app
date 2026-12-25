@@ -11,6 +11,7 @@ export const keys = {
   route: ['my-route'] as const,
   pay: ['my-pay'] as const,
   duties: ['my-duties'] as const,
+  dutyWallet: ['my-duty-wallet'] as const,
 };
 
 /** The staff member's own payslips, every status, newest first. */
@@ -19,11 +20,17 @@ export const useMyPay = () => useQuery({ queryKey: keys.pay, queryFn: () => payA
 /** The staff member's own assigned duties, newest first. */
 export const useMyDuties = () => useQuery({ queryKey: keys.duties, queryFn: () => dutiesApi.myDuties() });
 
+/** The staff member's payroll-linked duty allowance wallet. */
+export const useMyDutyWallet = () => useQuery({ queryKey: keys.dutyWallet, queryFn: () => dutiesApi.myWallet() });
+
 export const useAcceptDuty = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => dutiesApi.acceptDuty(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.duties }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.duties });
+      void queryClient.invalidateQueries({ queryKey: keys.dutyWallet });
+    },
   });
 };
 
