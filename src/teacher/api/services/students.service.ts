@@ -18,15 +18,31 @@ export interface CreateStudentPayload {
   section_id?: number;
   roll_number?: number;
   gender?: 'male' | 'female' | 'other';
-  guardian_name?: string;
-  guardian_relation?: 'Father' | 'Mother' | 'Guardian';
-  parent_phone?: string;
+}
+
+export interface GuardianSearchRecord {
+  id: string;
+  name: string;
+  mobile: string;
+  email: string;
+  relation: string;
+}
+
+export interface CreateGuardianPayload {
+  name: string;
+  mobile: string;
+  email?: string;
+  relation: 'Father' | 'Mother' | 'Guardian' | 'Other';
+  linked_student_ids: Array<{ student_id: number; relation: string }>;
 }
 
 /**
- * Students service — REAL InstiFlow backend contract:
+ * Students & Guardians service — REAL InstiFlow backend contract (matches Admin Panel):
  * - GET  /api/students?class_id=&section_id=&search=&limit=&offset=  -> StudentRecord[]
- * - POST /api/students                                               -> StudentRecord (class teacher when permitted)
+ * - POST /api/students                                               -> StudentRecord (admits + enrolls)
+ * - GET  /api/guardians?search=...                                   -> GuardianSearchRecord[]
+ * - POST /api/guardians                                              -> { id } (creates & links)
+ * - POST /api/guardians/:id/link-student                             -> links existing guardian
  */
 export function createStudentsService(client: ApiClient) {
   return {
@@ -46,6 +62,18 @@ export function createStudentsService(client: ApiClient) {
 
     create(payload: CreateStudentPayload): Promise<StudentRecord | undefined> {
       return client.post<StudentRecord>('/students', payload);
+    },
+
+    searchGuardians(search: string): Promise<GuardianSearchRecord[]> {
+      return client.get<GuardianSearchRecord[]>('/guardians', { search }).then((rows) => rows ?? []);
+    },
+
+    createGuardian(payload: CreateGuardianPayload): Promise<{ id: number } | undefined> {
+      return client.post<{ id: number }>('/guardians', payload);
+    },
+
+    linkGuardianStudent(guardianId: string, payload: { student_id: number; relation: string }): Promise<unknown> {
+      return client.post<unknown>(`/guardians/${guardianId}/link-student`, payload);
     },
   };
 }

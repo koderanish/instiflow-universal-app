@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { classesApi, studentsApi } from '@teacher/api/services';
-import type { StudentRecord } from '@teacher/api/services/students.service';
+import type { GuardianSearchRecord, StudentRecord } from '@teacher/api/services/students.service';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import {
   Badge,
@@ -33,6 +33,8 @@ import { hasPermission } from '@teacher/types/auth';
 
 type Section = { letter: string; students: StudentRecord[] };
 type ClassTeacherTarget = { classId: number; className: string; sectionId: number; sectionName: string };
+type GuardianRelation = 'Father' | 'Mother' | 'Guardian' | 'Other';
+type LinkedGuardianChip = { id?: string; name: string; mobile: string; relation: string };
 
 /** The server gets the search after the teacher stops typing; the loaded pages are filtered right away. */
 const SEARCH_DEBOUNCE_MS = 350;
@@ -97,19 +99,30 @@ export default function StudentsScreen() {
   const canAddStudents = hasPermission(user, 'masterData.manageStudents') && classTeacherTargets.length > 0;
   const canAddSubjects = hasPermission(user, 'academics.manageAcademics') && classTeacherClasses.length > 0;
 
-  // Quick Add Student sheet state
+  // Step 1 (Student Admission & Enrollment) + Step 2 (Guardian Register / Link Existing) — mirrors Admin Panel
   const [showAddStudent, setShowAddStudent] = useState(false);
+  const [wizardStep, setWizardStep] = useState<'student' | 'guardian'>('student');
+  const [createdStudent, setCreatedStudent] = useState<{ id: number; name: string; label: string } | null>(null);
   const [selectedTargetKey, setSelectedTargetKey] = useState<string>('');
   const [studentName, setStudentName] = useState('');
   const [admissionNo, setAdmissionNo] = useState('');
   const [rollNo, setRollNo] = useState('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
-  const [guardianName, setGuardianName] = useState('');
-  const [guardianRelation, setGuardianRelation] = useState<'Father' | 'Mother' | 'Guardian'>('Father');
-  const [parentPhone, setParentPhone] = useState('');
   const [studentBusy, setStudentBusy] = useState(false);
   const [studentError, setStudentError] = useState<string | null>(null);
   const [studentBanner, setStudentBanner] = useState<string | null>(null);
+
+  // Step 2: Guardian Setup (Register New vs Link Existing)
+  const [guardianMode, setGuardianMode] = useState<'register' | 'link'>('register');
+  const [guardianName, setGuardianName] = useState('');
+  const [guardianMobile, setGuardianMobile] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
+  const [guardianRelation, setGuardianRelation] = useState<GuardianRelation>('Father');
+  const [guardianSearch, setGuardianSearch] = useState('');
+  const [guardianResults, setGuardianResults] = useState<GuardianSearchRecord[]>([]);
+  const [guardianSearching, setGuardianSearching] = useState(false);
+  const [guardianBusy, setGuardianBusy] = useState(false);
+  const [linkedGuardians, setLinkedGuardians] = useState<LinkedGuardianChip[]>([]);
 
   // Quick Add Subject sheet state
   const [showAddSubject, setShowAddSubject] = useState(false);
@@ -150,9 +163,57 @@ export default function StudentsScreen() {
     return classTeacherClasses[0];
   }, [classTeacherClasses, subjectClassId, classFilter]);
 
-  const openAddStudent = () => {
+  // Debounced search for existing guardians (Step 2 -> Link Existing)
+  useEffect(() => {
+    if (!showAddStudent || wizardStep !== 'guardian' || guardianMode !== 'link') return;
+    const q = guardianSearch.trim();
+    if (q.length < 2) {
+      setGuardianResults([]);
+      setGuardianSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setGuardianSearching(true);
+    const timer = setTimeout(() => {
+      studentsApi
+        .searchGuardians(q)
+        .then((rows) => {
+          if (!cancelled) setGuardianResults(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setGuardianResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setGuardianSearching(false);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showAddStudent, wizardStep, guardianMode, guardianSearch]);
+
+  const resetStudentWizard = () => {
+    setWizardStep('student');
+    setCreatedStudent(null);
+    setStudentName('');
+    setAdmissionNo('');
+    setRollNo('');
+    setGender('male');
+    setGuardianMode('register');
+    setGuardianName('');
+    setGuardianMobile('');
+    setGuardianEmail('');
+    setGuardianRelation('Father');
+    setGuardianSearch('');
+    setGuardianResults([]);
+    setLinkedGuardians([]);
     setStudentError(null);
     setStudentBanner(null);
+  };
+
+  const openAddStudent = () => {
+    resetStudentWizard();
     setShowAddStudent(true);
   };
 
@@ -162,7 +223,7 @@ export default function StudentsScreen() {
     setShowAddSubject(true);
   };
 
-  const handleSaveStudent = async (keepOpen: boolean) => {
+  const handleCreateStudentStep = async () => {
     if (!activeTarget) return;
     const name = studentName.trim();
     const adm = admissionNo.trim();
@@ -179,25 +240,24 @@ export default function StudentsScreen() {
     setStudentBanner(null);
     try {
       const parsedRoll = rollNo.trim() ? Number(rollNo.trim()) : undefined;
-      await studentsApi.create({
+      const created = await studentsApi.create({
         full_name: name,
         admission_no: adm,
         class_id: activeTarget.classId,
         section_id: activeTarget.sectionId,
         roll_number: parsedRoll && Number.isFinite(parsedRoll) ? parsedRoll : undefined,
         gender,
-        guardian_name: guardianName.trim() || undefined,
-        guardian_relation: guardianName.trim() || parentPhone.trim() ? guardianRelation : undefined,
-        parent_phone: parentPhone.trim() || undefined,
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
-      setStudentName('');
-      setAdmissionNo('');
-      setRollNo('');
-      setGuardianName('');
-      setParentPhone('');
-      if (keepOpen) {
-        setStudentBanner(`Added ${name} to ${activeTarget.className} ${activeTarget.sectionName}.`);
+      await studentsQuery.refetch();
+      if (created?.id) {
+        setCreatedStudent({
+          id: Number(created.id),
+          name,
+          label: `${activeTarget.className} · Section ${activeTarget.sectionName}`,
+        });
+        setWizardStep('guardian');
+        setStudentBanner(`Admitted & enrolled ${name}. Now register or link a guardian.`);
       } else {
         setShowAddStudent(false);
       }
@@ -205,6 +265,61 @@ export default function StudentsScreen() {
       setStudentError(err?.message || 'Could not add student. Check admission number and try again.');
     } finally {
       setStudentBusy(false);
+    }
+  };
+
+  const handleRegisterNewGuardian = async () => {
+    if (!createdStudent) return;
+    const name = guardianName.trim();
+    const mobile = guardianMobile.trim();
+    if (!name || !mobile) {
+      setStudentError('Guardian full name and mobile number are required.');
+      return;
+    }
+    setGuardianBusy(true);
+    setStudentError(null);
+    setStudentBanner(null);
+    try {
+      const res = await studentsApi.createGuardian({
+        name,
+        mobile,
+        email: guardianEmail.trim() || undefined,
+        relation: guardianRelation,
+        linked_student_ids: [{ student_id: createdStudent.id, relation: guardianRelation }],
+      });
+      setLinkedGuardians((prev) => [
+        ...prev,
+        { id: res?.id ? String(res.id) : undefined, name, mobile, relation: guardianRelation },
+      ]);
+      setGuardianName('');
+      setGuardianMobile('');
+      setGuardianEmail('');
+      setStudentBanner(`Registered & linked ${name} (${guardianRelation}) to ${createdStudent.name}.`);
+      await studentsQuery.refetch();
+    } catch (err: any) {
+      setStudentError(err?.message || 'Could not register guardian. If this parent already exists, use "Link Existing".');
+    } finally {
+      setGuardianBusy(false);
+    }
+  };
+
+  const handleLinkExistingGuardian = async (g: GuardianSearchRecord) => {
+    if (!createdStudent) return;
+    setGuardianBusy(true);
+    setStudentError(null);
+    setStudentBanner(null);
+    try {
+      await studentsApi.linkGuardianStudent(g.id, {
+        student_id: createdStudent.id,
+        relation: guardianRelation,
+      });
+      setLinkedGuardians((prev) => [...prev, { id: g.id, name: g.name, mobile: g.mobile, relation: guardianRelation }]);
+      setStudentBanner(`Linked ${g.name} (${guardianRelation}) to ${createdStudent.name}.`);
+      await studentsQuery.refetch();
+    } catch (err: any) {
+      setStudentError(err?.message || 'Could not link guardian.');
+    } finally {
+      setGuardianBusy(false);
     }
   };
 
@@ -323,41 +438,14 @@ export default function StudentsScreen() {
         </View>
       )}
 
-      {/* Quick Add Student Bottom Sheet */}
+      {/* 2-Step Add Student & Guardian Linking Sheet (matches Admin Panel flow) */}
       <BottomSheet
         visible={showAddStudent}
-        onClose={() => !studentBusy && setShowAddStudent(false)}
-        title="Add Student to My Class"
+        onClose={() => !studentBusy && !guardianBusy && setShowAddStudent(false)}
+        title={wizardStep === 'student' ? 'Step 1 of 2 · Add Student' : 'Step 2 of 2 · Link Guardian'}
       >
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.sheetBody}>
-            {activeTarget ? (
-              classTeacherTargets.length === 1 ? (
-                <View style={styles.lockedClassPill}>
-                  <Text variant="caption" style={styles.lockedClassText}>
-                    Class: {activeTarget.className} · Section {activeTarget.sectionName}
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.chipSection}>
-                  <Text variant="label">Select Section</Text>
-                  <View style={styles.chipRow}>
-                    {classTeacherTargets.map((item) => {
-                      const key = `${item.classId}:${item.sectionId}`;
-                      return (
-                        <ChoiceChip
-                          key={key}
-                          label={`${item.className} ${item.sectionName}`}
-                          selected={activeTarget.classId === item.classId && activeTarget.sectionId === item.sectionId}
-                          onPress={() => setSelectedTargetKey(key)}
-                        />
-                      );
-                    })}
-                  </View>
-                </View>
-              )
-            ) : null}
-
             {studentBanner ? (
               <View style={styles.successBanner}>
                 <Text variant="caption" style={styles.successText}>{studentBanner}</Text>
@@ -369,83 +457,218 @@ export default function StudentsScreen() {
               </View>
             ) : null}
 
-            <Input
-              label="Student Full Name *"
-              value={studentName}
-              onChangeText={setStudentName}
-              placeholder="e.g. Aarav Sharma"
-              autoCapitalize="words"
-            />
-            <Input
-              label="Admission No *"
-              value={admissionNo}
-              onChangeText={setAdmissionNo}
-              placeholder="e.g. ADM-2026-01"
-              autoCapitalize="characters"
-            />
-            <Input
-              label="Roll No (optional)"
-              value={rollNo}
-              onChangeText={setRollNo}
-              placeholder="e.g. 1"
-              keyboardType="numeric"
-            />
+            {wizardStep === 'student' ? (
+              <>
+                {activeTarget ? (
+                  classTeacherTargets.length === 1 ? (
+                    <View style={styles.lockedClassPill}>
+                      <Text variant="caption" style={styles.lockedClassText}>
+                        Class: {activeTarget.className} · Section {activeTarget.sectionName}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={styles.chipSection}>
+                      <Text variant="label">Select Section</Text>
+                      <View style={styles.chipRow}>
+                        {classTeacherTargets.map((item) => {
+                          const key = `${item.classId}:${item.sectionId}`;
+                          return (
+                            <ChoiceChip
+                              key={key}
+                              label={`${item.className} ${item.sectionName}`}
+                              selected={activeTarget.classId === item.classId && activeTarget.sectionId === item.sectionId}
+                              onPress={() => setSelectedTargetKey(key)}
+                            />
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )
+                ) : null}
 
-            <View style={styles.chipSection}>
-              <Text variant="label">Gender</Text>
-              <View style={styles.chipRow}>
-                {(['male', 'female', 'other'] as const).map((g) => (
-                  <ChoiceChip
-                    key={g}
-                    label={g === 'male' ? 'Boy' : g === 'female' ? 'Girl' : 'Other'}
-                    selected={gender === g}
-                    onPress={() => setGender(g)}
+                <Input
+                  label="Student Full Name *"
+                  value={studentName}
+                  onChangeText={setStudentName}
+                  placeholder="e.g. Aarav Sharma"
+                  autoCapitalize="words"
+                />
+                <Input
+                  label="Admission No *"
+                  value={admissionNo}
+                  onChangeText={setAdmissionNo}
+                  placeholder="e.g. ADM-2026-01"
+                  autoCapitalize="characters"
+                />
+                <Input
+                  label="Roll No (optional)"
+                  value={rollNo}
+                  onChangeText={setRollNo}
+                  placeholder="e.g. 1"
+                  keyboardType="numeric"
+                />
+
+                <View style={styles.chipSection}>
+                  <Text variant="label">Gender</Text>
+                  <View style={styles.chipRow}>
+                    {(['male', 'female', 'other'] as const).map((g) => (
+                      <ChoiceChip
+                        key={g}
+                        label={g === 'male' ? 'Boy' : g === 'female' ? 'Girl' : 'Other'}
+                        selected={gender === g}
+                        onPress={() => setGender(g)}
+                      />
+                    ))}
+                  </View>
+                </View>
+
+                <View style={styles.sheetActions}>
+                  <Button
+                    label="Save Student & Link Guardian →"
+                    loading={studentBusy}
+                    onPress={() => void handleCreateStudentStep()}
                   />
-                ))}
-              </View>
-            </View>
+                </View>
+              </>
+            ) : (
+              <>
+                {createdStudent ? (
+                  <View style={styles.lockedClassPill}>
+                    <Text variant="caption" style={styles.lockedClassText}>
+                      Student: {createdStudent.name} ({createdStudent.label})
+                    </Text>
+                  </View>
+                ) : null}
 
-            <Input
-              label="Parent / Guardian Name (optional)"
-              value={guardianName}
-              onChangeText={setGuardianName}
-              placeholder="e.g. Rajesh Sharma"
-              autoCapitalize="words"
-            />
-            <View style={styles.chipSection}>
-              <Text variant="label">Guardian Relation</Text>
-              <View style={styles.chipRow}>
-                {(['Father', 'Mother', 'Guardian'] as const).map((rel) => (
+                {/* Mode Switch: Register New Guardian vs Link Existing Guardian */}
+                <View style={styles.chipRow}>
                   <ChoiceChip
-                    key={rel}
-                    label={rel}
-                    selected={guardianRelation === rel}
-                    onPress={() => setGuardianRelation(rel)}
+                    label="Register New Guardian"
+                    selected={guardianMode === 'register'}
+                    onPress={() => {
+                      setGuardianMode('register');
+                      setStudentError(null);
+                    }}
                   />
-                ))}
-              </View>
-            </View>
-            <Input
-              label="Parent Phone (optional)"
-              value={parentPhone}
-              onChangeText={setParentPhone}
-              placeholder="10-digit mobile number"
-              keyboardType="phone-pad"
-            />
+                  <ChoiceChip
+                    label="Link Existing Guardian"
+                    selected={guardianMode === 'link'}
+                    onPress={() => {
+                      setGuardianMode('link');
+                      setStudentError(null);
+                    }}
+                  />
+                </View>
 
-            <View style={styles.sheetActions}>
-              <Button
-                label="Save & Add Next"
-                loading={studentBusy}
-                onPress={() => void handleSaveStudent(true)}
-              />
-              <Button
-                label="Save & Done"
-                variant="secondary"
-                disabled={studentBusy}
-                onPress={() => void handleSaveStudent(false)}
-              />
-            </View>
+                <View style={styles.chipSection}>
+                  <Text variant="label">Relation</Text>
+                  <View style={styles.chipRow}>
+                    {(['Father', 'Mother', 'Guardian', 'Other'] as const).map((rel) => (
+                      <ChoiceChip
+                        key={rel}
+                        label={rel}
+                        selected={guardianRelation === rel}
+                        onPress={() => setGuardianRelation(rel)}
+                      />
+                    ))}
+                  </View>
+                </View>
+
+                {guardianMode === 'register' ? (
+                  <>
+                    <Input
+                      label="Guardian Full Name *"
+                      value={guardianName}
+                      onChangeText={setGuardianName}
+                      placeholder="e.g. Rajesh Sharma"
+                      autoCapitalize="words"
+                    />
+                    <Input
+                      label="Mobile Number *"
+                      value={guardianMobile}
+                      onChangeText={setGuardianMobile}
+                      placeholder="10-digit mobile number"
+                      keyboardType="phone-pad"
+                    />
+                    <Input
+                      label="Email Address (optional)"
+                      value={guardianEmail}
+                      onChangeText={setGuardianEmail}
+                      placeholder="parent@example.com"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                    />
+                    <Button
+                      label="Register & Link Guardian"
+                      loading={guardianBusy}
+                      onPress={() => void handleRegisterNewGuardian()}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Input
+                      label="Search Existing Guardian"
+                      value={guardianSearch}
+                      onChangeText={setGuardianSearch}
+                      placeholder="Type at least 2 chars (name or phone)..."
+                    />
+                    {guardianSearching ? (
+                      <Text variant="caption">Searching guardians…</Text>
+                    ) : guardianSearch.trim().length >= 2 && guardianResults.length === 0 ? (
+                      <Text variant="caption">No matching guardians found. Switch to "Register New Guardian".</Text>
+                    ) : (
+                      <View style={styles.guardianList}>
+                        {guardianResults.map((g) => {
+                          const alreadyLinked = linkedGuardians.some((lg) => lg.id === g.id);
+                          return (
+                            <View key={g.id} style={styles.guardianRow}>
+                              <View style={styles.guardianInfo}>
+                                <Text variant="label" numberOfLines={1}>{g.name}</Text>
+                                <Text variant="caption" numberOfLines={1}>{g.mobile || g.email || 'No phone'}</Text>
+                              </View>
+                              <View style={styles.guardianLinkBtn}>
+                                <Button
+                                  label={alreadyLinked ? 'Linked ✓' : 'Link'}
+                                  variant="secondary"
+                                  disabled={alreadyLinked || guardianBusy}
+                                  onPress={() => void handleLinkExistingGuardian(g)}
+                                />
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </>
+                )}
+
+                {linkedGuardians.length > 0 ? (
+                  <View style={styles.linkedBox}>
+                    <Text variant="label">Linked Guardians ({linkedGuardians.length})</Text>
+                    {linkedGuardians.map((lg, idx) => (
+                      <Text key={`${lg.mobile}-${idx}`} variant="caption">
+                        ✓ {lg.name} · {lg.mobile} ({lg.relation})
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View style={styles.sheetActions}>
+                  <Button
+                    label="Add Next Student"
+                    variant="secondary"
+                    disabled={guardianBusy}
+                    onPress={resetStudentWizard}
+                  />
+                  <Button
+                    label={linkedGuardians.length > 0 ? 'Done' : 'Skip Guardian & Done'}
+                    variant="secondary"
+                    disabled={guardianBusy}
+                    onPress={() => setShowAddStudent(false)}
+                  />
+                </View>
+              </>
+            )}
           </View>
         </ScrollView>
       </BottomSheet>
@@ -563,6 +786,35 @@ const createStyles = ({ colors }: Theme) =>
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: spacing.sm,
+    },
+    guardianList: {
+      gap: spacing.sm,
+    },
+    guardianRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      backgroundColor: colors.bg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+    },
+    guardianInfo: {
+      flex: 1,
+      gap: 2,
+    },
+    guardianLinkBtn: {
+      minWidth: 84,
+    },
+    linkedBox: {
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      backgroundColor: colors.goodBg,
+      borderRadius: radius.md,
     },
     successBanner: {
       backgroundColor: colors.goodBg,
