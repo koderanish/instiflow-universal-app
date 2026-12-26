@@ -105,6 +105,7 @@ export default function StudentsScreen() {
   const [rollNo, setRollNo] = useState('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
   const [guardianName, setGuardianName] = useState('');
+  const [guardianRelation, setGuardianRelation] = useState<'Father' | 'Mother' | 'Guardian'>('Father');
   const [parentPhone, setParentPhone] = useState('');
   const [studentBusy, setStudentBusy] = useState(false);
   const [studentError, setStudentError] = useState<string | null>(null);
@@ -186,6 +187,7 @@ export default function StudentsScreen() {
         roll_number: parsedRoll && Number.isFinite(parsedRoll) ? parsedRoll : undefined,
         gender,
         guardian_name: guardianName.trim() || undefined,
+        guardian_relation: guardianName.trim() || parentPhone.trim() ? guardianRelation : undefined,
         parent_phone: parentPhone.trim() || undefined,
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
@@ -410,6 +412,19 @@ export default function StudentsScreen() {
               placeholder="e.g. Rajesh Sharma"
               autoCapitalize="words"
             />
+            <View style={styles.chipSection}>
+              <Text variant="label">Guardian Relation</Text>
+              <View style={styles.chipRow}>
+                {(['Father', 'Mother', 'Guardian'] as const).map((rel) => (
+                  <ChoiceChip
+                    key={rel}
+                    label={rel}
+                    selected={guardianRelation === rel}
+                    onPress={() => setGuardianRelation(rel)}
+                  />
+                ))}
+              </View>
+            </View>
             <Input
               label="Parent Phone (optional)"
               value={parentPhone}

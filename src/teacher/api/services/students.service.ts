@@ -19,6 +19,7 @@ export interface CreateStudentPayload {
   roll_number?: number;
   gender?: 'male' | 'female' | 'other';
   guardian_name?: string;
+  guardian_relation?: 'Father' | 'Mother' | 'Guardian';
   parent_phone?: string;
 }
 

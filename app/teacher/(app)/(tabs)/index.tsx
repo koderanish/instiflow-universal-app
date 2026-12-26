@@ -12,6 +12,7 @@ import { UpNextCard } from '@teacher/components/today/up-next-card';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
+import { classTeacherSectionsOf } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
@@ -23,6 +24,7 @@ import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { hasPermission } from '@teacher/types/auth';
 import { toUserFacingError } from '@teacher/utils/errors';
 import { getFirstName } from '@teacher/utils/format';
 
@@ -55,6 +57,18 @@ export default function TodayScreen() {
   const dayPeriods = useMemo(() => buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day), [timetableQuery.data, periodsQuery.data, day]);
   const upNext = useMemo(() => pickUpNext(dayPeriods, istWallClock), [dayPeriods, istWallClock]);
   const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const classTeacherTargets = useMemo(() => {
+    const targets: Array<{ classId: number; className: string; sectionId: number; sectionName: string }> = [];
+    for (const c of classes) {
+      for (const sec of classTeacherSectionsOf(c)) {
+        targets.push({ classId: c.id, className: c.name, sectionId: sec.id, sectionName: sec.name });
+      }
+    }
+    return targets;
+  }, [classes]);
+  const canAddStudents = hasPermission(user, 'masterData.manageStudents') && classTeacherTargets.length > 0;
+  const canAddSubjects = hasPermission(user, 'academics.manageAcademics') && classTeacherTargets.length > 0;
+  const showClassDataEntry = canAddStudents || canAddSubjects;
   const todayISO = useMemo(() => todayIST(now), [now]);
   const takenQuery = useAttendanceTaken(todayISO);
   const takenClassIds = useMemo(() => takenQuery.data ?? new Set<number>(), [takenQuery.data]);
@@ -80,6 +94,17 @@ export default function TodayScreen() {
       void classesQuery.refetch();
     } else {
       router.push('/teacher/(app)/(tabs)/diary');
+    }
+  };
+  const openClassDataEntry = () => {
+    const first = classTeacherTargets[0];
+    if (first) {
+      router.push({
+        pathname: '/teacher/(app)/(tabs)/students',
+        params: { classId: String(first.classId), sectionId: String(first.sectionId) },
+      });
+    } else {
+      router.push('/teacher/(app)/(tabs)/students');
     }
   };
 
@@ -114,6 +139,13 @@ export default function TodayScreen() {
 
   const firstName = user.full_name ? getFirstName(user.full_name) : '';
   const dateLine = t('dashboard.date', { weekday: weekdayName(locale, ist.weekday), day: ist.day, month: monthName(locale, ist.month) });
+  const classSummary = classTeacherTargets.map((item) => `${item.className} ${item.sectionName}`).join(' · ');
+  const onboardingTitle =
+    canAddStudents && canAddSubjects
+      ? 'Add Students & Subjects'
+      : canAddStudents
+        ? 'Add Students to My Class'
+        : 'Add Subjects to My Class';
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -156,6 +188,30 @@ export default function TodayScreen() {
           <TodaySkeleton />
         ) : (
           <>
+            {showClassDataEntry ? (
+              <Reveal index={2}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={onboardingTitle}
+                  onPress={openClassDataEntry}
+                  style={styles.onboardingCard}
+                >
+                  <View style={styles.onboardingIcon}>
+                    <Ionicons name="person-add-outline" size={22} color={colors.accent} />
+                  </View>
+                  <View style={styles.onboardingCopy}>
+                    <Text variant="label" style={styles.onboardingTitle}>
+                      {onboardingTitle}
+                    </Text>
+                    <Text variant="caption" numberOfLines={1}>
+                      {classSummary} · Tap to manage roster
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={colors.accent} />
+                </PressableScale>
+              </Reveal>
+            ) : null}
+
             <Reveal index={2}>
               {passwordChangeRequired ? (
                 <View accessibilityRole="alert" style={styles.doneCard}>
@@ -234,6 +290,28 @@ const createStyles = ({ colors, shadow }: Theme) =>
     bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow.card },
     greeting: { gap: 4 },
     greetingTitle: { ...fonts.semibold, fontSize: 28, lineHeight: 33, letterSpacing: -0.6, color: colors.ink },
+    onboardingCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md + 2,
+      backgroundColor: colors.card,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.accentTint,
+      ...shadow.card,
+    },
+    onboardingIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: colors.accentTint,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    onboardingCopy: { flex: 1, gap: 2 },
+    onboardingTitle: { ...fonts.semibold, color: colors.ink },
     doneCard: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxxl, paddingHorizontal: spacing.xl, backgroundColor: colors.card, borderRadius: radius.hero, ...shadow.card },
     doneIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.goodBg, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
     centered: { textAlign: 'center' },
