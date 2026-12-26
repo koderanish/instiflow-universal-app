@@ -9,14 +9,13 @@ export interface StudentRecord {
   dob: string | null;
   status: string | null;
   class_id: number | null;
+  roll_number?: number | null;
 }
 
 export interface CreateStudentPayload {
   full_name: string;
-  admission_no: string;
   class_id: number;
   section_id?: number;
-  roll_number?: number;
   gender?: 'male' | 'female' | 'other';
 }
 
@@ -38,8 +37,9 @@ export interface CreateGuardianPayload {
 
 /**
  * Students & Guardians service — REAL InstiFlow backend contract (matches Admin Panel):
+ * - GET  /api/dynamic/student/admission_no/next-number               -> { nextValue }
  * - GET  /api/students?class_id=&section_id=&search=&limit=&offset=  -> StudentRecord[]
- * - POST /api/students                                               -> StudentRecord (admits + enrolls)
+ * - POST /api/students                                               -> StudentRecord (auto admission_no + auto roll_number)
  * - GET  /api/guardians?search=...                                   -> GuardianSearchRecord[]
  * - POST /api/guardians                                              -> { id } (creates & links)
  * - POST /api/guardians/:id/link-student                             -> links existing guardian
@@ -58,6 +58,10 @@ export function createStudentsService(client: ApiClient) {
       if (params?.sectionId !== undefined) query.section_id = String(params.sectionId);
       if (params?.search) query.search = params.search;
       return client.get<StudentRecord[]>('/students', query).then((rows) => rows ?? []);
+    },
+
+    nextAdmissionNumber(): Promise<{ nextValue: string | null } | undefined> {
+      return client.get<{ nextValue: string | null }>('/dynamic/student/admission_no/next-number');
     },
 
     create(payload: CreateStudentPayload): Promise<StudentRecord | undefined> {

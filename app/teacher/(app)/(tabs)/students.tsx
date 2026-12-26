@@ -102,11 +102,10 @@ export default function StudentsScreen() {
   // Step 1 (Student Admission & Enrollment) + Step 2 (Guardian Register / Link Existing) — mirrors Admin Panel
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [wizardStep, setWizardStep] = useState<'student' | 'guardian'>('student');
-  const [createdStudent, setCreatedStudent] = useState<{ id: number; name: string; label: string } | null>(null);
+  const [createdStudent, setCreatedStudent] = useState<{ id: number; name: string; admissionNo: string | null; rollNumber: number | null; label: string } | null>(null);
+  const [nextAdmissionPreview, setNextAdmissionPreview] = useState<string | null>(null);
   const [selectedTargetKey, setSelectedTargetKey] = useState<string>('');
   const [studentName, setStudentName] = useState('');
-  const [admissionNo, setAdmissionNo] = useState('');
-  const [rollNo, setRollNo] = useState('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
   const [studentBusy, setStudentBusy] = useState(false);
   const [studentError, setStudentError] = useState<string | null>(null);
@@ -193,12 +192,17 @@ export default function StudentsScreen() {
     };
   }, [showAddStudent, wizardStep, guardianMode, guardianSearch]);
 
+  const loadNextAdmissionPreview = () => {
+    studentsApi
+      .nextAdmissionNumber()
+      .then((res) => setNextAdmissionPreview(res?.nextValue ?? null))
+      .catch(() => setNextAdmissionPreview(null));
+  };
+
   const resetStudentWizard = () => {
     setWizardStep('student');
     setCreatedStudent(null);
     setStudentName('');
-    setAdmissionNo('');
-    setRollNo('');
     setGender('male');
     setGuardianMode('register');
     setGuardianName('');
@@ -210,6 +214,7 @@ export default function StudentsScreen() {
     setLinkedGuardians([]);
     setStudentError(null);
     setStudentBanner(null);
+    loadNextAdmissionPreview();
   };
 
   const openAddStudent = () => {
@@ -226,43 +231,40 @@ export default function StudentsScreen() {
   const handleCreateStudentStep = async () => {
     if (!activeTarget) return;
     const name = studentName.trim();
-    const adm = admissionNo.trim();
     if (!name) {
       setStudentError('Please enter student full name.');
-      return;
-    }
-    if (!adm) {
-      setStudentError('Please enter admission number.');
       return;
     }
     setStudentBusy(true);
     setStudentError(null);
     setStudentBanner(null);
     try {
-      const parsedRoll = rollNo.trim() ? Number(rollNo.trim()) : undefined;
       const created = await studentsApi.create({
         full_name: name,
-        admission_no: adm,
         class_id: activeTarget.classId,
         section_id: activeTarget.sectionId,
-        roll_number: parsedRoll && Number.isFinite(parsedRoll) ? parsedRoll : undefined,
         gender,
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
       await studentsQuery.refetch();
       if (created?.id) {
+        const admNo = created.admission_no ?? null;
+        const roll = created.roll_number ?? null;
         setCreatedStudent({
           id: Number(created.id),
           name,
+          admissionNo: admNo,
+          rollNumber: roll,
           label: `${activeTarget.className} · Section ${activeTarget.sectionName}`,
         });
         setWizardStep('guardian');
-        setStudentBanner(`Admitted & enrolled ${name}. Now register or link a guardian.`);
+        const assignedBits = [admNo, roll != null ? `Roll #${roll}` : null].filter(Boolean).join(' · ');
+        setStudentBanner(`Admitted ${name}${assignedBits ? ` (${assignedBits})` : ''}. Now register or link a guardian.`);
       } else {
         setShowAddStudent(false);
       }
     } catch (err: any) {
-      setStudentError(err?.message || 'Could not add student. Check admission number and try again.');
+      setStudentError(err?.message || 'Could not add student. Please try again.');
     } finally {
       setStudentBusy(false);
     }
@@ -486,26 +488,18 @@ export default function StudentsScreen() {
                   )
                 ) : null}
 
+                <View style={styles.lockedClassPill}>
+                  <Text variant="caption" style={styles.lockedClassText}>
+                    Admission No: {nextAdmissionPreview || 'Auto-assigned'} · Roll No: Auto-assigned
+                  </Text>
+                </View>
+
                 <Input
                   label="Student Full Name *"
                   value={studentName}
                   onChangeText={setStudentName}
                   placeholder="e.g. Aarav Sharma"
                   autoCapitalize="words"
-                />
-                <Input
-                  label="Admission No *"
-                  value={admissionNo}
-                  onChangeText={setAdmissionNo}
-                  placeholder="e.g. ADM-2026-01"
-                  autoCapitalize="characters"
-                />
-                <Input
-                  label="Roll No (optional)"
-                  value={rollNo}
-                  onChangeText={setRollNo}
-                  placeholder="e.g. 1"
-                  keyboardType="numeric"
                 />
 
                 <View style={styles.chipSection}>
@@ -535,7 +529,9 @@ export default function StudentsScreen() {
                 {createdStudent ? (
                   <View style={styles.lockedClassPill}>
                     <Text variant="caption" style={styles.lockedClassText}>
-                      Student: {createdStudent.name} ({createdStudent.label})
+                      {createdStudent.name} · {createdStudent.label}
+                      {createdStudent.admissionNo ? ` · ${createdStudent.admissionNo}` : ''}
+                      {createdStudent.rollNumber != null ? ` · Roll #${createdStudent.rollNumber}` : ''}
                     </Text>
                   </View>
                 ) : null}
