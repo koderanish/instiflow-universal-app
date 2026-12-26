@@ -11,9 +11,21 @@ export interface StudentRecord {
   class_id: number | null;
 }
 
+export interface CreateStudentPayload {
+  full_name: string;
+  admission_no: string;
+  class_id: number;
+  section_id?: number;
+  roll_number?: number;
+  gender?: 'male' | 'female' | 'other';
+  guardian_name?: string;
+  parent_phone?: string;
+}
+
 /**
  * Students service — REAL InstiFlow backend contract:
- * - GET /api/students?class_id=&section_id=&search=&limit=&offset=  -> StudentRecord[] (teacher-readable, verified 200)
+ * - GET  /api/students?class_id=&section_id=&search=&limit=&offset=  -> StudentRecord[]
+ * - POST /api/students                                               -> StudentRecord (class teacher when permitted)
  */
 export function createStudentsService(client: ApiClient) {
   return {
@@ -29,6 +41,10 @@ export function createStudentsService(client: ApiClient) {
       if (params?.sectionId !== undefined) query.section_id = String(params.sectionId);
       if (params?.search) query.search = params.search;
       return client.get<StudentRecord[]>('/students', query).then((rows) => rows ?? []);
+    },
+
+    create(payload: CreateStudentPayload): Promise<StudentRecord | undefined> {
+      return client.post<StudentRecord>('/students', payload);
     },
   };
 }

@@ -25,5 +25,9 @@ export function createClassesService(client: ApiClient) {
       const row = await client.get<SchoolClass>(`/classes/${encodeSegment(id)}`);
       return row === undefined ? undefined : normalizeClass(row);
     },
+
+    createSubject(payload: { name: string; code?: string; classId: number }): Promise<{ id: string; name: string } | undefined> {
+      return client.post<{ id: string; name: string }>('/subjects', payload);
+    },
   };
 }

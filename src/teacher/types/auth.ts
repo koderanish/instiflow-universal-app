@@ -52,6 +52,7 @@ export interface AuthUser {
   avatar_url?: string | null;
   must_change_password?: boolean;
   roles: string[];
+  effective_permissions?: string[];
   institution_id: number | null;
   institution: InstitutionSummary | null;
   employee: EmployeeSummary | null;
@@ -81,4 +82,11 @@ export const TEACHER_ROLE = 'teacher';
 
 export function hasTeacherRole(user: AuthUser | null): boolean {
   return user?.roles.includes(TEACHER_ROLE) ?? false;
+}
+
+export function hasPermission(user: AuthUser | null | undefined, key: string): boolean {
+  if (!user) return false;
+  if (user.roles?.includes('admin') || user.roles?.includes('super_admin')) return true;
+  const perms = user.effective_permissions ?? [];
+  return perms.includes('*') || perms.includes(key);
 }
