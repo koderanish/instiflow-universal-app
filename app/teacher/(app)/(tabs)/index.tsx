@@ -66,9 +66,12 @@ export default function TodayScreen() {
     }
     return targets;
   }, [classes]);
-  const canAddStudents = hasPermission(user, 'masterData.manageStudents') && classTeacherTargets.length > 0;
-  const canAddSubjects = hasPermission(user, 'academics.manageAcademics') && classTeacherTargets.length > 0;
+  const hasStudentPerm = hasPermission(user, 'masterData.manageStudents');
+  const hasSubjectPerm = hasPermission(user, 'academics.manageAcademics');
+  const canAddStudents = hasStudentPerm && classTeacherTargets.length > 0;
+  const canAddSubjects = hasSubjectPerm && classTeacherTargets.length > 0;
   const showClassDataEntry = canAddStudents || canAddSubjects;
+  const needsClassTeacherAssignment = !classesQuery.isPending && (hasStudentPerm || hasSubjectPerm) && classTeacherTargets.length === 0;
   const todayISO = useMemo(() => todayIST(now), [now]);
   const takenQuery = useAttendanceTaken(todayISO);
   const takenClassIds = useMemo(() => takenQuery.data ?? new Set<number>(), [takenQuery.data]);
@@ -126,6 +129,7 @@ export default function TodayScreen() {
   const auxiliaryError = !scheduleError && (classesQuery.isError || takenQuery.isError);
   const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching || walletQuery.isRefetching;
   const refresh = () => {
+    void useAuthStore.getState().refreshProfile();
     void timetableQuery.refetch();
     void periodsQuery.refetch();
     void classesQuery.refetch();
@@ -209,6 +213,22 @@ export default function TodayScreen() {
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.accent} />
                 </PressableScale>
+              </Reveal>
+            ) : needsClassTeacherAssignment ? (
+              <Reveal index={2}>
+                <View style={styles.onboardingCard}>
+                  <View style={styles.onboardingIcon}>
+                    <Ionicons name="information-circle-outline" size={22} color={colors.accent} />
+                  </View>
+                  <View style={styles.onboardingCopy}>
+                    <Text variant="label" style={styles.onboardingTitle}>
+                      Class Data Entry Enabled
+                    </Text>
+                    <Text variant="caption">
+                      Assign this teacher as Class Teacher for a section in Admin Portal to start adding students.
+                    </Text>
+                  </View>
+                </View>
               </Reveal>
             ) : null}
 
