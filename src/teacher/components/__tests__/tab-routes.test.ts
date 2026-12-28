@@ -13,13 +13,14 @@ describe('activeTabIndex', () => {
   it('keeps the owning tab lit on hidden tab routes', () => {
     expect(activeTabIndex('/schedule')).toBe(0);
     expect(activeTabIndex('/assignments')).toBe(1);
-    expect(activeTabIndex('/students')).toBe(1);
+    expect(activeTabIndex('/students')).toBe(0);
     expect(activeTabIndex('/classes/5')).toBe(0);
   });
 
   it('strips Expo Router groups from real pathnames', () => {
     expect(activeTabIndex('/teacher/(app)/(tabs)/schedule')).toBe(0);
     expect(activeTabIndex('/teacher/(app)/(tabs)/assignments')).toBe(1);
+    expect(activeTabIndex('/teacher/(app)/(tabs)/students')).toBe(0);
     expect(activeTabIndex('/teacher/(app)/(tabs)/diary')).toBe(1);
     expect(activeTabIndex('/teacher/(app)/(tabs)/messages')).toBe(2);
     expect(activeTabIndex('/teacher/(app)/(tabs)/profile')).toBe(3);

@@ -19,8 +19,8 @@ export const dashboard = {
   'dashboard.noClasses.message': 'Nothing in your timetable for today. If you expected classes, ask your school admin to assign them to you.',
 
   'dashboard.timeline.title': "Today's classes",
-  'dashboard.timeline.count_one': '{count} class',
-  'dashboard.timeline.count_other': '{count} classes',
+  'dashboard.timeline.count_one': '{count} period',
+  'dashboard.timeline.count_other': '{count} periods',
   'dashboard.timeline.error': 'Could not load your timetable. Pull down to try again.',
 
   'dashboard.todo.title': 'To do',

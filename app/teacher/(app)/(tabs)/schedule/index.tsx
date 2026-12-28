@@ -11,7 +11,8 @@ import { Text } from '@teacher/components/ui/text';
 import { canUseTeacherFeature } from '@teacher/access';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
-import { assignedTargets, slotInAssignedScope } from '@teacher/features/classes/roles';
+import { assignedTargets } from '@teacher/features/classes/roles';
+import { canonicalDaySlots, displayTime, parseMinutes } from '@teacher/features/today/plan';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayName, weekdayShort } from '@teacher/i18n';
@@ -67,18 +68,16 @@ export default function ScheduleScreen() {
   const weekDays = useMemo(() => currentWeekDays(now), [now]);
 
   const rows = useMemo<Row[]>(() => {
-    const periods = periodsQuery.data ?? [];
-    const targetDay = selectedDay.trim().toLowerCase();
-    const slots = (timetableQuery.data ?? []).filter(
-      (s) => (s.day ?? '').trim().toLowerCase() === targetDay &&
-        (classesQuery.data === undefined || slotInAssignedScope(s, myTargets)),
+    // Same canonical slot pick as Today/Diary: scope before dedupe, one
+    // deterministic winner per period, periods in time order.
+    const periods = [...(periodsQuery.data ?? [])].sort(
+      (a, b) => (parseMinutes(a.startTime) ?? Number.MAX_SAFE_INTEGER) - (parseMinutes(b.startTime) ?? Number.MAX_SAFE_INTEGER),
     );
-    const byPeriod = new Map<string, TimetableSlot>();
-    for (const slot of slots) {
-      if (slot.periodId !== null && slot.periodId !== undefined && String(slot.periodId) !== '') {
-        byPeriod.set(String(slot.periodId), slot);
-      }
-    }
+    const byPeriod = canonicalDaySlots(
+      timetableQuery.data ?? [],
+      selectedDay,
+      classesQuery.data === undefined ? undefined : myTargets,
+    );
     const out: Row[] = [];
     let classIndex = 0;
     for (const period of periods) {
@@ -189,7 +188,7 @@ export default function ScheduleScreen() {
                       </Text>
                     </View>
                     <Text variant="caption" tabular>
-                      {row.period.startTime} - {row.period.endTime}
+                      {displayTime(row.period.startTime)} - {displayTime(row.period.endTime)}
                     </Text>
                   </View>
                 </Reveal>
@@ -224,7 +223,7 @@ export default function ScheduleScreen() {
                       <View style={styles.metaItem}>
                         <Ionicons name="time" size={12} color={colors.faint} />
                         <Text variant="caption" tabular>
-                          {row.period.startTime} - {row.period.endTime}
+                          {displayTime(row.period.startTime)} - {displayTime(row.period.endTime)}
                         </Text>
                       </View>
                       {slot.room ? (

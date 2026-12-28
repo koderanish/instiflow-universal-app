@@ -5,7 +5,7 @@ export const TAB_NAMES = ['index', 'diary', 'messages', 'profile'] as const;
 const HIDDEN_ROUTE_OWNER: Record<string, (typeof TAB_NAMES)[number]> = {
   schedule: 'index',
   assignments: 'diary',
-  students: 'diary',
+  students: 'index',
   classes: 'index',
 };
 

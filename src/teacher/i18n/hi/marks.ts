@@ -27,6 +27,8 @@ export const marksHi: Record<keyof typeof marks, string> = {
   'marks.noClasses': "आपको अभी कोई क्लास नहीं दी गई है। स्कूल एडमिन से कहें।",
   'marks.pickBoth': 'एक कक्षा और एक परीक्षा चुनें',
   'marks.noExams': 'अभी कोई परीक्षा नहीं',
+  'marks.noExam': 'अभी कोई परीक्षा नहीं',
+  'marks.noExamMessage': 'इस विषय की अभी कोई परीक्षा नहीं है। स्कूल परीक्षा बनाएगा तो अंक यहाँ दिखेंगे।',
   'marks.start': 'अंक दर्ज करें',
   'marks.publish': 'परिणाम प्रकाशित करें',
   'marks.alreadyPublished': 'प्रकाशित ✓',

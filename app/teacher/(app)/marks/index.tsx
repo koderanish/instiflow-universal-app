@@ -18,6 +18,7 @@ import { Modal } from '@teacher/components/ui/modal';
 import { useClasses, useExams } from '@teacher/features/dashboard/hooks';
 import { cardSections, isClassTeacherOf, sectionsOfClass, teachingClasses } from '@teacher/features/classes/roles';
 import { subjectProgressList, type SubjectCardState } from '@teacher/features/marks/entry';
+import { noExamTargets, noExamVisibleInTab, type CoveredMarksTarget, type UnresolvedMarksCombo } from '@teacher/features/marks/no-exam';
 import { useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
@@ -171,6 +172,28 @@ export default function MarksScreen() {
   const loading = examsQuery.isPending || classesQuery.isPending || (combos.length > 0 && sheets.some((s) => s.isPending && !s.data));
   const failed = examsQuery.isError || classesQuery.isError;
 
+  // Assigned subjects with no exam schedule get a clear "No exam yet" card
+  // instead of silence. Coverage comes from the sheets themselves (an exam
+  // that exists but is not hers to enter is still an exam), and an errored
+  // sheet suppresses the claim for its class/section.
+  const noExam = useMemo(() => {
+    if (loading || failed) return [];
+    const covered: CoveredMarksTarget[] = [];
+    const unresolved: UnresolvedMarksCombo[] = [];
+    combos.forEach((combo, i) => {
+      const sheet = sheets[i]?.data;
+      if (sheet) {
+        for (const subject of sheet.subjects) {
+          covered.push({ classId: combo.classId, sectionId: combo.sectionId, subjectId: subject.subjectId });
+        }
+      } else if (sheets[i]?.isError) {
+        unresolved.push({ classId: combo.classId, sectionId: combo.sectionId });
+      }
+    });
+    return noExamTargets(classesQuery.data ?? [], covered, unresolved);
+  }, [loading, failed, combos, sheets, classesQuery.data]);
+  const visibleNoExam = noExamVisibleInTab(tab) ? noExam : [];
+
   const counts = useMemo(() => {
     let pending = 0;
     let submitted = 0;
@@ -180,8 +203,8 @@ export default function MarksScreen() {
         else pending += 1;
       }
     }
-    return { pending, submitted, all: pending + submitted };
-  }, [groups]);
+    return { pending, submitted, all: pending + submitted + noExam.length };
+  }, [groups, noExam.length]);
 
   const visibleGroups = useMemo(
     () =>
@@ -278,7 +301,7 @@ export default function MarksScreen() {
           <Card>
             <ErrorState error={examsQuery.error ?? classesQuery.error} onRetry={() => void examsQuery.refetch()} />
           </Card>
-        ) : visibleGroups.length === 0 ? (
+        ) : visibleGroups.length === 0 && visibleNoExam.length === 0 ? (
           <Card>
             <EmptyState
               icon="ribbon-outline"
@@ -353,6 +376,24 @@ export default function MarksScreen() {
                 </Reveal>
               );
             })}
+            {visibleNoExam.map((target) => (
+              <View key={`no-exam-${target.key}`} style={styles.groupCard}>
+                <Text variant="label">{target.label}</Text>
+                <View style={styles.card}>
+                  <View style={styles.cardHead}>
+                    <Text variant="label" numberOfLines={1} style={styles.cardTitle}>
+                      {target.subjectName ?? target.label}
+                    </Text>
+                    <View style={[styles.pill, styles.pillPending]}>
+                      <Text variant="caption" style={styles.pillText}>
+                        {t('marks.noExam')}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text variant="caption">{t('marks.noExamMessage')}</Text>
+                </View>
+              </View>
+            ))}
           </View>
         )}
         <View style={{ height: Math.max(insets.bottom, spacing.lg) }} />

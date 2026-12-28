@@ -20,7 +20,7 @@ import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useSyllabus } from '@teacher/features/syllabus/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { teachingTargets, type AssignedTarget } from '@teacher/features/classes/roles';
-import { buildDayPeriods, weekdayKey } from '@teacher/features/today/plan';
+import { buildDayPeriods, displayTime, weekdayKey } from '@teacher/features/today/plan';
 import { useNow } from '@teacher/features/today/use-now';
 import { useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
@@ -121,7 +121,7 @@ export default function SyllabusScreen() {
     // Same rule as the class log: subject + class come from the timetable.
     // Fill the period's time and section so syllabus-tapped logs look
     // identical to timetable-completed ones in History.
-    const dayPeriods = buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], weekdayKey(istWallClock));
+    const dayPeriods = buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], weekdayKey(istWallClock), classesQuery.data === undefined ? undefined : targets);
     const slotPeriod = dayPeriods.find(
       (p) => normText(p.slot.subject) === normText(subjectName) && normText(p.slot.classLevel) === normText(className ?? '')
     );
@@ -146,7 +146,7 @@ export default function SyllabusScreen() {
       {
         entry: {
           date: todayISO,
-          time: slotPeriod ? `${slotPeriod.startTime} - ${slotPeriod.endTime}` : '',
+          time: slotPeriod ? `${displayTime(slotPeriod.startTime)} - ${displayTime(slotPeriod.endTime)}` : '',
           className: className ?? classKey,
           section,
           subject: subjectName,

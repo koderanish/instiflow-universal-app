@@ -31,10 +31,10 @@ import {
 import { useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { useSaveDailyLog, useUpdateDailyLog, useClassLogs } from '@teacher/features/class-log/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
-import { assignedTargets, slotInAssignedScope, teachingTargets } from '@teacher/features/classes/roles';
+import { assignedTargets, teachingTargets } from '@teacher/features/classes/roles';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useSyllabus } from '@teacher/features/syllabus/hooks';
-import { buildDayPeriods, findClassForSlot, weekdayKey } from '@teacher/features/today/plan';
+import { buildDayPeriods, displayTime, findClassForSlot, weekdayKey } from '@teacher/features/today/plan';
 import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayShort } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
@@ -100,10 +100,10 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const syllabusUnits = useMemo(() => syllabusQuery.data ?? [], [syllabusQuery.data]);
 
   const myTargets = useMemo(() => assignedTargets(classesQuery.data ?? []), [classesQuery.data]);
-  const dayPeriods = useMemo(() => {
-    const periods = buildDayPeriods(timetableSlots, periodDefs, weekdayKey(istWallClock));
-    return classesQuery.data === undefined ? periods : periods.filter((period) => slotInAssignedScope(period.slot, myTargets));
-  }, [timetableSlots, periodDefs, istWallClock, classesQuery.data, myTargets]);
+  const dayPeriods = useMemo(
+    () => buildDayPeriods(timetableSlots, periodDefs, weekdayKey(istWallClock), classesQuery.data === undefined ? undefined : myTargets),
+    [timetableSlots, periodDefs, istWallClock, classesQuery.data, myTargets],
+  );
   const logs = useMemo(() => todayLogsQuery.data ?? [], [todayLogsQuery.data]);
   const rows = useMemo(() => dayRows(dayPeriods, logs, todayISO, nowMin), [dayPeriods, logs, todayISO, nowMin]);
   const summary = useMemo(() => daySummary(rows.map((r) => r.status)), [rows]);
@@ -117,12 +117,15 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const selectedDayProgress = useMemo(() => {
     const [y, m, d] = selectedISO.split('-').map(Number);
     if (!y || !m || !d) return { total: 0, completed: 0, percentage: 0 };
-    const planned = buildDayPeriods(timetableSlots, periodDefs, weekdayKey(new Date(y, m - 1, d, 12))).filter(
-      (p) => p.slot.classLevel
-    );
+    const planned = buildDayPeriods(
+      timetableSlots,
+      periodDefs,
+      weekdayKey(new Date(y, m - 1, d, 12)),
+      classesQuery.data === undefined ? undefined : myTargets,
+    ).filter((p) => p.slot.classLevel);
     const completed = planned.filter((p) => logForSlot(historyLogs, p.slot, selectedISO) !== null).length;
     return { total: planned.length, completed, percentage: progressPercent(completed, planned.length) };
-  }, [timetableSlots, periodDefs, historyLogs, selectedISO]);
+  }, [timetableSlots, periodDefs, historyLogs, selectedISO, classesQuery.data, myTargets]);
 
   // Coverage evidence from every loaded log: the same rule behind the
   // Syllabus screen ticks, so preview bars can never disagree with it.
@@ -221,7 +224,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
       {
         entry: {
           date: todayISO,
-          time: `${completing.startTime} - ${completing.endTime}`,
+          time: `${displayTime(completing.startTime)} - ${displayTime(completing.endTime)}`,
           className: completing.classLabel.split(' · ')[0] ?? completing.classLabel,
           section: completing.classLabel.includes(' · ') ? completing.classLabel.split(' · ').slice(1).join(' · ') : '',
           subject: completing.subject,
@@ -267,7 +270,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const modalInfo = editing
     ? { classLabel: `${editing.className}${editing.section ? ` · ${editing.section}` : ''}`, subject: editing.subject, time: editing.time || editing.date }
     : completing
-      ? { classLabel: completing.classLabel, subject: completing.subject, time: `${completing.startTime} - ${completing.endTime}` }
+      ? { classLabel: completing.classLabel, subject: completing.subject, time: `${displayTime(completing.startTime)} - ${displayTime(completing.endTime)}` }
       : null;
 
   const openSyllabus = (classLabel?: string) => {
@@ -358,7 +361,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
                 <Reveal key={row.key} index={i}>
                   <View style={styles.rowCard}>
                     <Text variant="caption" tabular>
-                      {row.startTime} - {row.endTime}
+                      {displayTime(row.startTime)} - {displayTime(row.endTime)}
                     </Text>
                     <Text variant="label" numberOfLines={1}>
                       {row.subject || row.classLabel}

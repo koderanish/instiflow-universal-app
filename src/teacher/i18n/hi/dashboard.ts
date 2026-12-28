@@ -20,8 +20,8 @@ export const dashboardHi: Record<keyof typeof dashboard, string> = {
   'dashboard.noClasses.message': "आज आपके टाइमटेबल में कुछ नहीं है। क्लास होनी चाहिए थी तो स्कूल एडमिन से कहें कि वे आपको क्लास दें।",
 
   'dashboard.timeline.title': 'आज की कक्षाएँ',
-  'dashboard.timeline.count_one': '{count} कक्षा',
-  'dashboard.timeline.count_other': '{count} कक्षाएँ',
+  'dashboard.timeline.count_one': '{count} पीरियड',
+  'dashboard.timeline.count_other': '{count} पीरियड',
   'dashboard.timeline.error': 'समय-सारणी लोड नहीं हो सकी। नीचे खींचकर फिर कोशिश करें।',
 
   'dashboard.todo.title': 'करने हैं',

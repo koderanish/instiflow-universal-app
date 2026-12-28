@@ -26,6 +26,8 @@ export const marks = {
   'marks.noClasses': 'No classes assigned to you yet. Ask your school admin.',
   'marks.pickBoth': 'Pick a class and an exam',
   'marks.noExams': 'No exams yet',
+  'marks.noExam': 'No exam yet',
+  'marks.noExamMessage': 'No exam for this subject yet. Marks will appear here when the school creates one.',
   'marks.start': 'Enter marks',
   'marks.publish': 'Publish results',
   'marks.alreadyPublished': 'Published ✓',

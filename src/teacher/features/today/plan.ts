@@ -1,5 +1,6 @@
 import type { TimetablePeriod, TimetableSlot } from '@teacher/api/services/timetable.service';
 import type { SchoolClass } from '@teacher/types/models';
+import { slotInAssignedScope, type AssignedTarget } from '@teacher/features/classes/roles';
 
 /** One teaching period of a day: the timetable slot joined with its period times (minutes since midnight). */
 export interface DayPeriod {
@@ -36,28 +37,73 @@ export function parseMinutes(time: string | null | undefined): number | null {
   const minutes = Number(match[2]);
   const meridiem = match[3]?.toLowerCase();
   if (minutes > 59) return null;
-  if (meridiem) {
-    if (hours < 1 || hours > 12) return null;
+  if (meridiem && hours === 0) return null;
+  if (meridiem && hours >= 1 && hours <= 12) {
     hours = (hours % 12) + (meridiem === 'pm' ? 12 : 0);
   } else if (hours > 23) {
     return null;
   }
+  // Backend period rows can carry a 24h hour with a stray meridiem
+  // ("13:00 PM"): the hour is unambiguous, so read it as 24h instead of
+  // dropping the period from Today/Diary while Timetable still shows it.
   return hours * 60 + minutes;
 }
 
-/** "09:30:00" -> "09:30"; anything else is shown as received. */
-export const displayTime = (time: string): string => /^\d{1,2}:\d{2}:\d{2}$/.test(time) ? time.slice(0, -3) : time;
+/** One 12h format everywhere: "08:00" -> "8:00 AM", "13:00 PM" -> "1:00 PM". Unreadable text passes through. */
+export function displayTime(time: string): string {
+  const minutes = parseMinutes(time);
+  if (minutes === null) return time;
+  const hours24 = Math.floor(minutes / 60);
+  const mins = String(minutes % 60).padStart(2, '0');
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  return `${hours12}:${mins} ${hours24 >= 12 ? 'PM' : 'AM'}`;
+}
 
 export const minutesOf = (date: Date): number => date.getHours() * 60 + date.getMinutes();
 
-/** The teaching periods of `day`, in time order. Breaks, free periods and unreadable/inverted times are left out. */
-export function buildDayPeriods(slots: readonly TimetableSlot[], periods: readonly TimetablePeriod[], day: string): DayPeriod[] {
+const INACTIVE_SLOT = /^(inactive|cancelled|canceled|deleted|disabled)$/i;
+
+/**
+ * Canonical slot pick for one day, shared by Today, Diary and Timetable so
+ * the three screens can never disagree. Scope is applied BEFORE dedupe
+ * (an out-of-scope duplicate must not hide her real slot), then one slot
+ * per period wins deterministically: active over inactive, newest academic
+ * year, then highest slot id (the latest row, matching Timetable's old
+ * last-wins). `targets === undefined` means the classes payload is not
+ * known yet; an empty list is known-empty and fails closed.
+ */
+export function canonicalDaySlots(
+  slots: readonly TimetableSlot[],
+  day: string,
+  targets?: readonly AssignedTarget[],
+): Map<string, TimetableSlot> {
   const targetDay = norm(day);
-  const slotByPeriod = new Map<string, TimetableSlot>();
+  const byPeriod = new Map<string, TimetableSlot>();
   for (const slot of slots) {
     const pid = slot.periodId !== null && slot.periodId !== undefined ? String(slot.periodId) : '';
-    if (norm(slot.day) === targetDay && pid && !slotByPeriod.has(pid)) slotByPeriod.set(pid, slot);
+    if (!pid || norm(slot.day) !== targetDay) continue;
+    if (targets !== undefined && !slotInAssignedScope(slot, targets)) continue;
+    const current = byPeriod.get(pid);
+    if (!current || slotRank(slot) > slotRank(current)) byPeriod.set(pid, slot);
   }
+  return byPeriod;
+}
+
+const slotRank = (slot: TimetableSlot): string =>
+  [
+    INACTIVE_SLOT.test((slot.status ?? '').trim()) ? '0' : '1',
+    slot.academicYear ?? '',
+    String(Number(slot.id) || 0).padStart(12, '0'),
+  ].join('|');
+
+/** The teaching periods of `day`, in time order. Breaks, free periods and unreadable/inverted times are left out. */
+export function buildDayPeriods(
+  slots: readonly TimetableSlot[],
+  periods: readonly TimetablePeriod[],
+  day: string,
+  targets?: readonly AssignedTarget[],
+): DayPeriod[] {
+  const slotByPeriod = canonicalDaySlots(slots, day, targets);
   const result: DayPeriod[] = [];
   for (const period of periods) {
     if (period.isBreak) continue;
@@ -67,7 +113,7 @@ export function buildDayPeriods(slots: readonly TimetableSlot[], periods: readon
     if (!slot || start === null || end === null || end <= start) continue;
     result.push({ id: String(period.id), name: period.name, startTime: period.startTime, endTime: period.endTime, start, end, slot });
   }
-  return result.sort((a, b) => a.start - b.start);
+  return result.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 export function periodState(period: Pick<DayPeriod, 'start' | 'end'>, now: Date): PeriodState {

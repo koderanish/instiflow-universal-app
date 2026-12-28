@@ -27,8 +27,8 @@ describe('todaysTargets', () => {
     const slots = [slot(1, '2', 'Science', { classLevel: 'Class 6', section: 'B' }), slot(2, '1', 'Maths'), slot(3, '1', 'Maths', { day: 'Tuesday' }), slot(4, 'b', 'Tea')];
     const targets = todaysTargets(slots, periods, [], mondayIST);
     expect(targets.map((t) => [t.time, t.label, t.subject])).toEqual([
-      ['09:00 - 09:45', 'Class 5 A', 'Maths'],
-      ['10:00 - 10:45', 'Class 6 B', 'Science'],
+      ['9:00 AM - 9:45 AM', 'Class 5 A', 'Maths'],
+      ['10:00 AM - 10:45 AM', 'Class 6 B', 'Science'],
     ]);
   });
 

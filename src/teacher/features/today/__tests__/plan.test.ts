@@ -1,6 +1,7 @@
 import type { TimetablePeriod, TimetableSlot } from '@teacher/api/services/timetable.service';
 import type { SchoolClass } from '@teacher/types/models';
-import { buildDayPeriods, classLabel, displayTime, findClassForSlot, parseMinutes, periodState, pickUpNext, roomLabel, startedClasses, weekdayKey } from '../plan';
+import { assignedTargets } from '@teacher/features/classes/roles';
+import { buildDayPeriods, canonicalDaySlots, classLabel, displayTime, findClassForSlot, parseMinutes, periodState, pickUpNext, roomLabel, startedClasses, weekdayKey } from '../plan';
 
 const at = (h: number, m = 0) => new Date(2026, 9, 5, h, m); // Monday
 
@@ -20,16 +21,25 @@ describe('parseMinutes', () => {
     expect(parseMinutes('12:00 AM')).toBe(0);
     expect(parseMinutes('12:15 pm')).toBe(735);
     expect(parseMinutes('2:05 PM')).toBe(845);
+    // Backend rows can carry a 24h hour with a stray meridiem.
+    expect(parseMinutes('13:00 PM')).toBe(780);
+    expect(parseMinutes('13:45 PM')).toBe(825);
   });
   it('rejects what it cannot read', () => {
-    for (const bad of [null, undefined, '', 'noon', '25:00', '10:75', '13:00 PM']) expect(parseMinutes(bad)).toBeNull();
+    for (const bad of [null, undefined, '', 'noon', '25:00', '10:75', '24:00 PM']) expect(parseMinutes(bad)).toBeNull();
   });
 });
 
 describe('displayTime and weekdayKey', () => {
-  it('drops seconds only', () => {
-    expect(displayTime('09:30:00')).toBe('09:30');
+  it('formats one 12h style everywhere', () => {
+    expect(displayTime('08:00')).toBe('8:00 AM');
+    expect(displayTime('09:30:00')).toBe('9:30 AM');
     expect(displayTime('9:30 AM')).toBe('9:30 AM');
+    expect(displayTime('12:00')).toBe('12:00 PM');
+    expect(displayTime('13:00 PM')).toBe('1:00 PM');
+    expect(displayTime('13:45')).toBe('1:45 PM');
+    expect(displayTime('00:05')).toBe('12:05 AM');
+    expect(displayTime('soon')).toBe('soon');
   });
   it('strips a leading Room from room names', () => {
     expect(roomLabel('Room 103')).toBe('103');
@@ -115,5 +125,73 @@ describe('findClassForSlot', () => {
   it('falls back to the names when the id is missing or unknown', () => {
     expect(findClassForSlot({ classLevel: 'Class 5', section: 'B', classId: null }, classes)?.id).toBe(2);
     expect(findClassForSlot({ classLevel: 'Class 5', section: 'B', classId: 99 }, classes)?.id).toBe(2);
+  });
+});
+
+describe('canonical slots (Today = Diary = Timetable)', () => {
+  // Meera: Class 1 A English/Math class teacher, Class 1 B English/Math
+  // subject teacher, Class 9 B Social Science class teacher.
+  const meeraClasses: SchoolClass[] = [
+    {
+      id: 1, name: 'Class 1', section: null, code: null, level: null, students_count: null, status: null,
+      teaches: true, is_class_teacher: true,
+      subject_list: [{ id: 11, name: 'English' }, { id: 12, name: 'Mathematics' }],
+      sections: [
+        { id: 101, name: 'A', student_count: 30, teaches: true, class_teacher: true },
+        { id: 102, name: 'B', student_count: 28, teaches: true, class_teacher: false },
+      ],
+    },
+    {
+      id: 9, name: 'Class 9', section: null, code: null, level: null, students_count: null, status: null,
+      teaches: true, is_class_teacher: true,
+      subject_list: [{ id: 91, name: 'Social Science' }],
+      sections: [{ id: 902, name: 'B', student_count: 35, teaches: true, class_teacher: true }],
+    },
+  ];
+  const targets = assignedTargets(meeraClasses);
+  const dayPeriods = [period('1', '08:00', '08:45'), period('6', '13:00 PM', '13:45 PM')];
+  const mondaySlots: TimetableSlot[] = [
+    { ...slot(1, '1', 'Class 1', 'A'), subject: 'English' },
+    { ...slot(2, '1', 'Class 1', 'A'), subject: 'Mathematics' },
+    { ...slot(3, '6', 'Class 9', 'B'), subject: 'Social Science' },
+  ];
+
+  it('lists every assigned period today, including the 1 PM Class 9 B period', () => {
+    const day = buildDayPeriods(mondaySlots, dayPeriods, 'Monday', targets);
+    expect(day.map((p) => `${p.id}:${p.slot.subject}:${classLabel(p.slot)}`)).toEqual([
+      '1:Mathematics:Class 1 A',
+      '6:Social Science:Class 9 B',
+    ]);
+    expect(day).toHaveLength(2); // the Today count: 2 periods
+    expect(displayTime(day[1]?.startTime ?? '')).toBe('1:00 PM');
+  });
+
+  it('picks the same duplicate winner regardless of row order (Timetable parity)', () => {
+    const reversed = [...mondaySlots].reverse();
+    expect(canonicalDaySlots(mondaySlots, 'Monday', targets).get('1')?.subject).toBe('Mathematics');
+    expect(canonicalDaySlots(reversed, 'Monday', targets).get('1')?.subject).toBe('Mathematics');
+    expect(buildDayPeriods(reversed, dayPeriods, 'Monday', targets).map((p) => p.slot.subject)).toEqual([
+      'Mathematics',
+      'Social Science',
+    ]);
+  });
+
+  it('applies scope before dedupe so an out-of-scope duplicate cannot hide her slot', () => {
+    const withStale: TimetableSlot[] = [
+      { ...slot(99, '6', 'Class 9', 'A'), subject: 'Social Science' },
+      ...mondaySlots,
+    ];
+    const day = buildDayPeriods(withStale, dayPeriods, 'Monday', targets);
+    expect(day.map((p) => classLabel(p.slot))).toEqual(['Class 1 A', 'Class 9 B']);
+  });
+
+  it('fails closed with known-empty targets and prefers active/newest-year rows', () => {
+    expect(buildDayPeriods(mondaySlots, dayPeriods, 'Monday', [])).toEqual([]);
+    const rows: TimetableSlot[] = [
+      { ...slot(5, '1', 'Class 1', 'A'), subject: 'English', academicYear: '2025-26' },
+      { ...slot(4, '1', 'Class 1', 'A'), subject: 'Mathematics', academicYear: '2026-27' },
+      { ...slot(6, '1', 'Class 1', 'A'), subject: 'English', academicYear: '2026-27', status: 'inactive' },
+    ];
+    expect(canonicalDaySlots(rows, 'Monday', targets).get('1')?.subject).toBe('Mathematics');
   });
 });

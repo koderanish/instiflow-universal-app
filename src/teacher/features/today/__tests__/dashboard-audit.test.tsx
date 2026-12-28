@@ -150,11 +150,12 @@ describe('UNIT: Teacher Dashboard plan & branding rules', () => {
       ['12:00 PM', 12 * 60],
       ['2:05 pm', 14 * 60 + 5],
       [' 08:05 ', 8 * 60 + 5],
+      ['13:00 pm', 13 * 60],
     ])('parses valid time %s -> %d', (input, expected) => {
       expect(parseMinutes(input)).toBe(expected);
     });
 
-    it.each([null, undefined, '', '24:00', '09:60', '0:30 am', '13:00 pm', 'abc', '-01:00'])(
+    it.each([null, undefined, '', '24:00', '09:60', '0:30 am', 'abc', '-01:00'])(
       'rejects invalid time %p',
       (input) => {
         expect(parseMinutes(input as string | null | undefined)).toBeNull();
@@ -163,7 +164,7 @@ describe('UNIT: Teacher Dashboard plan & branding rules', () => {
   });
 
   describe('buildDayPeriods edge cases & confirmed BUG-D3 defects', () => {
-    it('excludes breaks, sorts ascending, and keeps first slot on duplicate periodId', () => {
+    it('excludes breaks, sorts ascending, and keeps the latest slot on duplicate periodId (canonical, same as Timetable)', () => {
       const unsortedPeriods: TimetablePeriod[] = [
         { id: 'p2', name: 'P2', startTime: '10:00', endTime: '10:45', isBreak: false },
         { id: 'brk', name: 'Break', startTime: '09:45', endTime: '10:00', isBreak: true },
@@ -176,7 +177,7 @@ describe('UNIT: Teacher Dashboard plan & branding rules', () => {
       ];
       const result = buildDayPeriods(dupSlots, unsortedPeriods, 'Monday');
       expect(result.map((p) => p.id)).toEqual(['p1', 'p2']);
-      expect(result[0]?.slot.subject).toBe('Math');
+      expect(result[0]?.slot.subject).toBe('Duplicate');
     });
 
     it('[FIXED #26a] normalizes case/whitespace on weekday names in buildDayPeriods', () => {

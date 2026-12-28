@@ -41,7 +41,7 @@ export function todaysTargets(
   now: Date,
 ): LogTarget[] {
   const targets = assignedTargets(classes);
-  return buildDayPeriods(slots, periods, istWeekdayName(now)).flatMap((period): LogTarget[] => {
+  return buildDayPeriods(slots, periods, istWeekdayName(now), classes.length > 0 ? targets : undefined).flatMap((period): LogTarget[] => {
     const { slot } = period;
     const subject = (slot.subject ?? '').trim();
     if (!subject) return [];

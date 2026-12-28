@@ -12,7 +12,7 @@ import { UpNextCard } from '@teacher/components/today/up-next-card';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
-import { assignedSummary, assignedTargets, classTeacherSectionsOf, slotInAssignedScope } from '@teacher/features/classes/roles';
+import { assignedSummary, assignedTargets, classTeacherSectionsOf } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
@@ -56,12 +56,13 @@ export default function TodayScreen() {
   const day = weekdayKey(istWallClock);
   const classesForScope = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
   const myTargets = useMemo(() => assignedTargets(classesForScope), [classesForScope]);
-  const dayPeriods = useMemo(() => {
-    const periods = buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day);
-    // Canonical scope: timetable never widens beyond assigned targets once
-    // the classes payload is known.
-    return classesQuery.data === undefined ? periods : periods.filter((period) => slotInAssignedScope(period.slot, myTargets));
-  }, [timetableQuery.data, periodsQuery.data, day, classesQuery.data, myTargets]);
+  // Canonical slots: scope is applied before dedupe inside buildDayPeriods,
+  // the same rule Diary and Timetable use. Undefined targets = classes not
+  // loaded yet; once known, scope fails closed.
+  const dayPeriods = useMemo(
+    () => buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day, classesQuery.data === undefined ? undefined : myTargets),
+    [timetableQuery.data, periodsQuery.data, day, classesQuery.data, myTargets],
+  );
   const upNext = useMemo(() => pickUpNext(dayPeriods, istWallClock), [dayPeriods, istWallClock]);
   const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
   const classTeacherTargets = useMemo(() => {

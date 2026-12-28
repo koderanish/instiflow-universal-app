@@ -27,6 +27,7 @@ import { queryKeys } from '@teacher/constants/query-keys';
 import { useClasses } from '@teacher/features/classes/hooks';
 import { assignedTargets, classTeacherSectionsOf } from '@teacher/features/classes/roles';
 import { useInfiniteStudents } from '@teacher/features/students/hooks';
+import { studentsContextLabel } from '@teacher/features/students/context';
 import { useT } from '@teacher/i18n';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, type Theme } from '@teacher/theme';
@@ -81,6 +82,9 @@ export default function StudentsScreen() {
     classFilter !== undefined &&
     myTargets.some((target) => target.classId === classFilter.classId && (sectionFilter === undefined || target.sectionId === null || target.sectionId === sectionFilter));
   const classKnown = classesQuery.data !== undefined;
+  // "Class 1 A" context from canonical targets; null (fail closed) when the
+  // requested class/section is not assigned to her.
+  const contextLabel = studentsContextLabel(myTargets, classFilter?.classId ?? null, sectionFilter ?? null);
   // Students are shown for assigned classes only: no class chosen means
   // pick one of my classes, never the whole school list.
   const studentsQuery = useInfiniteStudents(
@@ -443,6 +447,7 @@ export default function StudentsScreen() {
   return (
     <CollapsingScreen
       title={t('students.title')}
+      subtitle={contextLabel ?? undefined}
       leading={
         <BackButton
           onBack={() =>
@@ -453,6 +458,11 @@ export default function StudentsScreen() {
       refreshing={studentsQuery.isRefetching}
       onRefresh={() => void studentsQuery.refetch()}
     >
+      {contextLabel ? (
+        <Text variant="title">
+          {contextLabel}
+        </Text>
+      ) : null}
       <SearchInput value={search} onChangeText={setSearch} placeholder={t('students.searchPlaceholder')} />
 
       {canAddStudents || canAddSubjects ? (
