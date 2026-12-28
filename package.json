@@ -4,10 +4,12 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "prestart": "node scripts/ensure-deps.js",
     "start": "expo start",
     "android": "adb reverse tcp:8081 tcp:8081 && expo start --android --localhost",
     "dev:android": "adb reverse tcp:8081 tcp:8081 && expo start --android --localhost --clear",
     "ios": "expo start --ios",
+    "preweb": "node scripts/ensure-deps.js",
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
