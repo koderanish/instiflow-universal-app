@@ -57,7 +57,9 @@ describe('getAvailableRoles', () => {
     expect(getAvailableRoles(account(['custom_unknown_role']))).toEqual([]);
     expect(
       getAvailableRoles(
-        account(['custom_unknown_role'], { effective_permissions: ['mystery.view'] }),
+        account(['custom_unknown_role'], {
+          effective_permissions: ['mystery.view'],
+        }),
       ),
     ).toEqual([]);
     expect(
@@ -68,7 +70,9 @@ describe('getAvailableRoles', () => {
   it('maps custom roles by their permissions', () => {
     expect(
       getAvailableRoles(
-        account(['custom_fee_officer'], { effective_permissions: ['finance.view'] }),
+        account(['custom_fee_officer'], {
+          effective_permissions: ['finance.view'],
+        }),
       ),
     ).toEqual(['office']);
     expect(
@@ -80,7 +84,9 @@ describe('getAvailableRoles', () => {
     ).toEqual(['bus_attendant']);
     expect(
       getAvailableRoles(
-        account(['custom_bus_helper'], { effective_permissions: { 'duties.view': true } }),
+        account(['custom_bus_helper'], {
+          effective_permissions: { 'duties.view': true },
+        }),
       ),
     ).toEqual(['support']);
   });
@@ -118,7 +124,11 @@ describe('getAvailableRoles', () => {
       getAvailableRoles(account(['support_agent'], { effective_permissions: ['leave.view'] })),
     ).toEqual(['support']);
     expect(
-      getAvailableRoles(account(['bus_attendant'], { effective_permissions: ['transport.view'] })),
+      getAvailableRoles(
+        account(['bus_attendant'], {
+          effective_permissions: ['transport.view'],
+        }),
+      ),
     ).toEqual(['bus_attendant']);
   });
 
@@ -145,12 +155,37 @@ describe('getAvailableRoles', () => {
     ).toEqual(['driver']);
     expect(
       getAvailableRoles(
-        account(['driver', 'office_staff'], { effective_permissions: ['students.view'] }),
+        account(['driver', 'office_staff'], {
+          effective_permissions: ['students.view'],
+        }),
       ),
     ).toEqual(['driver']);
     expect(getAvailableRoles(account(['driver', 'school_admin']))).toEqual(['driver']);
     expect(getAvailableRoles(account(['teacher', 'office_staff']))).toEqual(['teacher']);
     expect(getAvailableRoles(account(['bus_attendant', 'data_entry']))).toEqual(['bus_attendant']);
+    // Bus-attendant-only accounts land on Bus Attendance, never an Office chooser,
+    // whatever staff-baseline permissions or generic codes they also hold.
+    expect(getAvailableRoles(account(['bus_attendant', 'office_staff']))).toEqual([
+      'bus_attendant',
+    ]);
+    expect(getAvailableRoles(account(['bus_attendant', 'school_admin']))).toEqual([
+      'bus_attendant',
+    ]);
+    expect(
+      getAvailableRoles(
+        account(['bus_attendant'], {
+          effective_permissions: ['transport.view', 'finance.view', 'students.view', 'leave.view'],
+        }),
+      ),
+    ).toEqual(['bus_attendant']);
+    expect(
+      getAvailableRoles(
+        account(['staff'], {
+          effective_permissions: ['students.view', 'finance.view', 'transport.view'],
+          employee: employee('Bus Attendant'),
+        }),
+      ),
+    ).toEqual(['bus_attendant']);
     expect(getAvailableRoles(account(['support_agent', 'office_staff']))).toEqual(['support']);
     // Generic office codes alone still open the office menu.
     expect(getAvailableRoles(account(['office_staff']))).toEqual(['office']);
@@ -185,7 +220,9 @@ describe('getAvailableRoles', () => {
   it('a teacher holding view permissions does not gain an office menu', () => {
     expect(
       getAvailableRoles(
-        account(['teacher'], { effective_permissions: ['attendance.view', 'students.view'] }),
+        account(['teacher'], {
+          effective_permissions: ['attendance.view', 'students.view'],
+        }),
       ),
     ).toEqual(['teacher']);
   });

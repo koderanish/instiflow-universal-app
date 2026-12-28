@@ -6,7 +6,7 @@ import { StyleSheet, Text as RNText, View, type LayoutChangeEvent } from 'react-
 import Reanimated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isDriver } from '@staff/lib/roles';
+import { isBusAttendant, isDriver } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { SPRING_SNAPPY } from '@staff/motion/tokens';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -36,6 +36,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   const driver = useAuthStore((s) => isDriver(s.user));
+  const attendant = useAuthStore((s) => isBusAttendant(s.user));
   const [barWidth, setBarWidth] = useState(0);
 
   const tabs = TABS.filter((t) => driver || !t.driverOnly);
@@ -83,7 +84,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
             style={styles.slot}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
-            accessibilityLabel={tab.label}
+            accessibilityLabel={attendant && !driver && tab.name === 'attendance' ? 'Scan QR' : tab.label}
           >
             {focused ? null : <Ionicons name={`${tab.icon}-outline` as IoniconName} size={21} color={colors.faint} />}
           </PressableScale>
@@ -94,7 +95,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           <Reanimated.View key={activeTab.name} entering={FadeIn.duration(180)} style={styles.pillContent}>
             <Ionicons name={activeTab.icon} size={18} color={colors.onAccent} />
             <RNText style={styles.pillLabel} numberOfLines={1}>
-              {activeTab.label}
+              {attendant && !driver && activeTab.name === 'attendance' ? 'Scan QR' : activeTab.label}
             </RNText>
           </Reanimated.View>
         </Reanimated.View>

@@ -404,7 +404,7 @@ export const ROLE_COPY: Record<AppRole, { title: string; subtitle: string; initi
   },
   bus_attendant: {
     title: 'Bus Attendant',
-    subtitle: 'My bus, students, boarding and drop-off',
+    subtitle: 'Bus attendance, my bus, students and safety',
     initials: 'B',
   },
   support: {

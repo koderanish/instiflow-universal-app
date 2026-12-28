@@ -16,6 +16,7 @@ import {
   Row,
 } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
+import { BusAttendancePanel } from '@staff/components/attendant-views';
 import {
   useActiveTrip,
   useMyAttendance,
@@ -480,6 +481,49 @@ function DutiesPreviewCard() {
   );
 }
 
+/**
+ * Bus Attendant home: bus attendance first. No duties, wallet, classroom
+ * summary or office clutter — the attendant stands at the bus door.
+ */
+function AttendantHome() {
+  const user = useAuthStore((s) => s.user);
+  const now = new Date();
+  const name = firstName(user?.full_name);
+  return (
+    <Screen>
+      <BrandRow />
+      <View style={{ marginTop: 6 }}>
+        <AppText variant="caption" style={{ fontSize: 14 }}>
+          {longDate(now)}
+        </AppText>
+        <AppText variant="display" style={{ marginTop: 6 }}>
+          {`${greeting(now)}${name ? `, ${name}` : ''}`}
+        </AppText>
+        <View style={{ flexDirection: 'row', marginTop: 10 }}>
+          <Chip label="Bus attendant" />
+        </View>
+      </View>
+      <BusAttendancePanel />
+      <RoleMenuTitle>More</RoleMenuTitle>
+      <RoleMenu
+        items={
+          [
+            { label: 'My Bus', subtitle: 'Bus, route, driver and trip', icon: 'bus-outline', href: '/staff/my-bus' },
+            { label: 'Students', subtitle: 'Students on this bus, stop by stop', icon: 'people-outline', href: '/staff/bus-students' },
+            { label: 'Emergency Contacts', subtitle: 'School and transport contacts', icon: 'call-outline', href: '/staff/emergency-contacts' },
+            { label: 'Vehicle Issue', subtitle: 'Report a bus problem', icon: 'construct-outline', href: '/staff/vehicle-issues' },
+            { label: 'Safety Report', subtitle: 'Report a safety issue', icon: 'shield-outline', href: '/staff/safety-report' },
+            { label: 'Scan Attendance QR', subtitle: 'Your own staff attendance', icon: 'scan-outline', href: '/staff/attendance' },
+            { label: 'My Leave', subtitle: 'Apply and see approval', icon: 'calendar-outline', href: '/staff/my-leave' },
+            { label: 'Notices', subtitle: 'Messages from the school', icon: 'megaphone-outline', href: '/staff/notices' },
+            { label: 'My Pay', subtitle: 'Your salary slips', icon: 'wallet-outline', href: '/staff/my-pay' },
+          ] as RoleMenuItem[]
+        }
+      />
+    </Screen>
+  );
+}
+
 export default function TodayScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
@@ -487,10 +531,11 @@ export default function TodayScreen() {
   const attendant = isBusAttendant(user);
   const support = isSupportStaff(user);
   const now = new Date();
-  const attendance = useMyAttendance();
+  const attendantOnly = attendant && !driver && !support;
+  const attendance = useMyAttendance(undefined, !attendantOnly);
   const route = useMyRoute(driver);
-  const duties = useMyDuties();
-  const wallet = useMyDutyWallet();
+  const duties = useMyDuties(!attendantOnly);
+  const wallet = useMyDutyWallet(!attendantOnly);
   const name = firstName(attendance.data?.employee.name ?? user?.full_name);
   const refreshing =
     attendance.isRefetching ||
@@ -498,6 +543,7 @@ export default function TodayScreen() {
     wallet.isRefetching ||
     (driver && route.isRefetching);
   const walletBalance = Number(wallet.data?.pending_payout ?? 0);
+  if (attendantOnly) return <AttendantHome />;
 
   const onRefresh = () => {
     void attendance.refetch();
@@ -573,36 +619,14 @@ export default function TodayScreen() {
           <RoleMenu
             items={
               [
-                {
-                  label: 'My Bus',
-                  subtitle: 'Bus, route and driver',
-                  icon: 'bus-outline',
-                  href: '/staff/my-bus',
-                },
-                {
-                  label: 'Students',
-                  subtitle: 'Students on this bus',
-                  icon: 'people-outline',
-                  href: '/staff/bus-students',
-                },
-                {
-                  label: 'Boarding',
-                  subtitle: 'Mark students on the bus',
-                  icon: 'log-in-outline',
-                  href: '/staff/boarding',
-                },
-                {
-                  label: 'Drop-off',
-                  subtitle: 'Mark students dropped',
-                  icon: 'log-out-outline',
-                  href: '/staff/drop-off',
-                },
-                {
-                  label: 'Safety Report',
-                  subtitle: 'Report a safety issue',
-                  icon: 'shield-outline',
-                  href: '/staff/safety-report',
-                },
+                { label: 'Bus Attendance', subtitle: 'Pickup boarding and afternoon drop', icon: 'checkmark-circle-outline', href: '/staff/boarding' },
+                { label: 'My Bus', subtitle: 'Bus, route, driver and trip', icon: 'bus-outline', href: '/staff/my-bus' },
+                { label: 'Students', subtitle: 'Students on this bus, stop by stop', icon: 'people-outline', href: '/staff/bus-students' },
+                { label: 'Emergency Contacts', subtitle: 'School and transport contacts', icon: 'call-outline', href: '/staff/emergency-contacts' },
+                { label: 'Vehicle Issue', subtitle: 'Report a bus problem', icon: 'construct-outline', href: '/staff/vehicle-issues' },
+                { label: 'Safety Report', subtitle: 'Report a safety issue', icon: 'shield-outline', href: '/staff/safety-report' },
+                { label: 'My Leave', subtitle: 'Apply and see approval', icon: 'calendar-outline', href: '/staff/my-leave' },
+                { label: 'Notices', subtitle: 'Messages from the school', icon: 'megaphone-outline', href: '/staff/notices' },
               ] as RoleMenuItem[]
             }
           />

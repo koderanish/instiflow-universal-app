@@ -81,7 +81,7 @@ function StaffShell() {
   const screen = segments[segments.length - 1] ?? '';
   const screenRoles: Record<string, AppRole[]> = {
     trip: ['driver'],
-    'vehicle-issues': ['driver'],
+    'vehicle-issues': ['driver', 'bus_attendant'],
     'emergency-contacts': ['driver', 'bus_attendant'],
     'my-bus': ['bus_attendant'],
     'bus-students': ['bus_attendant'],
@@ -93,6 +93,14 @@ function StaffShell() {
   };
   const allowedForScreen = screenRoles[screen];
   if (allowedForScreen && !allowedForScreen.some((role) => shellRoles.includes(role))) {
+    return <Redirect href="/staff/(app)" />;
+  }
+  // Bus-attendant-only accounts have no duties wallet/list; deep links bounce home.
+  if (
+    screen === 'my-duties' &&
+    shellRoles.includes('bus_attendant') &&
+    !shellRoles.some((role) => role === 'driver' || role === 'support' || role === 'staff')
+  ) {
     return <Redirect href="/staff/(app)" />;
   }
 

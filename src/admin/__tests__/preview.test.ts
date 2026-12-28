@@ -3,17 +3,21 @@ import { visibleModules } from '../modules';
 
 describe('role preview menus', () => {
   it('shows the bus attendant dashboard menu', () => {
-    const labels = previewMenuFor({ kind: 'bus_attendant', label: 'Bus Attendant' }).map(
-      (i) => i.label,
-    );
+    const labels = previewMenuFor({
+      kind: 'bus_attendant',
+      label: 'Bus Attendant',
+    }).map((i) => i.label);
     expect(labels).toEqual([
+      'Bus Attendance',
       'My Bus',
       'Students',
-      'Boarding',
-      'Drop-off',
+      'Emergency Contacts',
+      'Vehicle Issue',
       'Safety Report',
-      'Attendance',
-      'Profile / My QR',
+      'My Leave',
+      'Notices',
+      'Scan Attendance QR',
+      'Profile',
     ]);
   });
 
@@ -38,8 +42,17 @@ describe('role preview menus', () => {
 
   it('institution admin preview shows the full menu, never empty', () => {
     for (const target of [
-      { kind: 'custom' as const, label: 'Institution Admin', roleCode: 'admin', permissions: [] },
-      { kind: 'custom' as const, label: 'Institution Admin', permissions: { all: true } },
+      {
+        kind: 'custom' as const,
+        label: 'Institution Admin',
+        roleCode: 'admin',
+        permissions: [],
+      },
+      {
+        kind: 'custom' as const,
+        label: 'Institution Admin',
+        permissions: { all: true },
+      },
       { kind: 'custom' as const, label: 'Admin', permissions: ['*'] },
     ]) {
       const menu = previewMenuFor(target);

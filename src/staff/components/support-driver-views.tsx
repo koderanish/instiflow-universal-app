@@ -21,6 +21,8 @@ import { useMyDuties } from '@staff/features/staff/hooks';
 import { friendlyError, isNotFound } from '@staff/lib/errors';
 import { supportDesignationLabel } from '@shared/auth/roles';
 import { useAuthStore } from '@staff/stores/auth-store';
+import { ApiError } from '@staff/api/client';
+import { useConnectivityStore } from '@teacher/lib/connectivity';
 
 function EmptyCard({
   title,
@@ -267,8 +269,10 @@ const SEVERITIES = [
 
 export function VehicleIssuesView() {
   const queryClient = useQueryClient();
+  const userId = useAuthStore((state) => String(state.user?.id ?? ''));
+  const offline = useConnectivityStore((state) => state.offline);
   const issues = useQuery({
-    queryKey: ['driver', 'vehicle-issues'],
+    queryKey: ['staff', userId, 'vehicle-issues'],
     queryFn: () => roleDashboardsApi.vehicleIssues(),
     retry: false,
   });
@@ -276,12 +280,14 @@ export function VehicleIssuesView() {
   const [description, setDescription] = useState('');
   const [sent, setSent] = useState(false);
   const mutation = useMutation({
-    mutationFn: () =>
-      roleDashboardsApi.reportVehicleIssue({ description: description.trim(), severity }),
+    mutationFn: () => {
+      if (offline) throw new ApiError(0, 'offline', { code: 'network_error' });
+      return roleDashboardsApi.reportVehicleIssue({ description: description.trim(), severity });
+    },
     onSuccess: () => {
       setSent(true);
       setDescription('');
-      void queryClient.invalidateQueries({ queryKey: ['driver', 'vehicle-issues'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff', userId, 'vehicle-issues'] });
     },
   });
 
@@ -291,7 +297,7 @@ export function VehicleIssuesView() {
         Vehicle Issues
       </AppText>
       <AppText muted style={{ fontSize: 14 }}>
-        Report a bus problem. Do not drive an unsafe bus.
+        Report a bus problem. Do not use an unsafe bus.
       </AppText>
       {sent ? (
         <Card>
@@ -309,9 +315,11 @@ export function VehicleIssuesView() {
       {mutation.isError ? (
         <ErrorBanner
           message={
-            isNotFound(mutation.error)
-              ? 'Vehicle issue reports are not set up yet. Please call the transport incharge.'
-              : friendlyError(mutation.error)
+            offline
+              ? 'No internet. Issue not reported. Try again when internet returns, or call the transport incharge.'
+              : isNotFound(mutation.error)
+                ? 'Vehicle issue reports are not set up yet. Please call the transport incharge.'
+                : friendlyError(mutation.error)
           }
         />
       ) : null}
@@ -384,8 +392,9 @@ export function VehicleIssuesView() {
 }
 
 export function EmergencyContactsView() {
+  const userId = useAuthStore((state) => String(state.user?.id ?? ''));
   const contacts = useQuery({
-    queryKey: ['driver', 'emergency-contacts'],
+    queryKey: ['staff', userId, 'emergency-contacts'],
     queryFn: () => roleDashboardsApi.emergencyContacts(),
     retry: false,
   });

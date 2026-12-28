@@ -19,10 +19,12 @@ export const keys = {
 export const useMyPay = () => useQuery({ queryKey: keys.pay, queryFn: () => payApi.mySlips() });
 
 /** The staff member's own assigned duties, newest first. */
-export const useMyDuties = () => useQuery({ queryKey: keys.duties, queryFn: () => dutiesApi.myDuties() });
+export const useMyDuties = (enabled = true) =>
+  useQuery({ queryKey: keys.duties, queryFn: () => dutiesApi.myDuties(), enabled });
 
 /** The staff member's payroll-linked duty allowance wallet. */
-export const useMyDutyWallet = () => useQuery({ queryKey: keys.dutyWallet, queryFn: () => dutiesApi.myWallet() });
+export const useMyDutyWallet = (enabled = true) =>
+  useQuery({ queryKey: keys.dutyWallet, queryFn: () => dutiesApi.myWallet(), enabled });
 
 export const useAcceptDuty = () => {
   const queryClient = useQueryClient();
@@ -35,8 +37,8 @@ export const useAcceptDuty = () => {
   });
 };
 
-export const useMyAttendance = (month?: string) =>
-  useQuery({ queryKey: keys.attendance(month), queryFn: () => staffApi.myAttendance(month) });
+export const useMyAttendance = (month?: string, enabled = true) =>
+  useQuery({ queryKey: keys.attendance(month), queryFn: () => staffApi.myAttendance(month), enabled });
 
 /** Null data with a 404 means the driver has no route yet: do not keep retrying that. */
 export const useMyRoute = (enabled: boolean, refetchInterval: number | false = false) =>

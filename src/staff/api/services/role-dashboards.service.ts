@@ -8,7 +8,15 @@ import type { ApiClient } from '../client';
  * Assumed contracts:
  * - GET  /transport/attendant/my-bus      -> bus/route/driver/trip summary
  * - GET  /transport/attendant/students    -> students on the attendant's bus
- * - POST /transport/attendant/boarding    { student_id, trip_id, bus_id, status: 'boarded'|'dropped', client_id, recorded_at }
+ * - POST /transport/attendant/boarding    bus attendance mark, one student:
+ *     { student_id, direction: 'pickup'|'drop',
+ *       status: 'boarded'|'dropped'|'not_boarded'|'absent'|'not_marked' (undo),
+ *       bus_id, route_id, trip_id, stop_id, stop_name,
+ *       marked_by_user_id, marked_by_name, client_id, recorded_at }
+ *     client_id is stable per queued mark, so a retry is idempotent; a
+ *     correction is a new mark for the same student + direction + day and
+ *     the latest recorded_at wins. Admin Panel today view reads the same
+ *     direction/status/recorded_at/marked-by fields stop-wise.
  * - POST /transport/incidents             { type, description, bus_id?, route_id? }
  * - GET  /transport/vehicle-issues        -> own/recent vehicle issues
  * - POST /transport/vehicle-issues        { description, severity }
@@ -58,14 +66,18 @@ export function pickText(row: Row | null | undefined, keys: readonly string[]): 
 
 export interface BoardingEventInput {
   studentId: string;
-  status: 'boarded' | 'dropped';
+  direction: 'pickup' | 'drop';
+  status: 'boarded' | 'dropped' | 'not_boarded' | 'absent' | 'not_marked';
   busId?: string | null;
   routeId?: string | null;
   tripId?: string | null;
+  stopId?: string | null;
+  stopName?: string | null;
+  markedByUserId?: string | null;
+  markedByName?: string | null;
   clientId: string;
   recordedAt: string;
 }
-
 
 export function createRoleDashboardsService(client: ApiClient) {
   return {
@@ -80,10 +92,15 @@ export function createRoleDashboardsService(client: ApiClient) {
     async postBoarding(input: BoardingEventInput): Promise<Row> {
       const payload = await client.post<unknown>('/transport/attendant/boarding', {
         student_id: input.studentId,
+        direction: input.direction,
         status: input.status,
         bus_id: input.busId ?? undefined,
         route_id: input.routeId ?? undefined,
         trip_id: input.tripId ?? undefined,
+        stop_id: input.stopId ?? undefined,
+        stop_name: input.stopName ?? undefined,
+        marked_by_user_id: input.markedByUserId ?? undefined,
+        marked_by_name: input.markedByName ?? undefined,
         client_id: input.clientId,
         recorded_at: input.recordedAt,
       });
@@ -94,12 +111,14 @@ export function createRoleDashboardsService(client: ApiClient) {
       description: string;
       busId?: string | null;
       routeId?: string | null;
+      tripId?: string | null;
     }): Promise<Row> {
       const payload = await client.post<unknown>('/transport/incidents', {
         type: input.type,
         description: input.description,
         bus_id: input.busId ?? undefined,
         route_id: input.routeId ?? undefined,
+        trip_id: input.tripId ?? undefined,
       });
       return isRow(payload) ? payload : {};
     },

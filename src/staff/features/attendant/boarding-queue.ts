@@ -4,13 +4,24 @@ import { create } from 'zustand';
 
 import { roleDashboardsApi } from '@staff/api/services';
 import { ApiError } from '@staff/api/client';
+import {
+  directionForStatus,
+  type BusDirection,
+  type BusMarkStatus,
+} from '@staff/features/attendant/bus-attendance';
+import { friendlyError } from '@staff/lib/errors';
 
 /**
- * Offline boarding / drop-off queue, following the teacher attendance queue
- * pattern but bound to identity: every item carries user + school + bus +
- * trip, and a flush only sends items that belong to the signed-in account
- * and its school. Another attendant signing in on the same phone can never
- * sync (or see) the previous person's queued marks.
+ * Offline bus-attendance queue, bound to identity: every item carries
+ * attendant + school + bus + trip + direction, and a flush only sends
+ * items that belong to the signed-in account and its school. Another
+ * attendant signing in on the same phone can never sync (or see) the
+ * previous person's queued marks.
+ *
+ * One queued mark per student per direction per day: correcting a mark
+ * replaces the queued one, so only the latest status ever syncs.
+ * A mark the server rejects stays queued as failed with its reason —
+ * the attendant can retry or discard it. Nothing is silently dropped.
  */
 
 const INDEX_KEY = 'instiflow_boarding_q_index';
@@ -31,13 +42,22 @@ export interface QueuedBoardingItem extends BoardingIdentity {
   clientId: string;
   studentId: string;
   studentName: string;
-  status: 'boarded' | 'dropped';
+  direction: BusDirection;
+  status: BusMarkStatus;
   routeId: string | null;
+  stopId: string | null;
+  stopName: string | null;
+  markedByName: string | null;
   recordedAt: string;
   queuedAt: string;
+  attempts: number;
+  lastError: string | null;
 }
 
-export type EnqueueBoardingInput = Omit<QueuedBoardingItem, 'key' | 'queuedAt'>;
+export type EnqueueBoardingInput = Omit<
+  QueuedBoardingItem,
+  'key' | 'queuedAt' | 'attempts' | 'lastError'
+>;
 
 export function boardingQueueKey(input: {
   userId: string;
@@ -45,7 +65,7 @@ export function boardingQueueKey(input: {
   busId: string | null;
   tripId: string | null;
   studentId: string;
-  status: string;
+  direction: BusDirection;
   recordedAt: string;
 }): string {
   const day = input.recordedAt.slice(0, 10);
@@ -55,7 +75,7 @@ export function boardingQueueKey(input: {
     input.busId ?? 'nobus',
     input.tripId ?? 'notrip',
     input.studentId,
-    input.status,
+    input.direction,
     day,
   ]
     .join('_')
@@ -137,20 +157,52 @@ async function writeIndex(keys: string[]): Promise<void> {
   await writeRaw(INDEX_KEY, JSON.stringify(keys));
 }
 
-function isValidItem(value: unknown): value is QueuedBoardingItem {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+const STATUSES: readonly string[] = ['boarded', 'dropped', 'not_boarded', 'absent', 'not_marked'];
+
+/** Accepts new items and legacy boarded/dropped items queued by older builds. */
+function normalizeItem(value: unknown): QueuedBoardingItem | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  return (
-    typeof v.key === 'string' &&
-    typeof v.userId === 'string' &&
-    typeof v.schoolId === 'string' &&
-    typeof v.studentId === 'string' &&
-    (v.status === 'boarded' || v.status === 'dropped')
-  );
+  if (
+    typeof v.key !== 'string' ||
+    typeof v.userId !== 'string' ||
+    typeof v.schoolId !== 'string' ||
+    typeof v.studentId !== 'string' ||
+    typeof v.status !== 'string' ||
+    !STATUSES.includes(v.status)
+  ) {
+    return null;
+  }
+  const status = v.status as BusMarkStatus;
+  const direction: BusDirection =
+    v.direction === 'drop' || v.direction === 'pickup' ? v.direction : directionForStatus(status);
+  const text = (x: unknown): string | null => (typeof x === 'string' && x ? x : null);
+  return {
+    key: v.key,
+    clientId: text(v.clientId) ?? v.key,
+    userId: v.userId,
+    schoolId: v.schoolId,
+    busId: text(v.busId),
+    tripId: text(v.tripId),
+    routeId: text(v.routeId),
+    stopId: text(v.stopId),
+    stopName: text(v.stopName),
+    markedByName: text(v.markedByName),
+    studentId: v.studentId,
+    studentName: text(v.studentName) ?? 'Student',
+    direction,
+    status,
+    recordedAt: text(v.recordedAt) ?? new Date().toISOString(),
+    queuedAt: text(v.queuedAt) ?? new Date().toISOString(),
+    attempts: typeof v.attempts === 'number' ? v.attempts : 0,
+    lastError: text(v.lastError),
+  };
 }
 
 function isConnectivityFailure(error: unknown): boolean {
-  return error instanceof ApiError && (error.isNetworkError || error.isTimeout || error.status === 0);
+  return (
+    error instanceof ApiError && (error.isNetworkError || error.isTimeout || error.status === 0)
+  );
 }
 
 type BoardingQueueState = {
@@ -166,38 +218,66 @@ type BoardingQueueState = {
   ) => Promise<{ synced: number; failed: number; skipped: number }>;
 };
 
+let hydratePromise: Promise<void> | null = null;
+
 export const useBoardingQueueStore = create<BoardingQueueState>((set, get) => ({
   items: [],
   syncing: false,
   hydrated: false,
 
   async hydrate() {
-    const keys = await readIndex();
-    const loaded: QueuedBoardingItem[] = [];
-    for (const key of keys) {
-      const raw = await readRaw(storageKey(key));
-      if (!raw) continue;
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (isValidItem(parsed)) loaded.push(parsed);
-      } catch {
-        // Ignore corrupted entry.
+    if (get().hydrated) return;
+    if (hydratePromise) return hydratePromise;
+    hydratePromise = (async () => {
+      const keys = await readIndex();
+      const loaded: QueuedBoardingItem[] = [];
+      for (const key of keys) {
+        const raw = await readRaw(storageKey(key));
+        if (!raw) continue;
+        try {
+          const item = normalizeItem(JSON.parse(raw) as unknown);
+          if (item) loaded.push(item);
+        } catch {
+          // Ignore corrupted entry.
+        }
       }
+      // Keep anything enqueued while hydration was in flight.
+      const merged = [...loaded];
+      for (const item of get().items) {
+        if (!merged.some((x) => x.key === item.key)) merged.push(item);
+      }
+      set({ items: merged, hydrated: true });
+    })();
+    try {
+      await hydratePromise;
+    } finally {
+      hydratePromise = null;
     }
-    set({ items: loaded, hydrated: true });
   },
 
   async enqueue(input) {
+    await get().hydrate();
     const key = boardingQueueKey(input);
-    const item: QueuedBoardingItem = { ...input, key, queuedAt: new Date().toISOString() };
+    const item: QueuedBoardingItem = {
+      ...input,
+      key,
+      queuedAt: new Date().toISOString(),
+      attempts: 0,
+      lastError: null,
+    };
+    const replaced = get().items.filter((x) => x.key === key);
     const nextItems = [...get().items.filter((x) => x.key !== key), item];
     set({ items: nextItems, hydrated: true });
+    for (const old of replaced) {
+      if (old.key !== key) await deleteRaw(storageKey(old.key));
+    }
     await writeRaw(storageKey(key), JSON.stringify(item));
     await writeIndex(nextItems.map((x) => x.key));
     return item;
   },
 
   async remove(key) {
+    await get().hydrate();
     const nextItems = get().items.filter((x) => x.key !== key);
     set({ items: nextItems });
     await deleteRaw(storageKey(key));
@@ -205,6 +285,7 @@ export const useBoardingQueueStore = create<BoardingQueueState>((set, get) => ({
   },
 
   async flush(identity, submit) {
+    await get().hydrate();
     if (get().syncing) return { synced: 0, failed: 0, skipped: 0 };
     const mine = itemsForIdentity(get().items, identity);
     const skipped = get().items.length - mine.length;
@@ -215,10 +296,15 @@ export const useBoardingQueueStore = create<BoardingQueueState>((set, get) => ({
       ((item: QueuedBoardingItem) =>
         roleDashboardsApi.postBoarding({
           studentId: item.studentId,
+          direction: item.direction,
           status: item.status,
           busId: item.busId,
           routeId: item.routeId,
           tripId: item.tripId,
+          stopId: item.stopId,
+          stopName: item.stopName,
+          markedByUserId: item.userId,
+          markedByName: item.markedByName,
           clientId: item.clientId,
           recordedAt: item.recordedAt,
         }));
@@ -235,9 +321,17 @@ export const useBoardingQueueStore = create<BoardingQueueState>((set, get) => ({
         } catch (error) {
           failed += 1;
           if (isConnectivityFailure(error)) break;
-          // Server rejected this mark (e.g. duplicate): drop it so it
-          // cannot block the rest of the queue forever.
-          await get().remove(item.key);
+          // Server rejected this mark: keep it as failed with the reason
+          // so the attendant can retry or discard — never drop it silently.
+          const updated: QueuedBoardingItem = {
+            ...item,
+            attempts: item.attempts + 1,
+            lastError: friendlyError(error, 'School server did not accept this mark.'),
+          };
+          const nextItems = get().items.map((x) => (x.key === item.key ? updated : x));
+          set({ items: nextItems });
+          await writeRaw(storageKey(item.key), JSON.stringify(updated));
+          await writeIndex(nextItems.map((x) => x.key));
         }
       }
       return { synced, failed, skipped };

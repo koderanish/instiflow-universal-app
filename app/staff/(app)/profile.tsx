@@ -7,8 +7,8 @@ import { AppText, Button, Card, Chip, Row, SegmentedControl } from '@staff/compo
 import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
 import { useMyAttendance, useMyDuties } from '@staff/features/staff/hooks';
-import { DRIVER_BUILD } from '@staff/lib/build';
-import { isDriver, roleLabel } from '@staff/lib/roles';
+import { ATTENDANT_BUILD, DRIVER_BUILD } from '@staff/lib/build';
+import { isBusAttendant, isDriver, isSupportStaff, roleLabel } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, useTheme } from '@staff/theme';
@@ -19,8 +19,9 @@ export default function ProfileScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  const attendance = useMyAttendance();
-  const duties = useMyDuties();
+  const attendantOnly = isBusAttendant(user) && !isDriver(user) && !isSupportStaff(user);
+  const attendance = useMyAttendance(undefined, !attendantOnly);
+  const duties = useMyDuties(!attendantOnly);
   const pendingDuties = (duties.data ?? []).filter((d) => d.status === 'assigned').length;
   const themeMode = usePrefsStore((s) => s.themeMode);
   const setThemeMode = usePrefsStore((s) => s.setThemeMode);
@@ -58,6 +59,7 @@ export default function ProfileScreen() {
           </AppText>
         ) : null}
       </View>
+{attendantOnly ? null : (
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
         <PressableScale
           accessibilityRole="button"
@@ -83,6 +85,7 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
+      )}
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
         <PressableScale
           accessibilityRole="button"
@@ -107,6 +110,42 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
+      {attendantOnly
+        ? (
+            [
+              { label: 'Emergency contacts', icon: 'call', href: '/staff/emergency-contacts' },
+              { label: 'Vehicle issue', icon: 'construct', href: '/staff/vehicle-issues' },
+              { label: 'Safety report', icon: 'shield', href: '/staff/safety-report' },
+            ] as const
+          ).map((item) => (
+            <Card key={item.label} style={{ paddingVertical: 4, marginTop: 8 }}>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                onPress={() => router.push(item.href)}
+                scaleTo={0.98}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+              >
+                <View
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 12,
+                    backgroundColor: colors.accentTint,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons name={item.icon} size={18} color={colors.accentInk} />
+                </View>
+                <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>
+                  {item.label}
+                </AppText>
+                <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+              </PressableScale>
+            </Card>
+          ))
+        : null}
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
         <PressableScale
           accessibilityRole="button"
@@ -222,7 +261,11 @@ export default function ProfileScreen() {
         <Button label="Sign out" tone="danger" loading={busy} onPress={signOut} />
       </View>
       <AppText variant="caption" style={{ textAlign: 'center', color: colors.faint }}>
-        {isDriver(user) ? `InstiFlow Driver · ${DRIVER_BUILD}` : 'InstiFlow Staff · v1.0.0'}
+        {isDriver(user)
+          ? `InstiFlow Driver · ${DRIVER_BUILD}`
+          : attendantOnly
+            ? `InstiFlow Bus Attendant · ${ATTENDANT_BUILD}`
+            : 'InstiFlow Staff · v1.0.0'}
       </AppText>
     </Screen>
   );
