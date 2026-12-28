@@ -11,6 +11,10 @@ import { Text } from './text';
 export interface SelectOption {
   label: string;
   value: string;
+  /** Shown but not selectable (e.g. a full bus route). */
+  disabled?: boolean;
+  /** Short reason shown under a disabled option. */
+  hint?: string;
 }
 
 export interface SelectProps {
@@ -57,17 +61,27 @@ export function Select({ label, value, options, onSelect, placeholder, disabled 
             <PressableScale
               key={option.value}
               scaleTo={0.985}
-              style={styles.option}
+              style={[styles.option, option.disabled && styles.optionDisabled]}
+              disabled={option.disabled}
               onPress={() => {
+                if (option.disabled) return;
                 onSelect(option.value);
                 setOpen(false);
               }}
               accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={option.hint ? `${option.label}. ${option.hint}` : option.label}
+              accessibilityState={{ selected: isSelected, disabled: !!option.disabled }}
             >
-              <Text variant="body" color={isSelected ? 'primaryColor' : 'primary'} style={isSelected ? styles.selectedText : undefined}>
-                {option.label}
-              </Text>
+              <View style={styles.optionText}>
+                <Text variant="body" color={option.disabled ? 'muted' : isSelected ? 'primaryColor' : 'primary'} style={isSelected ? styles.selectedText : undefined}>
+                  {option.label}
+                </Text>
+                {option.hint ? (
+                  <Text variant="caption" color="danger">
+                    {option.hint}
+                  </Text>
+                ) : null}
+              </View>
               {isSelected ? <Ionicons name="checkmark" size={18} color={colors.accentInk} /> : null}
             </PressableScale>
           );
@@ -105,5 +119,13 @@ const createStyles = ({ colors }: Theme) =>
     },
     selectedText: {
       fontWeight: '600',
+    },
+    optionText: {
+      flex: 1,
+      flexShrink: 1,
+      gap: 2,
+    },
+    optionDisabled: {
+      opacity: 0.55,
     },
   });

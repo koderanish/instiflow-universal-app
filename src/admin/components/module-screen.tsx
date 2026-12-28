@@ -28,6 +28,9 @@ import {
 import { usePreviewStore } from '@admin/preview-store';
 import { busOptions, numericId, routeOptions, vehicleRouteText } from '@admin/route-setup';
 import { RouteSetup } from './route-setup';
+import { StudentTransport } from './student-transport';
+import { hasPermission } from '@shared/auth/permissions';
+import { useAuthStore } from '@shared/stores/auth-store';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -72,6 +75,10 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   const [staffVehicleId, setStaffVehicleId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const previewActive = usePreviewStore((state) => state.preview !== null);
+  const user = useAuthStore((state) => state.user);
+  // Student transport is transport.manage only — students.view alone
+  // (e.g. a class teacher with office access) never sees or edits it.
+  const canManageTransport = hasPermission(user, 'transport.manage');
 
   const query = useQuery({
     queryKey: ['admin', module.key, module.searchParam ? search.trim() : ''],
@@ -443,6 +450,17 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                       ))}
                     </View>
                   )
+                ) : null}
+                {module.key === 'students' &&
+                canManageTransport &&
+                openId !== null &&
+                openId === pickText(row, ['id']) ? (
+                  <StudentTransport
+                    studentId={openId}
+                    studentName={title}
+                    readOnly={previewActive}
+                    onChanged={() => void invalidate()}
+                  />
                 ) : null}
                 {actions.length > 0 ? (
                   <View style={styles.actions}>
