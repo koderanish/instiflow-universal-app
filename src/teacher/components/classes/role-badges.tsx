@@ -1,14 +1,14 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Badge } from '@teacher/components/ui/badge';
-import { roleBadgesFor } from '@teacher/features/classes/roles';
+import { roleBadgesFor, sectionRoleBadgeFor, type AssignedClassGroup } from '@teacher/features/classes/roles';
 import { useT } from '@teacher/i18n';
 import type { SchoolClass } from '@teacher/types/models';
 
-/** "Class teacher" and/or "Subject: Maths" for one of the teacher's classes. */
-export function RoleBadges({ schoolClass }: { schoolClass: SchoolClass }) {
+/** Role badge(s) for a class, or for the tapped section when a group is given. */
+export function RoleBadges({ schoolClass, group }: { schoolClass: SchoolClass; group?: AssignedClassGroup | null }) {
   const t = useT();
-  const badges = roleBadgesFor(schoolClass, t);
+  const badges = group ? [sectionRoleBadgeFor(group, t)] : roleBadgesFor(schoolClass, t);
   if (badges.length === 0) return null;
   return (
     <View style={styles.row}>

@@ -1,5 +1,5 @@
 import type { SchoolClass } from '@teacher/types/models';
-import { assignedSummary, assignedTargets, groupAssignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, classTeacherTargets, pickClassGroup, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
+import { assignedSummary, assignedTargets, groupAssignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, classTeacherSummary, classTeacherTargets, pickClassGroup, presetTeachingTarget, sectionRoleBadgeFor, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
 
 const cls = (id: number, extra: Partial<SchoolClass> = {}): SchoolClass => ({
   id, name: `Class ${id}`, section: 'A', code: null, level: null, students_count: null, status: null, ...extra,
@@ -269,6 +269,33 @@ describe('classTeacherTargets + pickClassGroup (teacher-stable-8)', () => {
       { classId: 1, className: 'Class 1', sectionId: 11, sectionName: 'A' },
       { classId: 9, className: 'Class 9', sectionId: 92, sectionName: 'B' },
     ]);
+  });
+
+  it('badge follows the tapped section role (teacher-stable-9)', () => {
+    const t = (key: string, values?: Record<string, string | number>) => `${key}|${JSON.stringify(values ?? {})}`;
+    const groups = groupAssignedTargets(assignedTargets(classes));
+    const oneB = groups.find((g) => g.label === 'Class 1 B')!;
+    const oneA = groups.find((g) => g.label === 'Class 1 A')!;
+    const nineB = groups.find((g) => g.label === 'Class 9 B')!;
+    expect(sectionRoleBadgeFor(oneB, t).label).toContain('subjectTeacherSection');
+    expect(sectionRoleBadgeFor(oneB, t).label).toContain('"B"');
+    expect(sectionRoleBadgeFor(oneB, t).label).not.toContain('classTeacher');
+    expect(sectionRoleBadgeFor(oneA, t).label).toContain('classTeacherSection');
+    expect(sectionRoleBadgeFor(oneA, t).label).toContain('"A"');
+    expect(sectionRoleBadgeFor(nineB, t).label).toContain('classTeacherSection');
+  });
+
+  it('setup summary lists class-teacher sections only, not subject-only 1 B', () => {
+    expect(classTeacherSummary(classes)).toBe('Class 1 A · Class 9 B');
+  });
+
+  it('class log preset is the first subject of the tapped section', () => {
+    const targets = teachingTargets(classes);
+    expect(presetTeachingTarget(targets, 1, 12)?.label).toBe('Class 1 B · English');
+    expect(presetTeachingTarget(targets, 1, 11)?.label).toBe('Class 1 A · English');
+    expect(presetTeachingTarget(targets, 9, 92)?.label).toBe('Class 9 B · Social Science');
+    expect(presetTeachingTarget(targets, 1, 99)).toBeUndefined();
+    expect(presetTeachingTarget(targets, null, null)).toBeUndefined();
   });
 
   it('opens the tapped section, never the class-teacher section', () => {

@@ -123,7 +123,7 @@ export default function ClassDetailScreen() {
         </Card>
       ) : null}
 
-      {mine ? <RoleBadges schoolClass={mine} /> : null}
+      {mine ? <RoleBadges schoolClass={mine} group={group} /> : null}
       {group && group.subjects.length > 0 ? (
         <Text variant="caption">{group.subtitle}</Text>
       ) : null}
@@ -205,7 +205,7 @@ export default function ClassDetailScreen() {
                 index={5}
                 icon="book"
                 label={t('classes.detail.module.classlog')}
-                onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam, ...sectionParam } })}
+                onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam, ...sectionParam, ...(group?.targets.find((target) => target.teaches) ? { targetKey: group.targets.find((target) => target.teaches)!.key } : {}) } })}
               />
             ) : null}
             {canTeach && canUseTeacherFeature(user, 'syllabus') ? (

@@ -13,6 +13,8 @@ export const classesHi: Record<keyof typeof classes, string> = {
   'classes.students_other': '{count} विद्यार्थी',
   'classes.badge.classTeacher': 'क्लास टीचर',
   'classes.badge.classTeacherSection': 'क्लास टीचर · {section}',
+  'classes.badge.subjectTeacher': 'विषय टीचर',
+  'classes.badge.subjectTeacherSection': 'विषय टीचर · {section}',
   'classes.badge.subjects': 'विषय: {names}',
 
   'classes.detail.title': 'कक्षा',

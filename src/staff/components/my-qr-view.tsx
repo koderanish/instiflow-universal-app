@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { roleDashboardsApi } from '@staff/api/services';
-import { MY_QR_TIMEOUT_MS, myQrViewState } from '@staff/components/my-qr-state';
+import { MY_QR_TIMEOUT_MS, myQrViewState, shouldRetryMyQr } from '@staff/components/my-qr-state';
 import { QrCode } from '@staff/components/qr-code';
 import { Screen } from '@staff/components/screen';
 import { AppText, Button, Card, ErrorBanner, IconTile, Loading, Row } from '@staff/components/ui';
@@ -22,7 +22,9 @@ export function MyQrView({ onBack, hideTitle }: { onBack?: () => void; hideTitle
   const query = useQuery({
     queryKey: ['my-qr', user?.id ?? 'anon'],
     queryFn: ({ signal }) => roleDashboardsApi.myQrToken(signal),
-    retry: false,
+    // First load can flake (cold backend); retry once automatically.
+    retry: (failureCount, error) => shouldRetryMyQr(failureCount, isNotFound(error)),
+    retryDelay: 800,
     // A stale cached token must not hide a fresh check on reopen.
     staleTime: 0,
   });

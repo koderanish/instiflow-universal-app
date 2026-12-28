@@ -12,6 +12,8 @@ export const classes = {
   'classes.students_other': '{count} students',
   'classes.badge.classTeacher': 'Class teacher',
   'classes.badge.classTeacherSection': 'Class teacher · {section}',
+  'classes.badge.subjectTeacher': 'Subject teacher',
+  'classes.badge.subjectTeacherSection': 'Subject teacher · {section}',
   'classes.badge.subjects': 'Subject: {names}',
 
   'classes.detail.title': 'Class',

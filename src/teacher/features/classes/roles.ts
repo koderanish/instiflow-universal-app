@@ -331,9 +331,17 @@ export function assignedSummary(classes: readonly SchoolClass[]): string[] {
   return groupAssignedTargets(assignedTargets(classes)).map((g) => `${g.label} · ${g.subtitle}`);
 }
 
-export type RoleBadge = { key: 'classTeacher' | 'subjects'; tone: 'primary' | 'neutral'; label: string };
+export type RoleBadge = { key: 'classTeacher' | 'subjects' | 'sectionRole'; tone: 'primary' | 'neutral'; label: string };
 
-type Translate = (key: 'classes.badge.classTeacher' | 'classes.badge.classTeacherSection' | 'classes.badge.subjects', values?: Record<string, string | number>) => string;
+type Translate = (
+  key:
+    | 'classes.badge.classTeacher'
+    | 'classes.badge.classTeacherSection'
+    | 'classes.badge.subjectTeacher'
+    | 'classes.badge.subjectTeacherSection'
+    | 'classes.badge.subjects',
+  values?: Record<string, string | number>,
+) => string;
 
 /** The role badges for one class: "Class teacher" (with its section) and/or "Subject: Maths, Science". */
 export function roleBadgesFor(c: SchoolClass, t: Translate): RoleBadge[] {
@@ -351,6 +359,44 @@ export function roleBadgesFor(c: SchoolClass, t: Translate): RoleBadge[] {
   const names = teachesClass(c) ? subjectNamesOf(c) : [];
   if (names.length > 0) badges.push({ key: 'subjects', tone: 'neutral', label: t('classes.badge.subjects', { names: names.join(', ') }) });
   return badges;
+}
+
+/** Badge for the tapped section only: 1 B says Subject teacher, never the 1 A class-teacher badge. */
+export function sectionRoleBadgeFor(group: AssignedClassGroup, t: Translate): RoleBadge {
+  const section = group.sectionName?.trim();
+  const label = group.isClassTeacher
+    ? section
+      ? t('classes.badge.classTeacherSection', { section })
+      : t('classes.badge.classTeacher')
+    : section
+      ? t('classes.badge.subjectTeacherSection', { section })
+      : t('classes.badge.subjectTeacher');
+  return { key: 'sectionRole', tone: group.isClassTeacher ? 'primary' : 'neutral', label };
+}
+
+/** "Class 1 A · Class 9 B" — class-teacher sections only, for the Add Students setup card. */
+export function classTeacherSummary(classes: readonly SchoolClass[]): string {
+  return classTeacherTargets(classes)
+    .map((target) => `${target.className} ${target.sectionName}`)
+    .join(' · ');
+}
+
+/**
+ * First teaching target for a class hub preset. A named section matches
+ * exactly — Class Log from the 1 B hub presets 1 B English, never 1 A.
+ */
+export function presetTeachingTarget(
+  targets: readonly AssignedTarget[],
+  classId: number | null,
+  sectionId: number | null,
+): AssignedTarget | undefined {
+  if (classId === null || !Number.isInteger(classId)) return undefined;
+  return targets.find(
+    (target) =>
+      target.teaches &&
+      target.classId === classId &&
+      (sectionId === null || target.sectionId === sectionId),
+  );
 }
 
 export interface ClassTeacherTarget {

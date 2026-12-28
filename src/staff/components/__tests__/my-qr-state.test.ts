@@ -1,4 +1,4 @@
-import { MY_QR_TIMEOUT_MS, myQrViewState } from '../my-qr-state';
+import { MY_QR_TIMEOUT_MS, myQrViewState, shouldRetryMyQr } from '../my-qr-state';
 
 describe('myQrViewState', () => {
   it('shows the QR as soon as a token exists', () => {
@@ -38,5 +38,16 @@ describe('myQrViewState', () => {
     expect(
       myQrViewState({ status: 'success', data: null, errorIsNotFound: false, elapsedMs: 0 }),
     ).toBe('not-ready');
+  });
+});
+
+describe('shouldRetryMyQr', () => {
+  it('retries a flaky first load once, then stops', () => {
+    expect(shouldRetryMyQr(0, false)).toBe(true);
+    expect(shouldRetryMyQr(1, false)).toBe(false);
+    expect(shouldRetryMyQr(2, false)).toBe(false);
+  });
+  it('never retries a not-ready account', () => {
+    expect(shouldRetryMyQr(0, true)).toBe(false);
   });
 });

@@ -20,6 +20,11 @@ export interface MyQrQuerySnapshot {
   elapsedMs: number;
 }
 
+/** One automatic retry for a flaky first load; a 404 is not-ready, never retried. */
+export function shouldRetryMyQr(failureCount: number, errorIsNotFound: boolean): boolean {
+  return !errorIsNotFound && failureCount < 1;
+}
+
 export function myQrViewState(snapshot: MyQrQuerySnapshot): MyQrViewState {
   if (snapshot.data) return 'ready';
   if (snapshot.status === 'pending') {

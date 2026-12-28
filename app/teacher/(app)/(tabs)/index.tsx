@@ -12,7 +12,7 @@ import { UpNextCard } from '@teacher/components/today/up-next-card';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
-import { assignedSummary, assignedTargets, classTeacherTargets as classTeacherTargetsOf, groupAssignedTargets } from '@teacher/features/classes/roles';
+import { assignedTargets, classTeacherSummary, classTeacherTargets as classTeacherTargetsOf, groupAssignedTargets } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
@@ -155,7 +155,7 @@ export default function TodayScreen() {
 
   const firstName = user.full_name ? getFirstName(user.full_name) : '';
   const dateLine = t('dashboard.date', { weekday: weekdayName(locale, ist.weekday), day: ist.day, month: monthName(locale, ist.month) });
-  const classSummary = assignedSummary(classes).join(' · ');
+  const classSummary = classTeacherSummary(classes);
   const onboardingTitle =
     canAddStudents && canAddSubjects
       ? 'Add Students & Subjects'

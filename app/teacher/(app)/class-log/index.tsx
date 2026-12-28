@@ -31,7 +31,7 @@ import { allTargetProgress, setupChecklist, taughtTopicKeys, unitsForTarget, typ
 import { useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { useSaveDailyLog, useUpdateDailyLog, useClassLogs } from '@teacher/features/class-log/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
-import { assignedTargets, teachingTargets } from '@teacher/features/classes/roles';
+import { assignedTargets, teachingTargets, presetTeachingTarget } from '@teacher/features/classes/roles';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useSyllabus } from '@teacher/features/syllabus/hooks';
 import { buildDayPeriods, displayTime, findClassForSlot, weekdayKey } from '@teacher/features/today/plan';
@@ -73,7 +73,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const syllabusQuery = useSyllabus();
   const classesQuery = useClasses();
 
-  const params = useLocalSearchParams<{ view?: string; classId?: string; sectionId?: string }>();
+  const params = useLocalSearchParams<{ view?: string; classId?: string; sectionId?: string; targetKey?: string }>();
   // Deep-link support: classes/[id] links here with view=history.
   // The initializer runs once, so later param changes never yank the tab.
   const [tab, setTab] = useState<Tab>(params.view === 'history' ? 'history' : 'today');
@@ -224,13 +224,12 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     // first assigned target.
     const presetClassId = params.classId ? Number(params.classId) : null;
     const presetSectionId = params.sectionId ? Number(params.sectionId) : null;
+    // Hub preset wins over any earlier choice: exact target key first,
+    // then first assigned subject of the tapped class/section.
     const preset =
-      presetClassId !== null && Number.isInteger(presetClassId)
-        ? myTeachingTargets.find(
-            (tg) => tg.classId === presetClassId && (presetSectionId === null || tg.sectionId === presetSectionId),
-          )
-        : undefined;
-    setAddTargetKey((prev) => preset?.key ?? prev ?? myTeachingTargets[0]?.key ?? null);
+      myTeachingTargets.find((tg) => tg.key === params.targetKey) ??
+      presetTeachingTarget(myTeachingTargets, presetClassId, presetSectionId);
+    setAddTargetKey(preset?.key ?? myTeachingTargets[0]?.key ?? null);
     setTopic('');
     setTopicDone(true);
     setHomework('');

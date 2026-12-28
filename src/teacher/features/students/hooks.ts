@@ -28,5 +28,7 @@ export function useInfiniteStudents(
     fetchPage: (page) => studentsApi.list({ ...params, ...page }),
     getKey: studentKey,
     enabled,
+    // Section change must show loading, never the previous section's names.
+    keepPrevious: false,
   });
 }
