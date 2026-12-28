@@ -35,7 +35,7 @@ import {
   type BusMarkStatus,
 } from '@staff/features/attendant/bus-attendance';
 import { itemsForIdentity, useBoardingQueueStore } from '@staff/features/attendant/boarding-queue';
-import { formatClock } from '@staff/lib/dates';
+import { dateKey, formatClock } from '@staff/lib/dates';
 import { friendlyError, isNotFound } from '@staff/lib/errors';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -65,11 +65,12 @@ export function useAttendantBus() {
   });
 }
 
-export function useAttendantStudents() {
+export function useAttendantStudents(direction: BusDirection = 'pickup') {
   const { userId, schoolId } = useIdentity();
+  const date = dateKey(new Date());
   return useQuery({
-    queryKey: ['attendant', userId, schoolId, 'students'],
-    queryFn: () => roleDashboardsApi.attendantStudents(),
+    queryKey: ['attendant', userId, schoolId, 'students', direction, date],
+    queryFn: () => roleDashboardsApi.attendantStudents(direction, date),
     retry: false,
     enabled: Boolean(userId),
   });
@@ -176,7 +177,7 @@ export function MyBusView() {
               [
                 'Students',
                 students.data
-                  ? String(students.data.length)
+                  ? String(students.data.students.length)
                   : pickText(data, ['students', 'student_count']),
               ],
             ]
@@ -223,7 +224,7 @@ export function MyBusView() {
 export function BusStudentsView() {
   const students = useAttendantStudents();
   const [query, setQuery] = useState('');
-  const rows = searchStudents(students.data ?? [], query);
+  const rows = searchStudents(students.data?.students ?? [], query);
   const groups = groupByStop(rows, 'pickup');
 
   return (
@@ -324,7 +325,7 @@ const DROP_ACTIONS: { status: BusMark['status']; label: string }[] = [
 /**
  * Bus Attendance — the attendant's first screen. Morning Pickup and
  * afternoon Drop are separate lists with separate marks. One tap per
- * student, big counts, stop-wise groups, search, undo/correct, and an
+ * student, big counts, stop-wise groups, search, correct/undo-waiting, and an
  * honest pending-sync badge. Offline marks queue on this phone, bound
  * to this attendant + school + bus + trip, and sync when internet returns.
  */
@@ -339,7 +340,6 @@ export function BusAttendancePanel({
   const identity = useIdentity();
   const offline = useConnectivityStore((state) => state.offline);
   const bus = useAttendantBus();
-  const students = useAttendantStudents();
   const queryClient = useQueryClient();
   const queueItems = useBoardingQueueStore((state) => state.items);
   const hydrate = useBoardingQueueStore((state) => state.hydrate);
@@ -356,6 +356,7 @@ export function BusAttendancePanel({
   const autoDirectionSet = useRef(Boolean(initialDirection));
 
   const activeDirection = direction ?? defaultDirection(bus.data, new Date());
+  const students = useAttendantStudents(activeDirection);
 
   useEffect(() => {
     if (!autoDirectionSet.current && bus.data) {
@@ -400,7 +401,7 @@ export function BusAttendancePanel({
 
   const marks = useMemo(() => {
     const map = new Map<string, BusMark>();
-    for (const row of students.data ?? []) {
+    for (const row of students.data?.students ?? []) {
       const id = studentIdOf(row);
       if (!id) continue;
       const server = serverMark(row, activeDirection);
@@ -427,10 +428,27 @@ export function BusAttendancePanel({
     return map;
   }, [students.data, queuedHere, localMarks, activeDirection]);
 
-  const allStudents = students.data ?? [];
-  const counts = busCounts(allStudents, marks, activeDirection);
+  const allStudents = students.data?.students ?? [];
+  const localCounts = busCounts(allStudents, marks, activeDirection);
+  const serverCounts = students.data?.counts;
+  const hasLocalMarks =
+    queuedHere.length > 0 ||
+    Object.keys(localMarks).some((key) => key.startsWith(`${activeDirection}:`));
+  const counts =
+    serverCounts && !hasLocalMarks
+      ? {
+          total: serverCounts.total,
+          done: activeDirection === 'pickup' ? serverCounts.boarded : serverCounts.dropped,
+          absent: serverCounts.absent,
+          notBoarded: serverCounts.notBoarded,
+          remaining: serverCounts.remaining,
+        }
+      : localCounts;
   const visible = searchStudents(allStudents, query);
-  const groups = groupByStop(visible, activeDirection);
+  const groups =
+    !query.trim() && students.data && students.data.stops.length > 0
+      ? students.data.stops.map((stop) => ({ stop: stop.stopName, students: stop.students }))
+      : groupByStop(visible, activeDirection);
   const actions = activeDirection === 'pickup' ? PICKUP_ACTIONS : DROP_ACTIONS;
 
   const sendMark = async (row: Row, status: BusMarkStatus) => {
@@ -444,21 +462,27 @@ export function BusAttendancePanel({
     const recordedAt = new Date().toISOString();
     const clientId = `${identity.userId}-${id}-${activeDirection}-${recordedAt}`;
     const queuedItem = queuedHere.find((item) => item.studentId === id);
+    // Undo only works before sync: the backend has no undo status, so a
+    // synced mark is corrected with another status, never erased.
+    if (status === 'not_marked') {
+      if (queuedItem) await removeQueued(queuedItem.key);
+      setLocalMarks((prev) => ({
+        ...prev,
+        [`${activeDirection}:${id}`]: null,
+      }));
+      void queryClient.invalidateQueries({
+        queryKey: ['attendant', identity.userId],
+      });
+      setBusyId(null);
+      return;
+    }
+    const markStatus: BusMark['status'] = status;
     try {
-      // Undo of a mark that never left this phone: just drop it from the queue.
-      if (status === 'not_marked' && queuedItem && !current?.failed) {
-        await removeQueued(queuedItem.key);
-        setLocalMarks((prev) => ({
-          ...prev,
-          [`${activeDirection}:${id}`]: null,
-        }));
-        return;
-      }
       if (offline) throw new ApiError(0, 'offline', { code: 'network_error' });
       await roleDashboardsApi.postBoarding({
         studentId: id,
         direction: activeDirection,
-        status,
+        status: markStatus,
         busId: ids.busId,
         routeId: ids.routeId,
         tripId: ids.tripId,
@@ -472,16 +496,13 @@ export function BusAttendancePanel({
       if (queuedItem) await removeQueued(queuedItem.key);
       setLocalMarks((prev) => ({
         ...prev,
-        [`${activeDirection}:${id}`]:
-          status === 'not_marked'
-            ? null
-            : {
-                status,
-                recordedAt,
-                markedByName: identity.name,
-                pending: false,
-                failed: false,
-              },
+        [`${activeDirection}:${id}`]: {
+          status: markStatus,
+          recordedAt,
+          markedByName: identity.name,
+          pending: false,
+          failed: false,
+        },
       }));
       void queryClient.invalidateQueries({
         queryKey: ['attendant', identity.userId],
@@ -504,21 +525,18 @@ export function BusAttendancePanel({
           studentId: id,
           studentName: studentNameOf(row),
           direction: activeDirection,
-          status,
+          status: markStatus,
           recordedAt,
         });
         setLocalMarks((prev) => ({
           ...prev,
-          [`${activeDirection}:${id}`]:
-            status === 'not_marked'
-              ? null
-              : {
-                  status,
-                  recordedAt,
-                  markedByName: identity.name,
-                  pending: true,
-                  failed: false,
-                },
+          [`${activeDirection}:${id}`]: {
+            status: markStatus,
+            recordedAt,
+            markedByName: identity.name,
+            pending: true,
+            failed: false,
+          },
         }));
       } else {
         setError(friendlyError(markError));
@@ -820,10 +838,10 @@ export function BusAttendancePanel({
                         );
                       })}
                     </View>
-                    {mark ? (
+                    {mark?.pending ? (
                       <View style={{ marginTop: 8 }}>
                         <Button
-                          label="Undo mark"
+                          label="Undo waiting mark"
                           tone="outline"
                           height={44}
                           loading={busy}
@@ -844,7 +862,7 @@ export function BusAttendancePanel({
 
 /** Boarding / drop-off routes open the same Bus Attendance list on that side. */
 export function BoardingView({ mode }: { mode: 'boarded' | 'dropped' }) {
-  const students = useAttendantStudents();
+  const students = useAttendantStudents(mode === 'boarded' ? 'pickup' : 'drop');
   const bus = useAttendantBus();
   return (
     <Screen

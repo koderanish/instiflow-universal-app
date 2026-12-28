@@ -291,47 +291,99 @@ export const useBoardingQueueStore = create<BoardingQueueState>((set, get) => ({
     const skipped = get().items.length - mine.length;
     if (mine.length === 0) return { synced: 0, failed: 0, skipped };
 
-    const send =
-      submit ??
-      ((item: QueuedBoardingItem) =>
-        roleDashboardsApi.postBoarding({
-          studentId: item.studentId,
-          direction: item.direction,
-          status: item.status,
-          busId: item.busId,
-          routeId: item.routeId,
-          tripId: item.tripId,
-          stopId: item.stopId,
-          stopName: item.stopName,
-          markedByUserId: item.userId,
-          markedByName: item.markedByName,
-          clientId: item.clientId,
-          recordedAt: item.recordedAt,
-        }));
+    const toInput = (item: QueuedBoardingItem) => ({
+      studentId: item.studentId,
+      direction: item.direction,
+      status: item.status,
+      busId: item.busId,
+      routeId: item.routeId,
+      tripId: item.tripId,
+      stopId: item.stopId,
+      stopName: item.stopName,
+      markedByUserId: item.userId,
+      markedByName: item.markedByName,
+      clientId: item.clientId,
+      recordedAt: item.recordedAt,
+    });
+
+    const keepFailed = async (item: QueuedBoardingItem, message: string) => {
+      const updated: QueuedBoardingItem = {
+        ...item,
+        attempts: item.attempts + 1,
+        lastError: message,
+      };
+      const nextItems = get().items.map((x) => (x.key === item.key ? updated : x));
+      set({ items: nextItems });
+      await writeRaw(storageKey(item.key), JSON.stringify(updated));
+      await writeIndex(nextItems.map((x) => x.key));
+    };
 
     set({ syncing: true });
     let synced = 0;
     let failed = 0;
     try {
-      for (const item of mine) {
+      if (submit) {
+        // Test seam: one mark at a time.
+        for (const item of mine) {
+          try {
+            await submit(item);
+            synced += 1;
+            await get().remove(item.key);
+          } catch (error) {
+            failed += 1;
+            if (isConnectivityFailure(error)) break;
+            await keepFailed(item, friendlyError(error, 'School server did not accept this mark.'));
+          }
+        }
+        return { synced, failed, skipped };
+      }
+
+      // Backend batch sync (max 200): accepted and duplicate marks leave
+      // the queue; rejected marks stay, shown with the server's reason.
+      for (let start = 0; start < mine.length; start += 200) {
+        const chunk = mine.slice(start, start + 200);
+        let results;
         try {
-          await send(item);
-          synced += 1;
-          await get().remove(item.key);
+          results = await roleDashboardsApi.postBoardingSync(chunk.map(toInput));
         } catch (error) {
-          failed += 1;
-          if (isConnectivityFailure(error)) break;
-          // Server rejected this mark: keep it as failed with the reason
-          // so the attendant can retry or discard — never drop it silently.
-          const updated: QueuedBoardingItem = {
-            ...item,
-            attempts: item.attempts + 1,
-            lastError: friendlyError(error, 'School server did not accept this mark.'),
-          };
-          const nextItems = get().items.map((x) => (x.key === item.key ? updated : x));
-          set({ items: nextItems });
-          await writeRaw(storageKey(item.key), JSON.stringify(updated));
-          await writeIndex(nextItems.map((x) => x.key));
+          if (isConnectivityFailure(error)) {
+            failed += chunk.length;
+            break;
+          }
+          if (error instanceof ApiError && error.status === 404) {
+            // Older backend without the sync endpoint: send one by one.
+            for (const item of chunk) {
+              try {
+                await roleDashboardsApi.postBoarding(toInput(item));
+                synced += 1;
+                await get().remove(item.key);
+              } catch (singleError) {
+                failed += 1;
+                if (isConnectivityFailure(singleError)) break;
+                await keepFailed(
+                  item,
+                  friendlyError(singleError, 'School server did not accept this mark.'),
+                );
+              }
+            }
+            continue;
+          }
+          failed += chunk.length;
+          for (const item of chunk) {
+            await keepFailed(item, friendlyError(error, 'School server did not accept this mark.'));
+          }
+          continue;
+        }
+        const byClientId = new Map(results.map((r) => [r.clientId, r]));
+        for (const item of chunk) {
+          const result = byClientId.get(item.clientId);
+          if (result && result.outcome !== 'rejected') {
+            synced += 1;
+            await get().remove(item.key);
+          } else {
+            failed += 1;
+            await keepFailed(item, result?.error ?? 'School server did not accept this mark.');
+          }
         }
       }
       return { synced, failed, skipped };

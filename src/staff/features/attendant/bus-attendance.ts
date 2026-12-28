@@ -7,7 +7,8 @@ import { pickText, type Row } from '@staff/api/services/role-dashboards.service'
  * Admin Panel today view can show pickup and drop separately:
  * - pickup (morning): boarded / not_boarded / absent
  * - drop (afternoon): dropped / not_boarded / absent
- * `not_marked` is only sent when the attendant undoes a mark.
+ * `not_marked` is never sent: the backend has no undo status, a synced
+ * mark is corrected to another status instead.
  * This is student bus attendance — not classroom attendance and not the
  * attendant's own staff QR attendance.
  */
@@ -125,7 +126,9 @@ export function serverMark(row: Row, direction: BusDirection): BusMark | null {
   const specific =
     direction === 'pickup'
       ? pickText(row, ['pickup_status', 'boarding_status', 'boarded_status'])
-      : pickText(row, ['drop_status', 'dropoff_status', 'drop_off_status']);
+      : // Backend drop_status is dropped|not_marked only; the raw mark
+        // (absent / not_boarded) lives in drop_status_raw.
+        pickText(row, ['drop_status_raw', 'drop_status', 'dropoff_status', 'drop_off_status']);
   const status = statusForDirection(
     normalizeMarkStatus(specific ?? pickText(row, ['status', 'attendance_status'])),
     direction,
@@ -136,8 +139,8 @@ export function serverMark(row: Row, direction: BusDirection): BusMark | null {
     recordedAt: pickText(
       row,
       direction === 'pickup'
-        ? ['pickup_at', 'boarded_at', 'marked_at', 'recorded_at']
-        : ['drop_at', 'dropped_at', 'marked_at', 'recorded_at'],
+        ? ['pickup_time', 'picked_up_at', 'pickup_at', 'boarded_at', 'marked_at', 'recorded_at']
+        : ['drop_time', 'dropped_off_at', 'drop_at', 'dropped_at', 'marked_at', 'recorded_at'],
     ),
     markedByName: pickText(row, ['marked_by_name', 'marked_by', 'attendant_name']),
     pending: false,

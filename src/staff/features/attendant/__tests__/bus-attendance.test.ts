@@ -33,6 +33,14 @@ describe('bus attendance model', () => {
     // A lone morning status must not read as dropped in the afternoon.
     expect(serverMark({ student_id: '1', status: 'boarded' }, 'drop')).toBeNull();
     expect(serverMark({ student_id: '1', status: 'absent' }, 'drop')?.status).toBe('absent');
+    // Backend drop_status is dropped|not_marked; raw absent/not_boarded wins.
+    expect(
+      serverMark({ student_id: '1', drop_status: 'not_marked', drop_status_raw: 'absent' }, 'drop')
+        ?.status,
+    ).toBe('absent');
+    expect(
+      serverMark({ student_id: '1', status: 'waiting', pickup_status: 'not_marked' }, 'pickup'),
+    ).toBeNull();
   });
 
   it('opens Pickup in the morning and Drop in the afternoon unless the trip says otherwise', () => {
