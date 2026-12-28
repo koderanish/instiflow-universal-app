@@ -2,6 +2,8 @@ import { StyleSheet, View } from 'react-native';
 import type { Href } from 'expo-router';
 
 import { ModuleHub } from '@admin/components/module-hub';
+import { usePreviewStore } from '@admin/preview-store';
+import { getAvailableRoles } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -11,13 +13,42 @@ import { spacing } from '@teacher/theme';
 export default function AdminMoreTab() {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
-  const availableRoles = useAuthStore((state) => state.activeRole);
+  const activeRole = useAuthStore((state) => state.activeRole);
+  const exitPreview = usePreviewStore((state) => state.exitPreview);
+  const isAdmin = getAvailableRoles(user).includes('admin');
 
   return (
     <ModuleHub
       title="More"
-      subtitle="School, academics, people, finance, transport, chat, reports."
+      subtitle={
+        isAdmin
+          ? 'School, academics, people, finance, transport, chat, reports.'
+          : 'Modules your access allows.'
+      }
       links={[
+        ...(isAdmin
+          ? [
+              {
+                label: 'Role preview',
+                subtitle: 'See Teacher, Driver, Attendant, Support or custom menu',
+                icon: 'eye-outline' as const,
+                href: '/admin/(app)/preview' as Href,
+              },
+            ]
+          : []),
+        {
+          label: 'My QR',
+          subtitle: 'Your staff QR for gate attendance',
+          icon: 'qr-code-outline',
+          href: '/admin/(app)/my-qr' as Href,
+        },
+        {
+          label: 'Scan staff QR',
+          subtitle: 'Mark staff attendance by scanning',
+          icon: 'scan-outline',
+          href: '/admin/(app)/scan-staff' as Href,
+          permissions: ['staff_attendance.scan'],
+        },
         {
           label: 'Change password',
           subtitle: 'Update your sign-in password',
@@ -32,10 +63,18 @@ export default function AdminMoreTab() {
           </Text>
           <Text variant="caption" numberOfLines={2}>
             {user?.email ?? ''}
-            {availableRoles ? ` · ${availableRoles}` : ''}
+            {activeRole ? ` · ${activeRole}` : ''}
           </Text>
           <View style={styles.logout}>
-            <Button label="Sign out" variant="secondary" fullWidth onPress={() => void logout()} />
+            <Button
+              label="Sign out"
+              variant="secondary"
+              fullWidth
+              onPress={() => {
+                exitPreview();
+                void logout();
+              }}
+            />
           </View>
         </Card>
       }

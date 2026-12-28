@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { fetchObject, fetchRows, formatCount, formatMoney, pickNumber } from '@admin/api';
 import type { IoniconName } from '@admin/modules';
+import { hasAnyPermission } from '@shared/auth/permissions';
+import { getAvailableRoles } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { Card } from '@teacher/components/ui/card';
 import { Screen } from '@teacher/components/ui/screen';
@@ -22,13 +24,34 @@ interface QuickAction {
   label: string;
   icon: IoniconName;
   href: Href;
+  permissions: readonly string[];
 }
 
 const QUICK_ACTIONS: readonly QuickAction[] = [
-  { label: 'New admission', icon: 'person-add-outline', href: '/admin/(app)/admission' as Href },
-  { label: 'Collect fees', icon: 'cash-outline', href: '/admin/(app)/collect' as Href },
-  { label: 'Leave approvals', icon: 'calendar-outline', href: '/admin/(app)/module/leave' as Href },
-  { label: 'Send update', icon: 'megaphone-outline', href: '/admin/(app)/send-update' as Href },
+  {
+    label: 'New admission',
+    icon: 'person-add-outline',
+    href: '/admin/(app)/admission' as Href,
+    permissions: ['students.create', 'admissions.create', 'students.manage'],
+  },
+  {
+    label: 'Collect fees',
+    icon: 'cash-outline',
+    href: '/admin/(app)/collect' as Href,
+    permissions: ['finance.collect', 'finance.manage', 'finance.edit'],
+  },
+  {
+    label: 'Leave approvals',
+    icon: 'calendar-outline',
+    href: '/admin/(app)/module/leave' as Href,
+    permissions: ['staff.leave'],
+  },
+  {
+    label: 'Send update',
+    icon: 'megaphone-outline',
+    href: '/admin/(app)/send-update' as Href,
+    permissions: ['communication.send', 'communication.manage', 'communication.create'],
+  },
 ];
 
 /** Admin Today: whole-school numbers, what needs attention, one-tap work. */
@@ -40,13 +63,22 @@ export default function AdminTodayScreen() {
   const firstName = user?.full_name?.split(' ')[0] ?? 'Admin';
   const schoolName = user?.institution?.name ?? 'Your school';
 
+  const canDashboard = hasAnyPermission(user, [
+    'dashboard.view',
+    'students.view',
+    'finance.view',
+    'attendance.view',
+    'staff.view',
+  ]);
   const dashboard = useQuery({
     queryKey: ['admin', 'dashboard'],
     queryFn: () => fetchObject('/dashboard'),
+    enabled: canDashboard,
   });
   const pendingLeave = useQuery({
     queryKey: ['admin', 'leave', 'pending-count'],
     queryFn: () => fetchRows('/leave-requests', { type: 'staff', status: 'pending', limit: 100 }),
+    enabled: hasAnyPermission(user, ['staff.leave']),
   });
 
   const stats = dashboard.data ?? {};
@@ -71,44 +103,60 @@ export default function AdminTodayScreen() {
     pickNumber(needsAttention, ['pending_leave_count']) ??
     (pendingLeave.isPending ? null : (pendingLeave.data?.length ?? 0));
 
-  const statCards: { label: string; value: string; icon: IoniconName; href: Href }[] = [
+  const allStatCards: {
+    label: string;
+    value: string;
+    icon: IoniconName;
+    href: Href;
+    permissions: readonly string[];
+  }[] = [
     {
       label: 'Students',
+      permissions: ['students.view'],
       value: formatCount(students),
       icon: 'people-outline',
       href: '/admin/(app)/(tabs)/students' as Href,
     },
     {
       label: 'Staff',
+      permissions: ['staff.view'],
       value: formatCount(staff),
       icon: 'briefcase-outline',
       href: '/admin/(app)/module/staff' as Href,
     },
     {
       label: 'Present today',
+      permissions: ['attendance.view'],
       value: formatCount(presentToday),
       icon: 'checkmark-circle-outline',
       href: '/admin/(app)/module/attendance' as Href,
     },
     {
       label: 'Fees collected',
+      permissions: ['finance.view'],
       value: formatMoney(feesCollected),
       icon: 'wallet-outline',
       href: '/admin/(app)/(tabs)/finance' as Href,
     },
     {
       label: 'Fees pending',
+      permissions: ['finance.view'],
       value: formatMoney(feesPending),
       icon: 'alert-circle-outline',
       href: '/admin/(app)/module/dues' as Href,
     },
     {
       label: 'Leave pending',
+      permissions: ['staff.leave'],
       value: leavePendingCount === null ? '…' : formatCount(leavePendingCount),
       icon: 'calendar-outline',
       href: '/admin/(app)/module/leave' as Href,
     },
   ];
+
+  const statCards = allStatCards.filter((card) => hasAnyPermission(user, card.permissions));
+  const quickActions = QUICK_ACTIONS.filter((action) => hasAnyPermission(user, action.permissions));
+  const isAdmin = getAvailableRoles(user).includes('admin');
 
   return (
     <Screen
@@ -125,7 +173,11 @@ export default function AdminTodayScreen() {
         <Text variant="display" numberOfLines={2}>
           {greeting(nowIST().hour)}, {firstName}
         </Text>
-        <Text variant="caption">Whole school, one place.</Text>
+        {isAdmin ? (
+          <Text variant="caption">Whole school, one place.</Text>
+        ) : (
+          <Text variant="caption">Your modules, as per your access.</Text>
+        )}
       </View>
 
       {dashboard.isError ? (
@@ -164,11 +216,13 @@ export default function AdminTodayScreen() {
         ))}
       </View>
 
-      <Text variant="title" style={styles.sectionTitle}>
-        Quick work
-      </Text>
+      {quickActions.length > 0 ? (
+        <Text variant="title" style={styles.sectionTitle}>
+          Quick work
+        </Text>
+      ) : null}
       <View style={styles.grid}>
-        {QUICK_ACTIONS.map((action) => (
+        {quickActions.map((action) => (
           <Pressable
             key={action.label}
             accessibilityRole="button"

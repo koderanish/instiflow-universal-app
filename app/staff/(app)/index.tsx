@@ -4,12 +4,31 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import { AppText, BrandRow, Button, Card, Chip, ErrorBanner, IconTile, Loading, Row } from '@staff/components/ui';
+import {
+  AppText,
+  BrandRow,
+  Button,
+  Card,
+  Chip,
+  ErrorBanner,
+  IconTile,
+  Loading,
+  Row,
+} from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
-import { useActiveTrip, useMyAttendance, useMyDuties, useMyDutyWallet, useMyRoute } from '@staff/features/staff/hooks';
+import {
+  useActiveTrip,
+  useMyAttendance,
+  useMyDuties,
+  useMyDutyWallet,
+  useMyRoute,
+} from '@staff/features/staff/hooks';
 import { firstName, formatClock, greeting, longDate } from '@staff/lib/dates';
 import { friendlyError, isNotFound } from '@staff/lib/errors';
-import { isDriver, roleLabel } from '@staff/lib/roles';
+import { RoleMenu, RoleMenuTitle, type RoleMenuItem } from '@staff/components/role-menu';
+import { isBusAttendant, isDriver, isSupportStaff, roleLabel } from '@staff/lib/roles';
+import { hasPermission } from '@shared/auth/permissions';
+import { supportDesignationLabel } from '@shared/auth/roles';
 import { summarize } from '@staff/lib/summary';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -19,14 +38,21 @@ import { fonts, useTheme } from '@staff/theme';
 
 const START_ERRORS = {
   unsupported: 'Trips can only be started from the phone app.',
-  foreground_denied: 'Location permission is needed to share the bus. Allow it in Settings and try again.',
-  background_denied: 'Choose "Allow all the time" for location, so the bus stays visible with the screen off.',
+  foreground_denied:
+    'Location permission is needed to share the bus. Allow it in Settings and try again.',
+  background_denied:
+    'Choose "Allow all the time" for location, so the bus stays visible with the screen off.',
   failed: 'Could not start the trip. Please try again.',
 } as const;
 
 function CheckInCard() {
   const attendance = useMyAttendance();
-  if (attendance.isLoading) return <Card><Loading /></Card>;
+  if (attendance.isLoading)
+    return (
+      <Card>
+        <Loading />
+      </Card>
+    );
   if (attendance.isError) {
     const unlinked = isNotFound(attendance.error);
     return (
@@ -34,9 +60,13 @@ function CheckInCard() {
         <Row>
           <IconTile name="alert-circle" tone="bad" />
           <View style={{ flex: 1 }}>
-            <AppText variant="heading">{unlinked ? 'Attendance not set up' : 'Could not load'}</AppText>
+            <AppText variant="heading">
+              {unlinked ? 'Attendance not set up' : 'Could not load'}
+            </AppText>
             <AppText variant="caption" style={{ marginTop: 2 }}>
-              {unlinked ? friendlyError(attendance.error) : 'Pull down or reopen the app to try again.'}
+              {unlinked
+                ? friendlyError(attendance.error)
+                : 'Pull down or reopen the app to try again.'}
             </AppText>
           </View>
         </Row>
@@ -50,9 +80,15 @@ function CheckInCard() {
       <Row>
         <IconTile name={done ? 'checkmark' : 'time'} tone={done ? 'good' : 'accent'} />
         <View style={{ flex: 1 }}>
-          <AppText variant="heading">{done ? `Checked in at ${formatClock(today?.check_in)}` : 'Not checked in yet'}</AppText>
+          <AppText variant="heading">
+            {done ? `Checked in at ${formatClock(today?.check_in)}` : 'Not checked in yet'}
+          </AppText>
           <AppText variant="caption" style={{ marginTop: 2 }}>
-            {today?.check_out ? `Checked out at ${formatClock(today.check_out)}` : done ? 'Scan again at the gate when you leave' : 'Scan the gate QR when you arrive'}
+            {today?.check_out
+              ? `Checked out at ${formatClock(today.check_out)}`
+              : done
+                ? 'Scan again at the gate when you leave'
+                : 'Scan the gate QR when you arrive'}
           </AppText>
         </View>
       </Row>
@@ -79,7 +115,9 @@ function DriverRoute() {
         if (!cancelled && last) {
           setFallbackPos({ lat: last.coords.latitude, lng: last.coords.longitude });
         }
-        const cur = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        const cur = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
         if (!cancelled && cur) {
           setFallbackPos({ lat: cur.coords.latitude, lng: cur.coords.longitude });
         }
@@ -92,13 +130,22 @@ function DriverRoute() {
     };
   }, [trip?.last]);
 
-  if (route.isLoading) return <Card><Loading /></Card>;
+  if (route.isLoading)
+    return (
+      <Card>
+        <Loading />
+      </Card>
+    );
   if (route.isError || !route.data) {
     return (
       <Card>
-        <AppText variant="heading">{isNotFound(route.error) ? 'No route assigned yet' : 'Could not load your route'}</AppText>
+        <AppText variant="heading">
+          {isNotFound(route.error) ? 'No route assigned yet' : 'Could not load your route'}
+        </AppText>
         <AppText variant="caption" style={{ marginTop: 4 }}>
-          {isNotFound(route.error) ? 'Ask the school admin to assign you a route.' : friendlyError(route.error)}
+          {isNotFound(route.error)
+            ? 'Ask the school admin to assign you a route.'
+            : friendlyError(route.error)}
         </AppText>
       </Card>
     );
@@ -133,12 +180,23 @@ function DriverRoute() {
           {r.name}
         </AppText>
         <AppText muted>
-          {[r.vehicle, stops.length ? `${stops.length} stops` : null, `${r.students} students`].filter(Boolean).join(' · ')}
+          {[r.vehicle, stops.length ? `${stops.length} stops` : null, `${r.students} students`]
+            .filter(Boolean)
+            .join(' · ')}
         </AppText>
-        {error ? <View style={{ marginTop: 10 }}><ErrorBanner message={error} /></View> : null}
+        {error ? (
+          <View style={{ marginTop: 10 }}>
+            <ErrorBanner message={error} />
+          </View>
+        ) : null}
         <View style={{ marginTop: 16, gap: 12 }}>
           {trip ? (
-            <Button label="Resume trip" icon="play" height={64} onPress={() => router.push('/staff/trip')} />
+            <Button
+              label="Resume trip"
+              icon="play"
+              height={64}
+              onPress={() => router.push('/staff/trip')}
+            />
           ) : (
             <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
           )}
@@ -167,18 +225,29 @@ function DriverRoute() {
               driverPos && stop.lat != null && stop.lng != null
                 ? haversineKm(driverPos, { lat: stop.lat, lng: stop.lng })
                 : null;
-            const distLabel =
-              isDeparted
-                ? 'Left'
-                : isArrived
+            const distLabel = isDeparted
+              ? 'Left'
+              : isArrived
                 ? 'At stop'
                 : distKm != null
-                ? formatStopDistance(distKm)
-                : stop.lat != null && stop.lng != null
-                ? 'Start trip for distance'
-                : 'No GPS pin';
-            const circleBg = showBus ? colors.accent : isDeparted ? colors.goodBg : isNext ? colors.accentTint : colors.border;
-            const circleFg = showBus ? colors.onAccent : isDeparted ? colors.goodFg : isNext ? colors.accentInk : colors.muted;
+                  ? formatStopDistance(distKm)
+                  : stop.lat != null && stop.lng != null
+                    ? 'Start trip for distance'
+                    : 'No GPS pin';
+            const circleBg = showBus
+              ? colors.accent
+              : isDeparted
+                ? colors.goodBg
+                : isNext
+                  ? colors.accentTint
+                  : colors.border;
+            const circleFg = showBus
+              ? colors.onAccent
+              : isDeparted
+                ? colors.goodFg
+                : isNext
+                  ? colors.accentInk
+                  : colors.muted;
             return (
               <Row
                 key={stop.id}
@@ -230,7 +299,9 @@ function DriverRoute() {
                       ) : isDeparted ? (
                         <Ionicons name="checkmark" size={15} color={circleFg} />
                       ) : (
-                        <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>{ix + 1}</AppText>
+                        <AppText style={{ fontSize: 12, fontFamily: fonts.bold, color: circleFg }}>
+                          {ix + 1}
+                        </AppText>
                       )}
                     </View>
                   </View>
@@ -239,7 +310,8 @@ function DriverRoute() {
                       {stop.name}
                     </AppText>
                     <AppText variant="caption" numberOfLines={1} style={{ marginTop: 1 }}>
-                      {[stop.arrivalTime, stop.landmark].filter(Boolean).join(' · ') || 'Scheduled stop'}
+                      {[stop.arrivalTime, stop.landmark].filter(Boolean).join(' · ') ||
+                        'Scheduled stop'}
                     </AppText>
                   </View>
                 </Row>
@@ -255,7 +327,12 @@ function DriverRoute() {
                     style={{
                       fontSize: 12,
                       fontFamily: fonts.semibold,
-                      color: isDeparted || (distKm != null && distKm <= 0.2) ? colors.goodFg : distKm != null ? colors.accentInk : colors.muted,
+                      color:
+                        isDeparted || (distKm != null && distKm <= 0.2)
+                          ? colors.goodFg
+                          : distKm != null
+                            ? colors.accentInk
+                            : colors.muted,
                     }}
                   >
                     {distLabel}
@@ -285,9 +362,30 @@ function StaffSummary() {
       <AppText variant="label">This month</AppText>
       <Row style={{ marginTop: 12, gap: 10 }}>
         {tiles.map((t) => (
-          <View key={t.label} style={{ flex: 1, backgroundColor: t.bg, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 12 }}>
-            <AppText style={{ fontSize: 22, lineHeight: 28, color: t.fg, fontFamily: 'HankenGrotesk_700Bold' }}>{t.n}</AppText>
-            <AppText variant="caption" style={{ color: t.fg, fontFamily: 'HankenGrotesk_600SemiBold' }}>
+          <View
+            key={t.label}
+            style={{
+              flex: 1,
+              backgroundColor: t.bg,
+              borderRadius: 20,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+            }}
+          >
+            <AppText
+              style={{
+                fontSize: 22,
+                lineHeight: 28,
+                color: t.fg,
+                fontFamily: 'HankenGrotesk_700Bold',
+              }}
+            >
+              {t.n}
+            </AppText>
+            <AppText
+              variant="caption"
+              style={{ color: t.fg, fontFamily: 'HankenGrotesk_600SemiBold' }}
+            >
               {t.label}
             </AppText>
           </View>
@@ -299,7 +397,9 @@ function StaffSummary() {
 
 function DutiesPreviewCard() {
   const duties = useMyDuties();
-  const active = (duties.data ?? []).filter((d) => d.status === 'assigned' || d.status === 'accepted');
+  const active = (duties.data ?? []).filter(
+    (d) => d.status === 'assigned' || d.status === 'accepted',
+  );
   const next = active[0];
   if (!next) return null;
   const pendingCount = active.filter((d) => d.status === 'assigned').length;
@@ -319,13 +419,20 @@ function DutiesPreviewCard() {
                 {next.duty_label || next.duty_type}
               </AppText>
               <AppText variant="caption" style={{ marginTop: 2 }} numberOfLines={1}>
-                {[next.duty_date, next.location, active.length > 1 ? `+${active.length - 1} more` : null]
+                {[
+                  next.duty_date,
+                  next.location,
+                  active.length > 1 ? `+${active.length - 1} more` : null,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </AppText>
             </View>
           </Row>
-          <Chip label={pendingCount > 0 ? `${pendingCount} new` : `${active.length} active`} tone={pendingCount > 0 ? 'warn' : 'neutral'} />
+          <Chip
+            label={pendingCount > 0 ? `${pendingCount} new` : `${active.length} active`}
+            tone={pendingCount > 0 ? 'warn' : 'neutral'}
+          />
         </Row>
       </PressableScale>
     </Card>
@@ -336,13 +443,20 @@ export default function TodayScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const driver = isDriver(user);
+  const attendant = isBusAttendant(user);
+  const support = isSupportStaff(user);
+  const canScanStaff = hasPermission(user, 'staff_attendance.scan');
   const now = new Date();
   const attendance = useMyAttendance();
   const route = useMyRoute(driver);
   const duties = useMyDuties();
   const wallet = useMyDutyWallet();
   const name = firstName(attendance.data?.employee.name ?? user?.full_name);
-  const refreshing = attendance.isRefetching || duties.isRefetching || wallet.isRefetching || (driver && route.isRefetching);
+  const refreshing =
+    attendance.isRefetching ||
+    duties.isRefetching ||
+    wallet.isRefetching ||
+    (driver && route.isRefetching);
   const walletBalance = Number(wallet.data?.pending_payout ?? 0);
 
   const onRefresh = () => {
@@ -373,7 +487,14 @@ export default function TodayScreen() {
             }}
           >
             <Ionicons name="wallet" size={15} color={colors.accentInk} />
-            <AppText style={{ fontSize: 13, lineHeight: 17, fontFamily: fonts.bold, color: colors.accentInk }}>
+            <AppText
+              style={{
+                fontSize: 13,
+                lineHeight: 17,
+                fontFamily: fonts.bold,
+                color: colors.accentInk,
+              }}
+            >
               ₹{walletBalance.toLocaleString('en-IN')}
             </AppText>
           </PressableScale>
@@ -388,13 +509,149 @@ export default function TodayScreen() {
         </AppText>
         {!driver ? (
           <View style={{ flexDirection: 'row', marginTop: 10 }}>
-            <Chip label={attendance.data?.employee.designation ?? roleLabel(user)} />
+            <Chip
+              label={
+                support
+                  ? supportDesignationLabel(user)
+                  : (attendance.data?.employee.designation ?? roleLabel(user))
+              }
+            />
           </View>
         ) : null}
       </View>
       <CheckInCard />
       <DutiesPreviewCard />
-      {driver ? <DriverRoute /> : <><Button label="Scan gate QR" icon="scan" onPress={() => router.push('/staff/attendance')} /><StaffSummary /></>}
+      {driver ? (
+        <DriverRoute />
+      ) : (
+        <>
+          <Button
+            label="Scan gate QR"
+            icon="scan"
+            onPress={() => router.push('/staff/attendance')}
+          />
+          <StaffSummary />
+        </>
+      )}
+      {attendant ? (
+        <>
+          <RoleMenuTitle>Bus attendant</RoleMenuTitle>
+          <RoleMenu
+            items={
+              [
+                {
+                  label: 'My Bus',
+                  subtitle: 'Bus, route and driver',
+                  icon: 'bus-outline',
+                  href: '/staff/my-bus',
+                },
+                {
+                  label: 'Students',
+                  subtitle: 'Students on this bus',
+                  icon: 'people-outline',
+                  href: '/staff/bus-students',
+                },
+                {
+                  label: 'Boarding',
+                  subtitle: 'Mark students on the bus',
+                  icon: 'log-in-outline',
+                  href: '/staff/boarding',
+                },
+                {
+                  label: 'Drop-off',
+                  subtitle: 'Mark students dropped',
+                  icon: 'log-out-outline',
+                  href: '/staff/drop-off',
+                },
+                {
+                  label: 'Safety Report',
+                  subtitle: 'Report a safety issue',
+                  icon: 'shield-outline',
+                  href: '/staff/safety-report',
+                },
+              ] as RoleMenuItem[]
+            }
+          />
+        </>
+      ) : null}
+      {support ? (
+        <>
+          <RoleMenuTitle>{supportDesignationLabel(user)}</RoleMenuTitle>
+          <RoleMenu
+            items={
+              [
+                {
+                  label: 'My Duties',
+                  subtitle: 'Duties for today',
+                  icon: 'clipboard-outline',
+                  href: '/staff/my-duties',
+                },
+                {
+                  label: 'Tasks',
+                  subtitle: 'Assigned work and status',
+                  icon: 'checkmark-circle-outline',
+                  href: '/staff/support-tasks',
+                },
+                {
+                  label: 'Reports',
+                  subtitle: 'Report a problem in school',
+                  icon: 'flag-outline',
+                  href: '/staff/support-reports',
+                },
+                {
+                  label: 'Profile / QR',
+                  subtitle: 'Pay and your staff QR',
+                  icon: 'qr-code-outline',
+                  href: '/staff/my-qr',
+                },
+              ] as RoleMenuItem[]
+            }
+          />
+        </>
+      ) : null}
+      {driver ? (
+        <>
+          <RoleMenuTitle>Driver</RoleMenuTitle>
+          <RoleMenu
+            items={
+              [
+                {
+                  label: 'Vehicle Issues',
+                  subtitle: 'Report a bus problem',
+                  icon: 'construct-outline',
+                  href: '/staff/vehicle-issues',
+                },
+                {
+                  label: 'Emergency Contacts',
+                  subtitle: 'School and transport contacts',
+                  icon: 'call-outline',
+                  href: '/staff/emergency-contacts',
+                },
+                {
+                  label: 'Safety Report',
+                  subtitle: 'Report a safety issue',
+                  icon: 'shield-outline',
+                  href: '/staff/safety-report',
+                },
+              ] as RoleMenuItem[]
+            }
+          />
+        </>
+      ) : null}
+      {canScanStaff ? (
+        <RoleMenu
+          items={
+            [
+              {
+                label: 'Scan staff QR',
+                subtitle: 'Mark staff attendance by scanning',
+                icon: 'scan-outline',
+                href: '/staff/scan-staff',
+              },
+            ] as RoleMenuItem[]
+          }
+        />
+      ) : null}
     </Screen>
   );
 }

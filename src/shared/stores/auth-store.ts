@@ -14,7 +14,7 @@ import { currentT } from '@teacher/i18n';
 import { queryClient as teacherQueryClient } from '@teacher/lib/query-client';
 import type { AuthUser, LoginCredentials, LoginResponse } from '@teacher/types/auth';
 
-import { getAvailableRoles, type AppRole } from '../auth/roles';
+import { getAvailableRoles, isAppRole, type AppRole } from '../auth/roles';
 import { SHARED_STORAGE_KEYS } from '../constants/storage-keys';
 
 export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'unauthenticated';
@@ -95,7 +95,9 @@ async function persistActiveRole(role: AppRole): Promise<void> {
     getWebSessionStorage()?.setItem(SHARED_STORAGE_KEYS.activeRole, role);
     return;
   }
-  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.activeRole, role, SECURE_STORE_OPTIONS).catch(() => undefined);
+  await SecureStore.setItemAsync(SHARED_STORAGE_KEYS.activeRole, role, SECURE_STORE_OPTIONS).catch(
+    () => undefined,
+  );
 }
 
 async function clearPersistedActiveRole(): Promise<void> {
@@ -111,7 +113,7 @@ async function readPersistedActiveRole(): Promise<AppRole | null> {
     const raw = isWeb
       ? (getWebSessionStorage()?.getItem(SHARED_STORAGE_KEYS.activeRole) ?? null)
       : await SecureStore.getItemAsync(SHARED_STORAGE_KEYS.activeRole);
-    return raw === 'admin' || raw === 'teacher' || raw === 'parent' || raw === 'staff' ? raw : null;
+    return isAppRole(raw) ? raw : null;
   } catch {
     return null;
   }
@@ -320,9 +322,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const activeRole = get().activeRole;
     set({ status: 'unauthenticated', user: null, activeRole: null });
     if (activeRole === 'teacher') {
-      void import('@teacher/notifications/service').then(({ unregisterPush }) => unregisterPush()).catch(() => undefined);
+      void import('@teacher/notifications/service')
+        .then(({ unregisterPush }) => unregisterPush())
+        .catch(() => undefined);
     } else if (activeRole === 'parent') {
-      void import('@parent/notifications/service').then(({ unregisterPush }) => unregisterPush()).catch(() => undefined);
+      void import('@parent/notifications/service')
+        .then(({ unregisterPush }) => unregisterPush())
+        .catch(() => undefined);
     }
     void wipeLocalSession();
     void import('@staff/tracking/trip').then(({ stopTrip }) => stopTrip()).catch(() => undefined);

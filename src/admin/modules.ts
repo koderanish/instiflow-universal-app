@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
 import type { Ionicons } from '@expo/vector-icons';
 
+import { canAccessModule, type AuthLike } from '@shared/auth/permissions';
+
 export type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 /**
@@ -9,10 +11,10 @@ export type IoniconName = ComponentProps<typeof Ionicons>['name'];
  * Reports. The More tab is the only full menu; Today shows numbers and
  * quick work only, so nothing is listed twice.
  *
- * Admin sees everything. Each entry carries the permission key that will
- * gate it when RBAC narrowing lands for other roles (accountant, clerk,
- * custom roles): the same registry will drive their menus, with entries
- * filtered by `effective_permissions` instead of a second hand-built menu.
+ * Admin sees everything. Each entry carries the permission key that gates
+ * it for other roles (principal, accountant, clerk, custom roles): the same
+ * registry drives their menus, filtered by `effective_permissions` and the
+ * school's bought modules instead of a second hand-built menu.
  */
 
 export interface AdminField {
@@ -470,4 +472,28 @@ export const ADMIN_GROUPS: readonly AdminModule['group'][] = [
 /** Modules of one group, in registry order. */
 export function modulesInGroup(group: AdminModule['group']): readonly AdminModule[] {
   return ADMIN_MODULES.filter((entry) => entry.group === group);
+}
+
+/** Modules this account may open (admin: all; office roles: permission-filtered). */
+export function visibleModules(user: AuthLike | null | undefined): readonly AdminModule[] {
+  if (!user) return [];
+  return ADMIN_MODULES.filter((entry) => canAccessModule(user, entry));
+}
+
+export function canOpenModule(user: AuthLike | null | undefined, key: string | undefined): boolean {
+  const entry = moduleByKey(key);
+  return !!entry && !!user && canAccessModule(user, entry);
+}
+
+/** Groups that still have at least one visible module, in menu order. */
+export function visibleGroups(user: AuthLike | null | undefined): readonly AdminModule['group'][] {
+  const visible = visibleModules(user);
+  return ADMIN_GROUPS.filter((group) => visible.some((entry) => entry.group === group));
+}
+
+export function visibleModulesInGroup(
+  user: AuthLike | null | undefined,
+  group: AdminModule['group'],
+): readonly AdminModule[] {
+  return visibleModules(user).filter((entry) => entry.group === group);
 }

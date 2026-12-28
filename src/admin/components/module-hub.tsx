@@ -2,7 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { ADMIN_GROUPS, modulesInGroup, type AdminModule } from '@admin/modules';
+import { visibleGroups, visibleModulesInGroup, type AdminModule } from '@admin/modules';
+import { hasAnyPermission } from '@shared/auth/permissions';
+import { useAuthStore } from '@shared/stores/auth-store';
 import { Card } from '@teacher/components/ui/card';
 import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
@@ -13,9 +15,11 @@ export interface HubLink {
   subtitle: string;
   icon: AdminModule['icon'];
   href: Href;
+  /** When set, the link only shows with one of these permissions (admin always). */
+  permissions?: readonly string[];
 }
 
-/** Grouped module menu — the one full menu. RBAC later filters by permission here. */
+/** Grouped module menu — the one full menu, filtered by permission + bought modules. */
 export function ModuleHub({
   title,
   subtitle,
@@ -32,7 +36,15 @@ export function ModuleHub({
   const router = useRouter();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
-  const visibleGroups = groups ?? ADMIN_GROUPS;
+  const user = useAuthStore((state) => state.user);
+  const allowedGroups = visibleGroups(user);
+  const shownGroups = (groups ?? allowedGroups).filter((group) => allowedGroups.includes(group));
+  const shownLinks = (links ?? []).filter(
+    (link) => !link.permissions || hasAnyPermission(user, link.permissions),
+  );
+  const nothingVisible =
+    shownLinks.length === 0 &&
+    shownGroups.every((group) => visibleModulesInGroup(user, group).length === 0);
 
   return (
     <Screen>
@@ -41,9 +53,9 @@ export function ModuleHub({
         <Text variant="caption">{subtitle}</Text>
       </View>
 
-      {links && links.length > 0 ? (
+      {shownLinks.length > 0 ? (
         <Card style={styles.card}>
-          {links.map((link, index) => (
+          {shownLinks.map((link, index) => (
             <Pressable
               key={link.label}
               accessibilityRole="button"
@@ -66,8 +78,19 @@ export function ModuleHub({
         </Card>
       ) : null}
 
-      {visibleGroups.map((group) => {
-        const modules = modulesInGroup(group);
+      {nothingVisible ? (
+        <Card style={styles.card}>
+          <Text variant="label" numberOfLines={2}>
+            No modules for your access yet
+          </Text>
+          <Text variant="caption" numberOfLines={3}>
+            Ask the school admin to give your role access, then sign in again.
+          </Text>
+        </Card>
+      ) : null}
+
+      {shownGroups.map((group) => {
+        const modules = visibleModulesInGroup(user, group);
         if (modules.length === 0) return null;
         return (
           <View key={group}>

@@ -30,6 +30,19 @@ describe('staff role helpers', () => {
     const agent = makeUser(['custom_support_agent']);
     expect(isDriver(agent)).toBe(false);
     expect(canUseStaffApp(agent)).toBe(true);
-    expect(roleLabel(agent)).toBe('Support agent');
+    expect(roleLabel(agent)).toBe('Support Staff');
+  });
+});
+
+describe('fail-closed staff classification', () => {
+  it('does not open the staff shell for unknown roles without permissions', () => {
+    expect(canUseStaffApp(makeUser(['custom_unknown_role']))).toBe(false);
+    expect(canUseStaffApp(makeUser(['accountant']))).toBe(false);
+  });
+
+  it('labels bus attendant and support designations', () => {
+    expect(roleLabel(makeUser(['bus_attendant']))).toBe('Bus attendant');
+    const mali = { ...makeUser(['support_agent']), employee: { designation: 'Gardener' } };
+    expect(roleLabel(mali)).toBe('Gardener / Mali');
   });
 });

@@ -2,16 +2,17 @@ import type { AuthUser } from '@teacher/types/auth';
 
 import { getAvailableRoles, homeHrefFor } from '../roles';
 
-const account = (roles: string[]): AuthUser => ({
+const account = (roles: string[], extra: Partial<AuthUser> = {}): AuthUser => ({
   id: 1,
   email: 'person@school.test',
-  full_name: 'Test Person',
+  full_name: 'Meera Sharma',
   phone: null,
   roles,
   institution_id: 1,
   institution: null,
   employee: null,
   teacher: null,
+  ...extra,
 });
 
 describe('getAvailableRoles', () => {
@@ -39,9 +40,62 @@ describe('getAvailableRoles', () => {
     expect(getAvailableRoles(account(['parent']))).toEqual(['parent']);
   });
 
-  it('offers the staff experience to non-teaching staff such as drivers', () => {
-    expect(getAvailableRoles(account(['driver']))).toEqual(['staff']);
-    expect(getAvailableRoles(account(['support_agent']))).toEqual(['staff']);
+  it('offers each built-in staff role its own home', () => {
+    expect(getAvailableRoles(account(['driver']))).toEqual(['driver']);
+    expect(getAvailableRoles(account(['bus_attendant']))).toEqual(['bus_attendant']);
+    expect(getAvailableRoles(account(['support_agent']))).toEqual(['support']);
+    expect(getAvailableRoles(account(['staff']))).toEqual(['staff']);
+  });
+
+  it('offers office roles the permission-filtered Admin-style menu', () => {
+    for (const role of ['principal', 'accountant', 'clerk', 'coordinator', 'librarian']) {
+      expect(getAvailableRoles(account([role]))).toEqual(['office']);
+    }
+  });
+
+  it('fails closed for unknown/custom roles without recognized permissions', () => {
+    expect(getAvailableRoles(account(['custom_unknown_role']))).toEqual([]);
+    expect(
+      getAvailableRoles(
+        account(['custom_unknown_role'], { effective_permissions: ['mystery.view'] }),
+      ),
+    ).toEqual([]);
+    expect(
+      getAvailableRoles(account(['parent'], { effective_permissions: ['finance.view'] })),
+    ).toEqual(['parent']);
+  });
+
+  it('maps custom roles by their permissions', () => {
+    expect(
+      getAvailableRoles(
+        account(['custom_fee_officer'], { effective_permissions: ['finance.view'] }),
+      ),
+    ).toEqual(['office']);
+    expect(
+      getAvailableRoles(
+        account(['custom_bus_helper'], {
+          effective_permissions: [{ key: 'transport.boarding', scope: 'bus', effect: 'allow' }],
+        }),
+      ),
+    ).toEqual(['bus_attendant']);
+    expect(
+      getAvailableRoles(
+        account(['custom_bus_helper'], { effective_permissions: { 'duties.view': true } }),
+      ),
+    ).toEqual(['support']);
+  });
+
+  it('a teacher holding view permissions does not gain an office menu', () => {
+    expect(
+      getAvailableRoles(
+        account(['teacher'], { effective_permissions: ['attendance.view', 'students.view'] }),
+      ),
+    ).toEqual(['teacher']);
+  });
+
+  it('blocks web-only channel accounts from the app', () => {
+    expect(getAvailableRoles(account(['accountant'], { channel: 'web' }))).toEqual([]);
+    expect(getAvailableRoles(account(['accountant'], { channel: 'both' }))).toEqual(['office']);
   });
 
   it('offers nothing to student-only accounts or signed-out users', () => {
@@ -54,10 +108,10 @@ describe('getAvailableRoles', () => {
     expect(getAvailableRoles(account(['teacher', 'parent', 'driver']))).toEqual([
       'teacher',
       'parent',
-      'staff',
+      'driver',
     ]);
-    expect(getAvailableRoles(account(['parent', 'driver']))).toEqual(['parent', 'staff']);
-    expect(getAvailableRoles(account(['teacher', 'driver']))).toEqual(['teacher', 'staff']);
+    expect(getAvailableRoles(account(['parent', 'driver']))).toEqual(['parent', 'driver']);
+    expect(getAvailableRoles(account(['teacher', 'driver']))).toEqual(['teacher', 'driver']);
   });
 });
 
@@ -67,5 +121,9 @@ describe('homeHrefFor', () => {
     expect(homeHrefFor('teacher')).toBe('/teacher/(app)/(tabs)');
     expect(homeHrefFor('parent')).toBe('/parent/(app)/(tabs)');
     expect(homeHrefFor('staff')).toBe('/staff/(app)');
+    expect(homeHrefFor('office')).toBe('/admin/(app)/(tabs)');
+    expect(homeHrefFor('driver')).toBe('/staff/(app)');
+    expect(homeHrefFor('bus_attendant')).toBe('/staff/(app)');
+    expect(homeHrefFor('support')).toBe('/staff/(app)');
   });
 });

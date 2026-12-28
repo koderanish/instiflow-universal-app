@@ -1,18 +1,31 @@
+import { roleCodesOf, type AuthLike } from '@shared/auth/permissions';
+import { getAvailableRoles, STAFF_SHELL_ROLES, supportDesignationLabel } from '@shared/auth/roles';
 import type { AuthUser } from '@staff/types/auth';
 
-/** Roles that must not sign in here: parents have their own app, and admins use the web panel. */
-const BLOCKED = ['parent', 'student'];
+type AnyUser = AuthUser | AuthLike | null | undefined;
 
-export const isDriver = (user: AuthUser | null): boolean => user?.roles.includes('driver') ?? false;
+export const isDriver = (user: AnyUser): boolean =>
+  !!user && getAvailableRoles(user).includes('driver');
 
-/** Any other signed-in school account that is not a parent or student can use the staff app. */
-export const canUseStaffApp = (user: AuthUser | null): boolean =>
-  user !== null && user.roles.length > 0 && !user.roles.every((role) => BLOCKED.includes(role));
+export const isBusAttendant = (user: AnyUser): boolean =>
+  !!user && getAvailableRoles(user).includes('bus_attendant');
 
-export const roleLabel = (user: AuthUser | null): string => {
+export const isSupportStaff = (user: AnyUser): boolean =>
+  !!user && getAvailableRoles(user).includes('support');
+
+/** Fail closed: only known staff-shell roles (or permission-mapped ones) enter. */
+export const canUseStaffApp = (user: AnyUser): boolean =>
+  !!user && STAFF_SHELL_ROLES.some((role) => getAvailableRoles(user).includes(role));
+
+export const roleLabel = (user: AnyUser): string => {
   if (!user) return 'Staff';
-  if (isDriver(user)) return 'Bus driver';
-  const first = user.roles.find((r) => !BLOCKED.includes(r)) ?? 'staff';
-  if (first === 'support_agent') return 'Supporting staff';
-  return first.replace(/^custom_/, '').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const available = getAvailableRoles(user);
+  if (available.includes('driver')) return 'Bus driver';
+  if (available.includes('bus_attendant')) return 'Bus attendant';
+  if (available.includes('support')) return supportDesignationLabel(user);
+  const first = roleCodesOf(user).find((r) => r !== 'parent' && r !== 'student') ?? 'staff';
+  return first
+    .replace(/^custom_/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase());
 };

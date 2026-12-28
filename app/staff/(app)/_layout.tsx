@@ -12,10 +12,11 @@ import { Redirect, Tabs, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { getAvailableRoles } from '@shared/auth/roles';
+import { hasPermission } from '@shared/auth/permissions';
+import { getAvailableRoles, STAFF_SHELL_ROLES, type AppRole } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { TabBar } from '@staff/components/tab-bar';
-import { isDriver } from '@staff/lib/roles';
+
 import { queryClient } from '@staff/lib/query-client';
 import { ThemeProvider, useTheme } from '@staff/theme';
 import { usePrefsStore } from '@teacher/stores/prefs-store';
@@ -44,7 +45,8 @@ function StaffShell() {
   const user = useAuthStore((state) => state.user);
   const restorePrefs = usePrefsStore((state) => state.restore);
   const segments = useSegments();
-  const onChangePassword = (segments as readonly string[])[segments.length - 1] === 'change-password';
+  const onChangePassword =
+    (segments as readonly string[])[segments.length - 1] === 'change-password';
 
   useEffect(() => {
     void restorePrefs();
@@ -64,7 +66,9 @@ function StaffShell() {
     return <Redirect href="/login" />;
   }
 
-  if (!getAvailableRoles(user).includes('staff')) {
+  const available = getAvailableRoles(user);
+  const shellRoles = STAFF_SHELL_ROLES.filter((role) => available.includes(role));
+  if (shellRoles.length === 0) {
     return <Redirect href="/" />;
   }
 
@@ -72,7 +76,29 @@ function StaffShell() {
     return <Redirect href="/staff/(app)/change-password" />;
   }
 
-  const driver = isDriver(user);
+  const driver = shellRoles.includes('driver');
+
+  // Deep-link guard: each role home's screens stay with that role.
+  const screen = segments[segments.length - 1] ?? '';
+  const screenRoles: Record<string, AppRole[]> = {
+    trip: ['driver'],
+    'vehicle-issues': ['driver'],
+    'emergency-contacts': ['driver', 'bus_attendant'],
+    'my-bus': ['bus_attendant'],
+    'bus-students': ['bus_attendant'],
+    boarding: ['bus_attendant'],
+    'drop-off': ['bus_attendant'],
+    'safety-report': ['bus_attendant', 'driver'],
+    'support-tasks': ['support'],
+    'support-reports': ['support'],
+  };
+  const allowedForScreen = screenRoles[screen];
+  if (allowedForScreen && !allowedForScreen.some((role) => shellRoles.includes(role))) {
+    return <Redirect href="/staff/(app)" />;
+  }
+  if (screen === 'scan-staff' && !hasPermission(user, 'staff_attendance.scan')) {
+    return <Redirect href="/staff/(app)" />;
+  }
 
   return (
     <>
@@ -88,6 +114,17 @@ function StaffShell() {
         <Tabs.Screen name="my-pay" options={{ href: null }} />
         <Tabs.Screen name="my-duties" options={{ href: null }} />
         <Tabs.Screen name="change-password" options={{ href: null }} />
+        <Tabs.Screen name="my-bus" options={{ href: null }} />
+        <Tabs.Screen name="bus-students" options={{ href: null }} />
+        <Tabs.Screen name="boarding" options={{ href: null }} />
+        <Tabs.Screen name="drop-off" options={{ href: null }} />
+        <Tabs.Screen name="safety-report" options={{ href: null }} />
+        <Tabs.Screen name="support-tasks" options={{ href: null }} />
+        <Tabs.Screen name="support-reports" options={{ href: null }} />
+        <Tabs.Screen name="vehicle-issues" options={{ href: null }} />
+        <Tabs.Screen name="emergency-contacts" options={{ href: null }} />
+        <Tabs.Screen name="my-qr" options={{ href: null }} />
+        <Tabs.Screen name="scan-staff" options={{ href: null }} />
       </Tabs>
     </>
   );

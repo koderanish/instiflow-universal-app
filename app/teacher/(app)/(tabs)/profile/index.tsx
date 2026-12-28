@@ -17,6 +17,7 @@ import { useMyDuties } from '@teacher/features/duties/hooks';
 import { useT, type TKey } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
+import { hasPermission } from '@shared/auth/permissions';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { version as appVersion } from '../../../../../package.json';
@@ -77,7 +78,8 @@ export default function ProfileScreen() {
 
   const roleLabel = user.roles.includes('teacher')
     ? t('profile.role.teacher')
-    : (user.roles[0]?.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) ?? t('profile.role.teacher'));
+    : (user.roles[0]?.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) ??
+      t('profile.role.teacher'));
   const department = user.employee?.department ?? null;
 
   return (
@@ -94,7 +96,12 @@ export default function ProfileScreen() {
       </Reveal>
 
       <Reveal index={1} style={styles.group}>
-        <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/leave')}>
+        <PressableScale
+          accessibilityRole="button"
+          scaleTo={0.985}
+          style={styles.row}
+          onPress={() => router.push('/teacher/(app)/leave')}
+        >
           <IconTile icon="document-text" size={36} />
           <Text variant="label" style={styles.rowLabel}>
             {t('leave.title')}
@@ -103,7 +110,12 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
         <View style={styles.divider} />
-        <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/duties')}>
+        <PressableScale
+          accessibilityRole="button"
+          scaleTo={0.985}
+          style={styles.row}
+          onPress={() => router.push('/teacher/(app)/duties')}
+        >
           <IconTile icon="clipboard" size={36} />
           <Text variant="label" style={styles.rowLabel}>
             My Duties
@@ -111,10 +123,45 @@ export default function ProfileScreen() {
           {pendingDuties > 0 ? <Badge label={String(pendingDuties)} tone="warning" /> : null}
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
+        <View style={styles.divider} />
+        <PressableScale
+          accessibilityRole="button"
+          scaleTo={0.985}
+          style={styles.row}
+          onPress={() => router.push('/teacher/(app)/my-qr' as Href)}
+        >
+          <IconTile icon="qr-code" size={36} />
+          <Text variant="label" style={styles.rowLabel}>
+            My QR
+          </Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </PressableScale>
+        {hasPermission(user, 'staff_attendance.scan') ? (
+          <>
+            <View style={styles.divider} />
+            <PressableScale
+              accessibilityRole="button"
+              scaleTo={0.985}
+              style={styles.row}
+              onPress={() => router.push('/teacher/(app)/scan-staff' as Href)}
+            >
+              <IconTile icon="scan" size={36} />
+              <Text variant="label" style={styles.rowLabel}>
+                Scan staff QR
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+            </PressableScale>
+          </>
+        ) : null}
         {LINKS.map((item) => (
           <Fragment key={item.label}>
             <View style={styles.divider} />
-            <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push(item.href)}>
+            <PressableScale
+              accessibilityRole="button"
+              scaleTo={0.985}
+              style={styles.row}
+              onPress={() => router.push(item.href)}
+            >
               <IconTile icon={item.icon} size={36} />
               <Text variant="label" style={styles.rowLabel}>
                 {t(item.label)}
@@ -138,7 +185,13 @@ export default function ProfileScreen() {
       </Reveal>
 
       <Reveal index={5} style={styles.group}>
-        <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={confirmLogout} disabled={loggingOut}>
+        <PressableScale
+          accessibilityRole="button"
+          scaleTo={0.985}
+          style={styles.row}
+          onPress={confirmLogout}
+          disabled={loggingOut}
+        >
           <IconTile icon="log-out" tone="bad" size={36} />
           <Text variant="label" style={[styles.rowLabel, { color: colors.badFg }]}>
             {loggingOut ? t('settings.loggingOut') : t('settings.logout')}
@@ -166,9 +219,25 @@ const createStyles = ({ colors, shadow }: Theme) =>
     },
     profileText: { flex: 1, gap: 2 },
     name: { ...fonts.semibold, fontSize: 20, color: colors.ink },
-    group: { backgroundColor: colors.card, borderRadius: radius.card, overflow: 'hidden', ...shadow.card },
-    row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 56 },
+    group: {
+      backgroundColor: colors.card,
+      borderRadius: radius.card,
+      overflow: 'hidden',
+      ...shadow.card,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      minHeight: 56,
+    },
     rowLabel: { flex: 1 },
-    divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.lg + 36 + spacing.md },
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: spacing.lg + 36 + spacing.md,
+    },
     footer: { textAlign: 'center' },
   });

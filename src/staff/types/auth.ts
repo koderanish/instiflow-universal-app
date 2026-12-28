@@ -5,7 +5,13 @@ export interface AuthUser {
   full_name: string;
   phone: string | null;
   roles: string[];
+  effective_permissions?: unknown;
+  permissions?: unknown;
+  channel?: string | null;
+  modules?: unknown;
+  enabled_modules?: unknown;
   institution_id: number | null;
+  employee?: { id?: number; designation?: string | null; department?: string | null } | null;
 }
 
 export interface TokenPair {

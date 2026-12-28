@@ -1,62 +1,319 @@
 import type { Href } from 'expo-router';
 
-import type { AuthUser } from '@teacher/types/auth';
+import {
+  bareRoleCode,
+  hasAdminRole,
+  isMobileChannelAllowed,
+  normalizeCode,
+  permissionSetAllows,
+  permissionSetOf,
+  roleCodesOf,
+  type AuthLike,
+} from './permissions';
 
-export type AppRole = 'admin' | 'teacher' | 'parent' | 'staff';
+export { ADMIN_ROLE_CODES, hasAdminRole } from './permissions';
 
-export const APP_ROLES: readonly AppRole[] = ['admin', 'teacher', 'parent', 'staff'];
+/**
+ * Experiences an account can enter. `office` is the Admin-style module menu
+ * filtered by permissions (principal, accountant, clerk, coordinator and
+ * institution-defined administrative roles). Driver, bus attendant and
+ * support staff each get their own home inside the staff shell; `staff` is
+ * the plain known-staff home. Unknown roles fail closed: they only enter an
+ * experience when their permissions clearly map to one.
+ */
+export type AppRole =
+  'admin' | 'office' | 'teacher' | 'parent' | 'driver' | 'bus_attendant' | 'support' | 'staff';
 
-/** Backend role codes that enter the full Admin experience. */
-export const ADMIN_ROLE_CODES: readonly string[] = ['admin', 'super_admin'];
+export const APP_ROLES: readonly AppRole[] = [
+  'admin',
+  'office',
+  'teacher',
+  'parent',
+  'driver',
+  'bus_attendant',
+  'support',
+  'staff',
+];
 
-function normalizedRoleCodes(user: AuthUser | null): string[] {
-  if (!user) return [];
-  return user.roles.map((role) => role.trim().toLowerCase()).filter(Boolean);
+export function isAppRole(value: unknown): value is AppRole {
+  return typeof value === 'string' && (APP_ROLES as readonly string[]).includes(value);
 }
 
-export function hasAdminRole(user: AuthUser | null): boolean {
-  return normalizedRoleCodes(user).some((role) => ADMIN_ROLE_CODES.includes(role));
+/** Staff-shell variants (everything that lives under /staff). */
+export const STAFF_SHELL_ROLES: readonly AppRole[] = [
+  'driver',
+  'bus_attendant',
+  'support',
+  'staff',
+];
+
+export const OFFICE_ROLE_CODES: readonly string[] = [
+  'principal',
+  'vice_principal',
+  'accountant',
+  'clerk',
+  'coordinator',
+  'academic_coordinator',
+  'transport_incharge',
+  'teacher_incharge',
+  'exam_incharge',
+  'fee_incharge',
+  'librarian',
+  'receptionist',
+  'front_desk',
+  'hr',
+  'hr_manager',
+  'office_staff',
+  'office_admin',
+  'school_admin',
+  'data_entry',
+  'data_entry_operator',
+  'admission_officer',
+  'counsellor',
+  'counselor',
+];
+
+export const DRIVER_ROLE_CODES: readonly string[] = ['driver', 'bus_driver'];
+
+export const BUS_ATTENDANT_ROLE_CODES: readonly string[] = [
+  'bus_attendant',
+  'attendant',
+  'conductor',
+  'bus_conductor',
+  'transport_attendant',
+];
+
+export const SUPPORT_ROLE_CODES: readonly string[] = [
+  'support_agent',
+  'support_staff',
+  'supporting_staff',
+  'support',
+  'helper',
+  'cleaner',
+  'housekeeping',
+  'housekeeping_staff',
+  'gardener',
+  'mali',
+  'water_attendant',
+  'peon',
+  'watchman',
+  'security_guard',
+  'security',
+  'sweeper',
+  'caretaker',
+  'cook',
+  'kitchen_staff',
+  'ayah',
+];
+
+export const GENERIC_STAFF_ROLE_CODES: readonly string[] = ['staff', 'employee', 'general_staff'];
+
+/** Support designations shown in the app, in menu order. */
+export const SUPPORT_DESIGNATIONS = [
+  'Water Attendant',
+  'Gardener / Mali',
+  'Cleaner',
+  'Housekeeping',
+  'Helper',
+  'Other',
+] as const;
+
+function designationOf(user: AuthLike | null | undefined): string {
+  if (!user) return '';
+  const employee =
+    user.employee !== null && typeof user.employee === 'object'
+      ? (user.employee as Record<string, unknown>)
+      : {};
+  return normalizeCode(employee.designation ?? user.designation);
 }
 
-/** Roles that decide which experience an account can enter after signing in. */
-export function getAvailableRoles(user: AuthUser | null): AppRole[] {
-  if (!user) return [];
-  const roleCodes = normalizedRoleCodes(user);
+function designationMatches(designation: string, words: readonly string[]): boolean {
+  return words.some((word) => designation === word || designation.includes(word));
+}
+
+/** Human label for a support-staff designation (Water Attendant, Mali, ...). */
+export function supportDesignationLabel(user: AuthLike | null | undefined): string {
+  const designation = designationOf(user);
+  const codes = roleCodesOf(user).map(bareRoleCode);
+  const has = (words: readonly string[]) =>
+    designationMatches(designation, words) || codes.some((code) => words.includes(code));
+  if (has(['water_attendant', 'water'])) return 'Water Attendant';
+  if (has(['gardener', 'mali'])) return 'Gardener / Mali';
+  if (has(['cleaner', 'sweeper'])) return 'Cleaner';
+  if (has(['housekeeping'])) return 'Housekeeping';
+  if (has(['helper', 'peon', 'ayah'])) return 'Helper';
+  if (designation) {
+    return designation.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+  }
+  return 'Support Staff';
+}
+
+/** Permission prefixes that clearly belong to the Admin-style module menu. */
+const OFFICE_PERMISSION_PREFIXES = [
+  'students.',
+  'academics.',
+  'attendance.',
+  'staff.',
+  'payroll.',
+  'finance.',
+  'transport.view',
+  'transport.manage',
+  'communication.',
+  'reports.',
+  'admissions.',
+  'library.',
+  'exams.',
+  'classes.',
+  'subjects.',
+  'timetable.',
+  'notices.',
+  'leave.',
+];
+
+function permissionsSuggestOffice(user: AuthLike): boolean {
+  const set = permissionSetOf(user);
+  if (set.allow.has('*')) return true;
+  for (const key of set.allow) {
+    if (
+      OFFICE_PERMISSION_PREFIXES.some(
+        (prefix) => key === prefix.slice(0, -1) || key.startsWith(prefix),
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function permissionsSuggest(user: AuthLike, keys: readonly string[]): boolean {
+  const set = permissionSetOf(user);
+  return keys.some((key) => permissionSetAllows(set, key));
+}
+
+/**
+ * Experiences this account may enter, in picker order.
+ *
+ * Fail-closed rules:
+ * - admin never gets the generic staff shell (Admin covers the school and
+ *   must not be asked to scan the gate QR);
+ * - an unknown/custom role with no recognized permissions gets nothing —
+ *   there is no generic-staff fail-open;
+ * - a custom role whose permissions map to school modules gets the
+ *   permission-filtered office menu, never the full Admin menu;
+ * - a web-only channel account gets no mobile experience.
+ */
+export function getAvailableRoles(user: AuthLike | null | undefined): AppRole[] {
+  if (!user || !isMobileChannelAllowed(user)) return [];
+  const codes = roleCodesOf(user).map(bareRoleCode);
+  const designation = designationOf(user);
   const roles: AppRole[] = [];
+  const add = (role: AppRole) => {
+    if (!roles.includes(role)) roles.push(role);
+  };
+  const hasCode = (list: readonly string[]) => codes.some((code) => list.includes(code));
 
-  // Admin is the full school experience. It replaces the generic staff shell
-  // for admin accounts; RBAC narrowing for other roles builds on this later.
   const admin = hasAdminRole(user);
-  if (admin) roles.push('admin');
-  if (roleCodes.includes('teacher')) roles.push('teacher');
-  if (roleCodes.includes('parent')) roles.push('parent');
+  if (admin) add('admin');
 
-  // Staff includes drivers, office staff, librarians and institution-defined roles. Teachers and
-  // parents only get the staff experience when they also hold a non-teaching staff role.
-  // An admin never gets the generic staff shell, even when the same account also
-  // carries a staff/custom role: Admin already covers the whole school, and the
-  // staff shell would wrongly ask the admin to scan the gate QR for attendance.
-  const hasNonTeachingRole = roleCodes.some(
-    (role) =>
-      role !== 'parent' &&
-      role !== 'student' &&
-      role !== 'teacher' &&
-      !ADMIN_ROLE_CODES.includes(role),
-  );
-  const blockedFromStaff = roleCodes.every((role) => role === 'parent' || role === 'student');
-  if (!admin && hasNonTeachingRole && !blockedFromStaff) roles.push('staff');
+  const teacher = codes.includes('teacher');
+  const parent = codes.includes('parent');
+  // Permission-suggested experiences are for custom/unknown staff roles.
+  // A teacher who merely holds attendance.view must not gain an office menu,
+  // and a driver holding transport.view stays a driver.
+  const permissionSuggestAllowed =
+    codes.length === 0 || codes.some((code) => !['teacher', 'parent', 'student'].includes(code));
+
+  if (!admin) {
+    const officeByCode = hasCode(OFFICE_ROLE_CODES);
+    const officeByDesignation =
+      !teacher &&
+      designationMatches(designation, [
+        'principal',
+        'accountant',
+        'clerk',
+        'coordinator',
+        'librarian',
+        'receptionist',
+      ]);
+    if (
+      officeByCode ||
+      officeByDesignation ||
+      (permissionSuggestAllowed && permissionsSuggestOffice(user))
+    )
+      add('office');
+  }
+
+  if (teacher) add('teacher');
+  if (parent) add('parent');
+
+  if (!admin) {
+    if (
+      hasCode(DRIVER_ROLE_CODES) ||
+      designationMatches(designation, ['driver']) ||
+      (permissionSuggestAllowed &&
+        permissionsSuggest(user, ['transport.trip', 'transport.drive', 'transport.driver']))
+    ) {
+      add('driver');
+    }
+    if (
+      hasCode(BUS_ATTENDANT_ROLE_CODES) ||
+      designationMatches(designation, ['bus_attendant', 'conductor']) ||
+      (permissionSuggestAllowed &&
+        permissionsSuggest(user, ['transport.boarding', 'transport.attendant', 'attendant.view']))
+    ) {
+      add('bus_attendant');
+    }
+    if (
+      hasCode(SUPPORT_ROLE_CODES) ||
+      designationMatches(designation, [
+        'water_attendant',
+        'gardener',
+        'mali',
+        'cleaner',
+        'housekeeping',
+        'helper',
+        'peon',
+        'watchman',
+        'sweeper',
+        'caretaker',
+        'cook',
+      ]) ||
+      (permissionSuggestAllowed &&
+        permissionsSuggest(user, ['support.view', 'duties.view', 'duties.manage']))
+    ) {
+      add('support');
+    }
+    // Plain known-staff home only for an explicit staff/employee role that
+    // has no more specific home above.
+    if (
+      hasCode(GENERIC_STAFF_ROLE_CODES) &&
+      !roles.some((role) => STAFF_SHELL_ROLES.includes(role))
+    ) {
+      add('staff');
+    }
+  }
 
   return roles;
+}
+
+/** Which staff-shell home this account uses, if any. */
+export function staffShellRole(user: AuthLike | null | undefined): AppRole | null {
+  const available = getAvailableRoles(user);
+  return STAFF_SHELL_ROLES.find((role) => available.includes(role)) ?? null;
 }
 
 export function homeHrefFor(role: AppRole): Href {
   switch (role) {
     case 'admin':
+    case 'office':
       return '/admin/(app)/(tabs)' as Href;
     case 'teacher':
       return '/teacher/(app)/(tabs)' as Href;
     case 'parent':
       return '/parent/(app)/(tabs)' as Href;
+    case 'driver':
+    case 'bus_attendant':
+    case 'support':
     case 'staff':
       return '/staff/(app)' as Href;
   }
@@ -68,6 +325,11 @@ export const ROLE_COPY: Record<AppRole, { title: string; subtitle: string; initi
     subtitle: 'Whole school — students, fees, staff, transport and reports',
     initials: 'A',
   },
+  office: {
+    title: 'Office',
+    subtitle: 'Your school modules, as per your access',
+    initials: 'O',
+  },
   teacher: {
     title: 'Teacher',
     subtitle: 'Attendance, classes, homework, exams and messages',
@@ -78,9 +340,24 @@ export const ROLE_COPY: Record<AppRole, { title: string; subtitle: string; initi
     subtitle: 'Fees, progress, diary, bus and school notices',
     initials: 'P',
   },
+  driver: {
+    title: 'Driver',
+    subtitle: 'Bus trip, route, vehicle and attendance',
+    initials: 'D',
+  },
+  bus_attendant: {
+    title: 'Bus Attendant',
+    subtitle: 'My bus, students, boarding and drop-off',
+    initials: 'B',
+  },
+  support: {
+    title: 'Support Staff',
+    subtitle: 'My duties, tasks, reports and attendance',
+    initials: 'S',
+  },
   staff: {
     title: 'Staff',
-    subtitle: 'Attendance, pay, profile and bus trips',
+    subtitle: 'Attendance, pay, duties and profile',
     initials: 'S',
   },
 };

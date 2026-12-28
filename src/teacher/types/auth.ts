@@ -1,3 +1,5 @@
+import { hasPermission as hasSharedPermission } from '@shared/auth/permissions';
+
 /**
  * Authentication wire types.
  *
@@ -52,7 +54,14 @@ export interface AuthUser {
   avatar_url?: string | null;
   must_change_password?: boolean;
   roles: string[];
-  effective_permissions?: string[];
+  /** May be string[], {key,scope,effect}[] or an object map — see @shared/auth/permissions. */
+  effective_permissions?: unknown;
+  permissions?: unknown;
+  /** 'mobile' | 'web' | 'both' style access channel, when the backend sends it. */
+  channel?: string | null;
+  modules?: unknown;
+  enabled_modules?: unknown;
+  module_entitlements?: unknown;
   institution_id: number | null;
   institution: InstitutionSummary | null;
   employee: EmployeeSummary | null;
@@ -85,8 +94,5 @@ export function hasTeacherRole(user: AuthUser | null): boolean {
 }
 
 export function hasPermission(user: AuthUser | null | undefined, key: string): boolean {
-  if (!user) return false;
-  if (user.roles?.includes('admin') || user.roles?.includes('super_admin')) return true;
-  const perms = user.effective_permissions ?? [];
-  return perms.includes('*') || perms.includes(key);
+  return hasSharedPermission(user, key);
 }

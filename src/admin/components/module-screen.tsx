@@ -17,6 +17,7 @@ import {
   type AdminRecord,
 } from '@admin/api';
 import type { AdminAction, AdminModule } from '@admin/modules';
+import { usePreviewStore } from '@admin/preview-store';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -44,6 +45,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   const [form, setForm] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const previewActive = usePreviewStore((state) => state.preview !== null);
 
   const query = useQuery({
     queryKey: ['admin', module.key, module.searchParam ? search.trim() : ''],
@@ -129,7 +131,9 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   };
 
   const visibleActions = (row: AdminRecord): AdminAction[] =>
-    (module.actions ?? []).filter((action) => {
+    previewActive
+      ? []
+      : (module.actions ?? []).filter((action) => {
       if (!action.whenKey || !action.whenValues) return true;
       const value = pickText(row, [action.whenKey])?.toLowerCase();
       return !!value && action.whenValues.some((allowed) => allowed.toLowerCase() === value);
@@ -142,7 +146,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
         subtitle={module.subtitle}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/admin/(app)/(tabs)' as Href))}
         right={
-          module.createPath ? (
+          module.createPath && !previewActive ? (
             <Button
               label={showCreate ? 'Close' : (module.createLabel ?? 'Add')}
               size="sm"
@@ -155,7 +159,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
 
       <SearchInput value={search} onChangeText={setSearch} placeholder={`Search ${module.title.toLowerCase()}`} />
 
-      {showCreate && module.createPath ? (
+      {showCreate && module.createPath && !previewActive ? (
         <Card style={styles.createCard}>
           <Text variant="title">{module.createLabel ?? 'Add'}</Text>
           {(module.createFields ?? []).map((field) => (

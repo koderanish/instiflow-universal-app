@@ -365,7 +365,7 @@ describe('WHITE-BOX: Timezone split-brain, ClassTimeline state, ApiClient & RBAC
 
     it('grants teacher + staff only when an explicit non-teaching staff role is present', () => {
       expect(getAvailableRoles({ ...TEACHER_USER, roles: ['teacher'] })).toEqual(['teacher']);
-      expect(getAvailableRoles({ ...TEACHER_USER, roles: ['teacher', 'librarian'] })).toEqual(['teacher', 'staff']);
+      expect(getAvailableRoles({ ...TEACHER_USER, roles: ['teacher', 'librarian'] })).toEqual(['office', 'teacher']);
     });
   });
 });

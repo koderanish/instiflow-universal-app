@@ -14,6 +14,7 @@ export default function AdminFinanceTab() {
           subtitle: 'Take a payment and give a receipt',
           icon: 'cash-outline',
           href: '/admin/(app)/collect' as Href,
+          permissions: ['finance.collect', 'finance.manage', 'finance.edit'],
         },
       ]}
     />

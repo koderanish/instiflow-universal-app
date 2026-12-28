@@ -8,6 +8,7 @@ import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
 import { useMyAttendance, useMyDuties } from '@staff/features/staff/hooks';
 import { roleLabel } from '@staff/lib/roles';
+import { hasPermission } from '@shared/auth/permissions';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, useTheme } from '@staff/theme';
@@ -33,7 +34,13 @@ export default function ProfileScreen() {
   };
 
   return (
-    <Screen refreshing={attendance.isRefetching || duties.isRefetching} onRefresh={() => { void attendance.refetch(); void duties.refetch(); }}>
+    <Screen
+      refreshing={attendance.isRefetching || duties.isRefetching}
+      onRefresh={() => {
+        void attendance.refetch();
+        void duties.refetch();
+      }}
+    >
       <View style={{ marginTop: 8 }}>
         <AppText variant="display" style={{ fontSize: 40, lineHeight: 44 }}>
           {name}
@@ -51,8 +58,23 @@ export default function ProfileScreen() {
         ) : null}
       </View>
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="My duties" onPress={() => router.push('/staff/my-duties')} scaleTo={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
-          <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="My duties"
+          onPress={() => router.push('/staff/my-duties')}
+          scaleTo={0.98}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.accentTint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <Ionicons name="clipboard" size={18} color={colors.accentInk} />
           </View>
           <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My duties</AppText>
@@ -61,8 +83,23 @@ export default function ProfileScreen() {
         </PressableScale>
       </Card>
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="My pay" onPress={() => router.push('/staff/my-pay')} scaleTo={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
-          <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="My pay"
+          onPress={() => router.push('/staff/my-pay')}
+          scaleTo={0.98}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.accentTint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <Ionicons name="wallet" size={18} color={colors.accentInk} />
           </View>
           <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My pay</AppText>
@@ -70,11 +107,80 @@ export default function ProfileScreen() {
         </PressableScale>
       </Card>
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
-        <PressableScale accessibilityRole="button" accessibilityLabel="Change password" onPress={() => router.push('/staff/change-password')} scaleTo={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
-          <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' }}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="My QR"
+          onPress={() => router.push('/staff/my-qr')}
+          scaleTo={0.98}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.accentTint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="qr-code" size={18} color={colors.accentInk} />
+          </View>
+          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My QR</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </PressableScale>
+      </Card>
+      {hasPermission(user, 'staff_attendance.scan') ? (
+        <Card style={{ paddingVertical: 4, marginTop: 8 }}>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Scan staff QR"
+            onPress={() => router.push('/staff/scan-staff')}
+            scaleTo={0.98}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                backgroundColor: colors.accentTint,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="scan" size={18} color={colors.accentInk} />
+            </View>
+            <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>
+              Scan staff QR
+            </AppText>
+            <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+          </PressableScale>
+        </Card>
+      ) : null}
+      <Card style={{ paddingVertical: 4, marginTop: 8 }}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Change password"
+          onPress={() => router.push('/staff/change-password')}
+          scaleTo={0.98}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.accentTint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
             <Ionicons name="lock-closed" size={18} color={colors.accentInk} />
           </View>
-          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>Change password</AppText>
+          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>
+            Change password
+          </AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
