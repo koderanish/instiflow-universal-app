@@ -44,17 +44,28 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: ApiErrorCode;
   readonly requiresInstitution: boolean;
+  /** Backend machine code when sent, e.g. OUTSIDE_SCHOOL_LOCATION. */
+  readonly backendCode: string | null;
+  /** Metres from school when the backend sent it (geofence block). */
+  readonly distanceMeters: number | null;
 
   constructor(
     status: number,
     message: string,
-    options?: { code?: ApiErrorCode; requiresInstitution?: boolean },
+    options?: {
+      code?: ApiErrorCode;
+      requiresInstitution?: boolean;
+      backendCode?: string | null;
+      distanceMeters?: number | null;
+    },
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = options?.code ?? codeForStatus(status);
     this.requiresInstitution = options?.requiresInstitution ?? false;
+    this.backendCode = options?.backendCode ?? null;
+    this.distanceMeters = options?.distanceMeters ?? null;
   }
 
   get isNetworkError(): boolean {
@@ -297,14 +308,24 @@ export class ApiClient {
 
     if (!response.ok) {
       const body = (json ?? {}) as ApiErrorBody;
+      const errorObject = typeof body.error === 'object' && body.error ? body.error : null;
       const rawMessage =
         typeof body.error === 'string' && body.error
           ? body.error
-          : typeof body.message === 'string' && body.message
-            ? body.message
-            : `Request failed with status ${response.status}`;
+          : errorObject?.message
+            ? errorObject.message
+            : typeof body.message === 'string' && body.message
+              ? body.message
+              : `Request failed with status ${response.status}`;
+      const backendCode =
+        body.code ?? body.error_code ?? errorObject?.code ?? body.data?.code ?? body.data?.error_code ?? null;
+      const distanceRaw =
+        body.distance_meters ?? errorObject?.distance_meters ?? body.data?.distance_meters;
       throw new ApiError(response.status, rawMessage, {
         requiresInstitution: body.requires_institution === true,
+        backendCode: typeof backendCode === 'string' && backendCode ? backendCode : null,
+        distanceMeters:
+          typeof distanceRaw === 'number' && Number.isFinite(distanceRaw) ? distanceRaw : null,
       });
     }
 

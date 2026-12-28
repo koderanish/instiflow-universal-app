@@ -46,6 +46,12 @@ export default function AdminMoreTab() {
                 icon: 'qr-code-outline' as const,
                 href: ADMIN_PATHS.displayQr as Href,
               },
+              {
+                label: 'School Location',
+                subtitle: 'Set where staff can mark attendance',
+                icon: 'location-outline' as const,
+                href: ADMIN_PATHS.schoolLocation as Href,
+              },
             ]
           : []),
         {

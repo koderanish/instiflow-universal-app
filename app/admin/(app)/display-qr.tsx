@@ -23,7 +23,10 @@ export default function AdminDisplayQrScreen() {
       </View>
       <View style={{ flex: 1 }}>
         <StaffThemeProvider>
-          <DisplayAttendanceQrView hideTitle />
+          <DisplayAttendanceQrView
+            hideTitle
+            onSetupLocation={() => router.push(ADMIN_PATHS.schoolLocation as Href)}
+          />
         </StaffThemeProvider>
       </View>
     </Screen>

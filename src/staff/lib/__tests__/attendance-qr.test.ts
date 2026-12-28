@@ -1,13 +1,19 @@
 import {
   canDisplayAttendanceQr,
+  clampSchoolRadius,
   displayCountdownSeconds,
   displayRefreshDue,
   extractScanToken,
+  geofenceErrorCode,
   isExpiredQrError,
   locationFlagNote,
   parseDisplayQr,
   parseScanQrResult,
+  parseSchoolLocation,
+  scanGeofenceErrorCopy,
   scanResultCopy,
+  stepSchoolRadius,
+  validateSchoolLocationInput,
 } from '../attendance-qr';
 
 const fmt = (value: string | null) => (value ? value.slice(11, 16) : '');
@@ -61,6 +67,7 @@ describe('parseDisplayQr', () => {
         refresh_after_seconds: 10,
         school_name: 'Sunrise School',
         server_time: '2026-12-29T08:00:00.000Z',
+        school_location_configured: false,
       }),
     ).toEqual({
       token: 'tok1',
@@ -69,6 +76,7 @@ describe('parseDisplayQr', () => {
       refreshAfterSeconds: 10,
       schoolName: 'Sunrise School',
       serverTime: '2026-12-29T08:00:00.000Z',
+      schoolLocationConfigured: false,
     });
   });
 
@@ -150,5 +158,66 @@ describe('display countdown / refresh', () => {
     const input = { expiresAt: null, fetchedAtMs, refreshAfterSeconds: 10, nowMs: fetchedAtMs + 9500 };
     expect(displayCountdownSeconds(input)).toBe(1);
     expect(displayRefreshDue({ ...input, nowMs: fetchedAtMs + 10_001 })).toBe(true);
+  });
+});
+
+describe('school location (hard geofence)', () => {
+  it('parses the contract shape and defaults radius to 200 m', () => {
+    expect(
+      parseSchoolLocation({
+        latitude: 25.5941,
+        longitude: 85.1376,
+        radius_meters: 300,
+        configured: true,
+      }),
+    ).toEqual({ latitude: 25.5941, longitude: 85.1376, radiusMeters: 300, configured: true });
+    expect(parseSchoolLocation({ configured: false })).toEqual({
+      latitude: null,
+      longitude: null,
+      radiusMeters: 200,
+      configured: false,
+    });
+    expect(parseSchoolLocation(null).configured).toBe(false);
+    // Configured without a usable point is never trusted.
+    expect(parseSchoolLocation({ configured: true, latitude: 999, longitude: 0 }).configured).toBe(
+      false,
+    );
+  });
+
+  it('clamps and steps radius within 50-2000 m', () => {
+    expect(clampSchoolRadius(10)).toBe(50);
+    expect(clampSchoolRadius(5000)).toBe(2000);
+    expect(stepSchoolRadius(200, 1)).toBe(250);
+    expect(stepSchoolRadius(50, -1)).toBe(50);
+    expect(stepSchoolRadius(2000, 1)).toBe(2000);
+  });
+
+  it('validates the setup form', () => {
+    expect(
+      validateSchoolLocationInput({ latitude: '25.5941', longitude: '85.1376', radiusMeters: 200 }),
+    ).toEqual({ ok: true, latitude: 25.5941, longitude: 85.1376, radiusMeters: 200 });
+    expect(
+      validateSchoolLocationInput({ latitude: '', longitude: '', radiusMeters: 200 }).ok,
+    ).toBe(false);
+    expect(
+      validateSchoolLocationInput({ latitude: '91', longitude: '85', radiusMeters: 200 }).ok,
+    ).toBe(false);
+    expect(
+      validateSchoolLocationInput({ latitude: '25', longitude: '85', radiusMeters: 20 }).ok,
+    ).toBe(false);
+  });
+
+  it('maps geofence scan blocks to plain words with distance', () => {
+    expect(geofenceErrorCode('OUTSIDE_SCHOOL_LOCATION', null)).toBe('OUTSIDE_SCHOOL_LOCATION');
+    expect(geofenceErrorCode(null, 'error: LOCATION_REQUIRED')).toBe('LOCATION_REQUIRED');
+    expect(geofenceErrorCode('FORBIDDEN', 'No access')).toBeNull();
+    expect(scanGeofenceErrorCopy('OUTSIDE_SCHOOL_LOCATION', null, 842.4)).toBe(
+      'You are outside school location (about 842 m away). Attendance not marked.',
+    );
+    expect(scanGeofenceErrorCopy('LOCATION_REQUIRED', null)).toContain('allow location');
+    expect(scanGeofenceErrorCopy('SCHOOL_LOCATION_NOT_SET', null)).toContain(
+      'Ask Admin or Principal to set school location',
+    );
+    expect(scanGeofenceErrorCopy(null, 'QR expired')).toBeNull();
   });
 });

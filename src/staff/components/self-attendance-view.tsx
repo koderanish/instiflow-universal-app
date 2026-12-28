@@ -13,6 +13,8 @@ import { useMyAttendance, useScanAttendanceQr } from '@staff/features/staff/hook
 import {
   extractScanToken,
   isExpiredQrError,
+  scanGeofenceErrorCopy,
+  SCAN_LOCATION_NOTICE,
   scanResultCopy,
   type ScanQrResult,
 } from '@staff/lib/attendance-qr';
@@ -49,8 +51,8 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Device location at scan time. Denied/unavailable still submits the scan
- * with location_status set, so the office can see why there is no location.
+ * Device location at scan time. Hard geofence: without a granted location
+ * the scan is not submitted at all (the backend blocks it too).
  */
 async function fetchScanLocation(
   warm: { location: ScanLocation; atMs: number } | null,
@@ -165,19 +167,36 @@ function ScanPanel() {
     setOutcome(null);
     try {
       const { location, locationStatus } = await fetchScanLocation(warmLocation.current);
+      if (!location || locationStatus !== 'granted') {
+        setOutcome({
+          kind: 'error',
+          expired: false,
+          message:
+            locationStatus === 'denied'
+              ? 'Location permission is off. Allow location for InstiFlow in phone settings, then scan the new QR. Attendance not marked.'
+              : 'Your location could not be read. Turn on phone location (GPS), then scan the new QR. Attendance not marked.',
+        });
+        return;
+      }
       const result = await scan.mutateAsync({ token, location, locationStatus });
       setOutcome({ kind: 'result', result, locationStatus });
       setCode('');
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
       const message = error instanceof ApiError ? error.message : null;
-      const expired = isExpiredQrError(status, message);
+      const geofence =
+        error instanceof ApiError
+          ? scanGeofenceErrorCopy(error.backendCode, error.message, error.distanceMeters)
+          : null;
+      const expired = !geofence && isExpiredQrError(status, message);
       setOutcome({
         kind: 'error',
         expired,
-        message: expired
-          ? 'This QR expired. Scan the new QR on the Principal screen.'
-          : friendlyError(error, 'Could not mark attendance. Please scan again.'),
+        message:
+          geofence ??
+          (expired
+            ? 'This QR expired. Scan the new QR on the Principal screen.'
+            : friendlyError(error, 'Could not mark attendance. Please scan again.')),
       });
     } finally {
       busyRef.current = false;
@@ -203,12 +222,6 @@ function ScanPanel() {
 
   if (outcome?.kind === 'result') {
     const copy = scanResultCopy(outcome.result, formatScanTime);
-    const locationNote =
-      outcome.locationStatus === 'denied'
-        ? 'Location was not shared.'
-        : outcome.locationStatus === 'unavailable'
-          ? 'Location could not be read.'
-          : null;
     return (
       <View style={{ gap: 14 }}>
         <Card>
@@ -217,7 +230,7 @@ function ScanPanel() {
             <View style={{ flex: 1 }}>
               <AppText variant="heading">{copy.title}</AppText>
               <AppText variant="caption" style={{ marginTop: 2 }}>
-                {[copy.detail, locationNote].filter(Boolean).join(' · ')}
+                {copy.detail}
               </AppText>
             </View>
           </Row>
@@ -254,9 +267,7 @@ function ScanPanel() {
         <Row style={{ gap: 8 }}>
           <Ionicons name="location-outline" size={18} color={colors.accent} />
           <AppText variant="caption" style={{ flex: 1, lineHeight: 18 }}>
-            Your location is checked when you scan, to confirm you are at school. Please allow
-            location for accurate attendance. If location is off, attendance may be marked with a
-            location note.
+            {SCAN_LOCATION_NOTICE}
           </AppText>
         </Row>
       </Card>

@@ -16,6 +16,7 @@ export const ADMIN_PATHS = {
   sendUpdate: '/admin/send-update',
   preview: '/admin/preview',
   displayQr: '/admin/display-qr',
+  schoolLocation: '/admin/school-location',
   scanAttendance: '/admin/scan-attendance',
   changePassword: '/admin/change-password',
 } as const;

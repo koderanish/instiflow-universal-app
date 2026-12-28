@@ -87,7 +87,7 @@ function AdminShell() {
   // bounce taps. Module routes check themselves and show no-access.
   const leaf = segments[segments.length - 1];
   const parent = segments[segments.length - 2];
-  if ((leaf === 'display-qr' || leaf === 'my-qr') && !canDisplayAttendanceQr(user)) {
+  if ((leaf === 'display-qr' || leaf === 'my-qr' || leaf === 'school-location') && !canDisplayAttendanceQr(user)) {
     return <Redirect href={ADMIN_PATHS.more as Href} />;
   }
   for (const [screen, permissions] of Object.entries(SCREEN_PERMISSIONS)) {

@@ -1,9 +1,13 @@
 import { ApiError } from '@staff/api/client';
+import { scanGeofenceErrorCopy } from '@staff/lib/attendance-qr';
 
 /** Message for the person. Backend text is shown only for 4xx answers, which are written for people. */
 export const friendlyError = (error: unknown, fallback = 'Something went wrong. Please try again.'): string => {
   if (error instanceof ApiError) {
     if (error.isNetworkError || error.isTimeout) return 'Could not reach the school. Check your internet and try again.';
+    // Hard-geofence blocks get plain words, never the raw backend code.
+    const geofence = scanGeofenceErrorCopy(error.backendCode, error.message, error.distanceMeters);
+    if (geofence) return geofence;
     if (error.status >= 400 && error.status < 500 && error.message) return error.message;
   }
   return fallback;

@@ -1,8 +1,10 @@
 import {
   parseDisplayQr,
   parseScanQrResult,
+  parseSchoolLocation,
   type DisplayQr,
   type ScanQrResult,
+  type SchoolLocation,
 } from '@staff/lib/attendance-qr';
 import type { MyAttendance, MyRoute } from '@staff/types/staff';
 import type { ApiClient } from '../client';
@@ -53,6 +55,40 @@ export function createStaffService(client: ApiClient) {
         location_status: input.locationStatus,
       });
       return parseScanQrResult(payload);
+    },
+    /**
+     * Admin/Principal: saved school point + radius for the hard geofence.
+     * GET /staff-attendance/school-location
+     */
+    async schoolLocation(): Promise<SchoolLocation> {
+      const payload = await client.get<unknown>('/staff-attendance/school-location');
+      return parseSchoolLocation(payload);
+    },
+    /**
+     * Admin/Principal: save school point + radius.
+     * PUT /staff-attendance/school-location { latitude, longitude, radius_meters }
+     */
+    async saveSchoolLocation(input: {
+      latitude: number;
+      longitude: number;
+      radiusMeters: number;
+    }): Promise<SchoolLocation> {
+      const payload = await client.put<unknown>('/staff-attendance/school-location', {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        radius_meters: input.radiusMeters,
+      });
+      const parsed = parseSchoolLocation(payload);
+      // Some backends answer with only a success message; the point we just
+      // saved is then the saved state.
+      return parsed.configured
+        ? parsed
+        : {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            radiusMeters: input.radiusMeters,
+            configured: true,
+          };
     },
     myRoute(): Promise<MyRoute | undefined> {
       return client.get<MyRoute>('/transport/my-route');

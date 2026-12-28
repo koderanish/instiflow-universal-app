@@ -62,7 +62,17 @@ export interface DisplayQr {
   refreshAfterSeconds: number;
   schoolName: string | null;
   serverTime: string | null;
+  /** Hard geofence: false = admin has not set school location yet. Null = backend did not say. */
+  schoolLocationConfigured: boolean | null;
 }
+
+/** Exact hard-geofence wording shown to staff before they scan. */
+export const SCAN_LOCATION_NOTICE =
+  'Your location is checked when you scan. You must be at school to mark attendance. Please allow location.';
+
+/** Exact warning on the Display QR screen until school location is set. */
+export const SCHOOL_LOCATION_WARNING =
+  'Set school location first. Staff attendance cannot be marked until location is set.';
 
 function isRow(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -101,6 +111,12 @@ export function parseDisplayQr(payload: unknown): DisplayQr | null {
     refreshAfterSeconds: refresh,
     schoolName: text(row, ['school_name', 'schoolName', 'institution_name']),
     serverTime: text(row, ['server_time', 'serverTime']),
+    schoolLocationConfigured:
+      typeof row.school_location_configured === 'boolean'
+        ? row.school_location_configured
+        : typeof row.schoolLocationConfigured === 'boolean'
+          ? row.schoolLocationConfigured
+          : null,
   };
 }
 
@@ -253,15 +269,15 @@ export function locationFlagNote(
       ? ` (${Math.round(distanceMeters)} m from school)`
       : '';
   if (value.includes('outside') || value.includes('far') || value.includes('away')) {
-    return `Location looks outside school${distance}. Office may check.`;
+    return `Location looks outside school${distance}.`;
   }
   if (value.includes('denied') || value.includes('no_location') || value.includes('missing')) {
-    return 'Location was not shared. Office may check.';
+    return 'Location was not shared.';
   }
   if (value.includes('unavailable') || value.includes('unknown')) {
-    return 'Location could not be read. Office may check.';
+    return 'Location could not be read.';
   }
-  return `Location flagged${distance}. Office may check.`;
+  return `Location flagged${distance}.`;
 }
 
 /** True when the backend says the QR expired — staff must scan the new one. */
@@ -297,4 +313,157 @@ export function displayRefreshDue(input: {
 }): boolean {
   if (input.nowMs - input.fetchedAtMs >= input.refreshAfterSeconds * 1000) return true;
   return displayCountdownSeconds(input) <= 0;
+}
+
+/**
+ * Hard geofence: school location setup (pure logic, unit-tested).
+ * GET/PUT /staff-attendance/school-location
+ * { latitude, longitude, radius_meters, configured }.
+ */
+
+export const SCHOOL_RADIUS_DEFAULT_METERS = 200;
+export const SCHOOL_RADIUS_MIN_METERS = 50;
+export const SCHOOL_RADIUS_MAX_METERS = 2000;
+export const SCHOOL_RADIUS_STEP_METERS = 50;
+
+export interface SchoolLocation {
+  latitude: number | null;
+  longitude: number | null;
+  radiusMeters: number;
+  configured: boolean;
+}
+
+function numberValue(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function clampSchoolRadius(radiusMeters: number): number {
+  if (!Number.isFinite(radiusMeters)) return SCHOOL_RADIUS_DEFAULT_METERS;
+  return Math.min(
+    SCHOOL_RADIUS_MAX_METERS,
+    Math.max(SCHOOL_RADIUS_MIN_METERS, Math.round(radiusMeters)),
+  );
+}
+
+/** Stepper move, clamped to 50-2000 m. */
+export function stepSchoolRadius(currentMeters: number, steps: number): number {
+  return clampSchoolRadius(currentMeters + steps * SCHOOL_RADIUS_STEP_METERS);
+}
+
+/** Parse GET/PUT /staff-attendance/school-location. Never throws. */
+export function parseSchoolLocation(payload: unknown): SchoolLocation {
+  const row = unwrap(payload);
+  const latitude = numberValue(row.latitude ?? row.lat);
+  const longitude = numberValue(row.longitude ?? row.lng ?? row.lon);
+  const radiusRaw = numberValue(row.radius_meters ?? row.radiusMeters ?? row.radius);
+  const hasPoint =
+    latitude !== null &&
+    longitude !== null &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180;
+  return {
+    latitude: hasPoint ? latitude : null,
+    longitude: hasPoint ? longitude : null,
+    radiusMeters: clampSchoolRadius(radiusRaw ?? SCHOOL_RADIUS_DEFAULT_METERS),
+    configured: typeof row.configured === 'boolean' ? row.configured && hasPoint : hasPoint,
+  };
+}
+
+export type SchoolLocationInput =
+  | { ok: true; latitude: number; longitude: number; radiusMeters: number }
+  | { ok: false; error: string };
+
+/** Validate the setup form before PUT. Short, plain errors for the admin. */
+export function validateSchoolLocationInput(input: {
+  latitude: string;
+  longitude: string;
+  radiusMeters: number;
+}): SchoolLocationInput {
+  const latitude = numberValue(input.latitude);
+  const longitude = numberValue(input.longitude);
+  if (latitude === null || longitude === null) {
+    return {
+      ok: false,
+      error: 'Set the school point first. Tap the map, use current location, or enter latitude and longitude.',
+    };
+  }
+  if (latitude < -90 || latitude > 90) {
+    return { ok: false, error: 'Latitude must be between -90 and 90.' };
+  }
+  if (longitude < -180 || longitude > 180) {
+    return { ok: false, error: 'Longitude must be between -180 and 180.' };
+  }
+  if (
+    !Number.isFinite(input.radiusMeters) ||
+    input.radiusMeters < SCHOOL_RADIUS_MIN_METERS ||
+    input.radiusMeters > SCHOOL_RADIUS_MAX_METERS
+  ) {
+    return {
+      ok: false,
+      error: `Radius must be between ${SCHOOL_RADIUS_MIN_METERS} and ${SCHOOL_RADIUS_MAX_METERS} metres.`,
+    };
+  }
+  return {
+    ok: true,
+    latitude,
+    longitude,
+    radiusMeters: Math.round(input.radiusMeters),
+  };
+}
+
+/** Backend scan error codes for the hard geofence. */
+export type GeofenceErrorCode =
+  | 'LOCATION_REQUIRED'
+  | 'SCHOOL_LOCATION_NOT_SET'
+  | 'OUTSIDE_SCHOOL_LOCATION';
+
+const GEOFENCE_CODES: readonly GeofenceErrorCode[] = [
+  'LOCATION_REQUIRED',
+  'SCHOOL_LOCATION_NOT_SET',
+  'OUTSIDE_SCHOOL_LOCATION',
+];
+
+/**
+ * Find a geofence code wherever the backend put it: a code field, or inside
+ * the error message text. Null when the error is something else.
+ */
+export function geofenceErrorCode(
+  backendCode: string | null | undefined,
+  message: string | null | undefined,
+): GeofenceErrorCode | null {
+  const haystack = `${backendCode ?? ''} ${message ?? ''}`.toUpperCase();
+  for (const code of GEOFENCE_CODES) {
+    if (haystack.includes(code)) return code;
+  }
+  return null;
+}
+
+/** Plain words for a blocked scan. Null when the code is not a geofence block. */
+export function scanGeofenceErrorCopy(
+  backendCode: string | null | undefined,
+  message: string | null | undefined,
+  distanceMeters?: number | null,
+): string | null {
+  const code = geofenceErrorCode(backendCode, message);
+  if (!code) return null;
+  switch (code) {
+    case 'LOCATION_REQUIRED':
+      return 'Location is required to mark attendance. Please allow location for InstiFlow, then scan the new QR.';
+    case 'SCHOOL_LOCATION_NOT_SET':
+      return 'School location is not set yet. Ask Admin or Principal to set school location, then scan again. Attendance not marked.';
+    case 'OUTSIDE_SCHOOL_LOCATION': {
+      const distance =
+        typeof distanceMeters === 'number' && Number.isFinite(distanceMeters)
+          ? ` (about ${Math.round(distanceMeters)} m away)`
+          : '';
+      return `You are outside school location${distance}. Attendance not marked.`;
+    }
+  }
 }

@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { View } from 'react-native';
 
 import { staffApi } from '@staff/api/services';
@@ -10,10 +11,12 @@ import {
   canDisplayAttendanceQr,
   displayCountdownSeconds,
   displayRefreshDue,
+  SCHOOL_LOCATION_WARNING,
   type DisplayQr,
 } from '@staff/lib/attendance-qr';
 import { friendlyError } from '@staff/lib/errors';
 import { useAuthStore } from '@staff/stores/auth-store';
+import { useTheme } from '@staff/theme';
 
 /**
  * Display Attendance QR (Admin / Principal / permission holders only).
@@ -23,8 +26,10 @@ import { useAuthStore } from '@staff/stores/auth-store';
 export function DisplayAttendanceQrView({
   onBack,
   hideTitle,
-}: { onBack?: () => void; hideTitle?: boolean } = {}) {
+  onSetupLocation,
+}: { onBack?: () => void; hideTitle?: boolean; onSetupLocation?: () => void } = {}) {
   const user = useAuthStore((state) => state.user);
+  const { colors } = useTheme();
   const allowed = canDisplayAttendanceQr(user);
   const [qr, setQr] = useState<DisplayQr | null>(null);
   const [fetchedAtMs, setFetchedAtMs] = useState(0);
@@ -131,6 +136,26 @@ export function DisplayAttendanceQrView({
         Staff scan this QR in the app. It changes every 10 seconds.
       </AppText>
 
+      {qr?.schoolLocationConfigured === false ? (
+        <View
+          accessibilityRole="alert"
+          style={{ backgroundColor: colors.warnBg, borderRadius: 18, padding: 14, gap: 10 }}
+        >
+          <Row style={{ gap: 8, alignItems: 'flex-start' }}>
+            <Ionicons name="location-outline" size={22} color={colors.warnFg} />
+            <AppText
+              variant="heading"
+              style={{ flex: 1, color: colors.warnFg, fontSize: 15, lineHeight: 21 }}
+            >
+              {SCHOOL_LOCATION_WARNING}
+            </AppText>
+          </Row>
+          {onSetupLocation ? (
+            <Button label="Set school location" icon="location-outline" onPress={onSetupLocation} />
+          ) : null}
+        </View>
+      ) : null}
+
       {error && !qr ? (
         <View style={{ gap: 12 }}>
           <ErrorBanner message={error} />
@@ -162,6 +187,14 @@ export function DisplayAttendanceQrView({
           </Card>
           {error ? <ErrorBanner message={error} /> : null}
           <Button label="Refresh QR now" tone="outline" onPress={() => void load()} />
+          {onSetupLocation && qr.schoolLocationConfigured !== false ? (
+            <Button
+              label="School location"
+              icon="location-outline"
+              tone="outline"
+              onPress={onSetupLocation}
+            />
+          ) : null}
         </View>
       )}
     </Screen>
