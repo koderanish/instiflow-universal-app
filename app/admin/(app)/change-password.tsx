@@ -12,6 +12,7 @@ import { Input } from '@teacher/components/ui/input';
 import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
 import { spacing } from '@teacher/theme';
+import { ADMIN_PATHS } from '@admin/navigation';
 
 export default function AdminChangePasswordScreen() {
   const router = useRouter();
@@ -55,7 +56,7 @@ export default function AdminChangePasswordScreen() {
             <Button
               label="Go to Today"
               fullWidth
-              onPress={() => router.replace('/admin/(app)/(tabs)' as Href)}
+              onPress={() => router.replace(ADMIN_PATHS.today as Href)}
             />
           </>
         ) : (

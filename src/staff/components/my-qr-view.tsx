@@ -13,7 +13,7 @@ import { useAuthStore } from '@staff/stores/auth-store';
  * GET /staff-attendance/my-qr and is shown only as a picture. When the
  * endpoint is not live yet, say so honestly instead of inventing a code.
  */
-export function MyQrView({ onBack }: { onBack?: () => void } = {}) {
+export function MyQrView({ onBack, hideTitle }: { onBack?: () => void; hideTitle?: boolean } = {}) {
   const user = useAuthStore((state) => state.user);
   const query = useQuery({
     queryKey: ['my-qr', user?.id ?? 'anon'],
@@ -24,9 +24,11 @@ export function MyQrView({ onBack }: { onBack?: () => void } = {}) {
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
       {onBack ? <Button label="Back" tone="outline" onPress={onBack} /> : null}
-      <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
-        My QR
-      </AppText>
+      {hideTitle ? null : (
+        <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
+          My QR
+        </AppText>
+      )}
       <AppText muted style={{ fontSize: 14 }}>
         Show this at the gate for attendance.
       </AppText>

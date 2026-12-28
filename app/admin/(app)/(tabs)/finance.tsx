@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router';
 
 import { ModuleHub } from '@admin/components/module-hub';
+import { ADMIN_PATHS } from '@admin/navigation';
 
 export default function AdminFinanceTab() {
   return (
@@ -13,7 +14,7 @@ export default function AdminFinanceTab() {
           label: 'Collect fees',
           subtitle: 'Take a payment and give a receipt',
           icon: 'cash-outline',
-          href: '/admin/(app)/collect' as Href,
+          href: ADMIN_PATHS.collect as Href,
           permissions: ['finance.collect', 'finance.manage', 'finance.edit'],
         },
       ]}

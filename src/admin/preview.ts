@@ -1,5 +1,11 @@
 import { ADMIN_GROUPS, ADMIN_MODULES, type AdminModule } from './modules';
-import { permissionSetAllows, permissionSetOf, type AuthLike } from '@shared/auth/permissions';
+import {
+  bareRoleCode,
+  normalizeCode,
+  permissionSetAllows,
+  permissionSetOf,
+  type AuthLike,
+} from '@shared/auth/permissions';
 
 /**
  * Admin Role Preview: a read-only look at what another role's dashboard menu
@@ -29,6 +35,16 @@ export interface PreviewTarget {
   roleCode?: string;
 }
 
+const MODULE_ALIASES: Record<string, string> = {
+  fee: 'finance',
+  fees: 'finance',
+  student: 'students',
+  staff_attendance: 'staff_attendance',
+  academic: 'academics',
+  class: 'academics',
+  classes: 'academics',
+};
+
 const FULL_ACCESS_ROLE_CODES = new Set(['admin', 'super_admin', 'institution_admin']);
 
 /** Action keys from permission_details / module_levels payloads. */
@@ -38,10 +54,19 @@ export function actionKeysFromRolePayload(target: PreviewTarget): string[] {
     for (const entry of target.permissionDetails) {
       if (entry === null || typeof entry !== 'object') continue;
       const record = entry as Record<string, unknown>;
-      const moduleId = typeof record.module === 'string' ? record.module : '';
+      const rawModule =
+        typeof record.module === 'string'
+          ? record.module
+          : typeof record.module_key === 'string'
+            ? record.module_key
+            : '';
+      const moduleId = MODULE_ALIASES[normalizeCode(rawModule)] ?? normalizeCode(rawModule);
       const actions = Array.isArray(record.actions) ? record.actions : [];
       for (const action of actions) {
-        if (moduleId && typeof action === 'string') keys.push(`${moduleId}.${action}`);
+        if (!moduleId || typeof action !== 'string') continue;
+        const clean = normalizeCode(action);
+        // Full keys arrive as 'finance.view' — never double the module.
+        keys.push(clean.includes('.') ? clean : `${moduleId}.${clean}`);
       }
     }
   }
@@ -52,18 +77,27 @@ export function actionKeysFromRolePayload(target: PreviewTarget): string[] {
   ) {
     for (const [moduleId, level] of Object.entries(target.moduleLevels as Record<string, unknown>)) {
       const value = typeof level === 'string' ? level.toLowerCase() : '';
-      if (value === 'view') keys.push(`${moduleId}.view`);
-      else if (value && value !== 'off') keys.push(`${moduleId}.manage`);
+      const cleanModule = MODULE_ALIASES[normalizeCode(moduleId)] ?? normalizeCode(moduleId);
+      if (value === 'view' || value === 'read') keys.push(`${cleanModule}.view`);
+      else if (value && value !== 'off' && value !== 'none') keys.push(`${cleanModule}.manage`);
     }
   }
   return keys;
 }
 
 function isFullAccessTarget(target: PreviewTarget): boolean {
-  const code = (target.roleCode ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const code = bareRoleCode(normalizeCode(target.roleCode ?? ''));
   if (FULL_ACCESS_ROLE_CODES.has(code)) return true;
-  const label = target.label.trim().toLowerCase();
-  if (label === 'institution admin' || label === 'admin' || label === 'super admin') return true;
+  const label = normalizeCode(target.label);
+  if (
+    label === 'institution_admin' ||
+    label === 'institution_administrator' ||
+    label.startsWith('institution_admin_') ||
+    label === 'admin' ||
+    label === 'super_admin'
+  ) {
+    return true;
+  }
   const raw = target.permissions;
   if (raw === '*' || raw === 'all') return true;
   if (Array.isArray(raw) && raw.some((entry) => entry === '*' || entry === 'all')) return true;
@@ -283,10 +317,18 @@ export function customPreviewMenu(
     }));
   }
   const extraKeys = target ? actionKeysFromRolePayload(target) : [];
+  // Keep the original payload shape (array, object map, {allow:[...]})
+  // intact for the permission engine; wrapping it in an array dropped
+  // object shapes and emptied custom menus.
   const set = permissionSetOf({
-    effective_permissions: [permissions, ...extraKeys],
+    effective_permissions: permissions,
+    permissions: extraKeys,
   } as AuthLike);
-  return ADMIN_MODULES.filter((entry) => permissionSetAllows(set, entry.permission)).map(
+  return ADMIN_MODULES.filter(
+    (entry) =>
+      permissionSetAllows(set, entry.permission) ||
+      (entry.permissionAlternatives ?? []).some((alt) => permissionSetAllows(set, alt)),
+  ).map(
     (entry) => ({
       key: entry.key,
       label: entry.title,

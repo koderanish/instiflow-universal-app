@@ -3,6 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { visibleGroups, visibleModulesInGroup, type AdminModule } from '@admin/modules';
+import { moduleHref } from '@admin/navigation';
 import { hasAnyPermission } from '@shared/auth/permissions';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { Card } from '@teacher/components/ui/card';
@@ -104,10 +105,7 @@ export function ModuleHub({
                   accessibilityRole="button"
                   accessibilityLabel={module.title}
                   onPress={() =>
-                    router.push({
-                      pathname: '/admin/(app)/module/[key]',
-                      params: { key: module.key },
-                    } as Href)
+                    router.push(moduleHref(module.key))
                   }
                   style={[styles.row, index > 0 && styles.rowBorder]}
                 >

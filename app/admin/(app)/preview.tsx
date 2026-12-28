@@ -13,11 +13,13 @@ import {
 } from '@admin/preview';
 import { usePreviewStore } from '@admin/preview-store';
 import { useAuthStore } from '@shared/stores/auth-store';
+import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
 import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
 import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { ADMIN_PATHS } from '@admin/navigation';
 
 /**
  * Role preview (admin): pick Teacher / Driver / Bus Attendant / Support /
@@ -45,14 +47,20 @@ export default function RolePreviewScreen() {
           const label = pickText(row, ['name', 'label', 'title', 'code']);
           if (!label) return null;
           const permissions =
-            row.effective_permissions ?? row.permissions ?? row.permission_keys ?? [];
+            row.effective_permissions ??
+            row.effectivePermissions ??
+            row.permissions ??
+            row.permission_keys ??
+            row.permissionKeys ??
+            [];
           return {
             kind: 'custom' as const,
             label,
-            roleCode: pickText(row, ['code', 'key']) ?? label,
+            roleCode:
+              pickText(row, ['code', 'key', 'role_code', 'roleCode', 'slug', 'type']) ?? label,
             permissions,
-            permissionDetails: row.permission_details,
-            moduleLevels: row.module_levels,
+            permissionDetails: row.permission_details ?? row.permissionDetails,
+            moduleLevels: row.module_levels ?? row.moduleLevels,
           } satisfies PreviewTarget;
         })
         .filter((entry): entry is PreviewTarget => entry !== null);
@@ -151,6 +159,13 @@ export default function RolePreviewScreen() {
 
   return (
     <Screen>
+      <AppHeader
+        title="Role preview"
+        subtitle="Read-only menu check."
+        onBack={() =>
+          router.canGoBack() ? router.back() : router.replace(ADMIN_PATHS.more as Href)
+        }
+      />
       <View style={styles.header}>
         <Text variant="display">Role preview</Text>
         <Text variant="caption">See the dashboard menu for a role. Preview is read-only.</Text>
@@ -231,7 +246,7 @@ export default function RolePreviewScreen() {
         variant="secondary"
         fullWidth
         onPress={() =>
-          router.canGoBack() ? router.back() : router.replace('/admin/(app)/(tabs)/more' as Href)
+          router.canGoBack() ? router.back() : router.replace(ADMIN_PATHS.more as Href)
         }
       />
       <View style={styles.footerSpace} />

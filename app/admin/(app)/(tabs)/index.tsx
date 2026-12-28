@@ -13,6 +13,7 @@ import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
 import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { nowIST } from '@teacher/utils/date-ist';
+import { ADMIN_PATHS, moduleHref } from '@admin/navigation';
 
 function greeting(hour: number): string {
   if (hour < 12) return 'Good morning';
@@ -33,26 +34,26 @@ const QUICK_ACTIONS: readonly QuickAction[] = [
   {
     label: 'New admission',
     icon: 'person-add-outline',
-    href: '/admin/(app)/admission' as Href,
+    href: ADMIN_PATHS.admission as Href,
     permissions: ['students.create', 'admissions.create', 'students.manage'],
   },
   {
     label: 'Collect fees',
     icon: 'cash-outline',
-    href: '/admin/(app)/collect' as Href,
+    href: ADMIN_PATHS.collect as Href,
     permissions: ['finance.collect', 'finance.manage', 'finance.edit', 'finance.create'],
   },
   {
     label: 'Leave approvals',
     icon: 'calendar-outline',
-    href: { pathname: '/admin/(app)/module/[key]', params: { key: 'leave' } } as Href,
+    href: moduleHref('leave'),
     permissions: ['staff.leave', 'staff.manage', 'attendance.approve'],
     moduleKey: 'leave',
   },
   {
     label: 'Send update',
     icon: 'megaphone-outline',
-    href: '/admin/(app)/send-update' as Href,
+    href: ADMIN_PATHS.sendUpdate as Href,
     permissions: ['communication.send', 'communication.manage', 'communication.create', 'communication.edit'],
   },
 ];
@@ -119,14 +120,14 @@ export default function AdminTodayScreen() {
       permissions: ['students.view'],
       value: formatCount(students),
       icon: 'people-outline',
-      href: '/admin/(app)/(tabs)/students' as Href,
+      href: ADMIN_PATHS.students as Href,
     },
     {
       label: 'Staff',
       permissions: ['staff.view'],
       value: formatCount(staff),
       icon: 'briefcase-outline',
-      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'staff' } } as Href,
+      href: moduleHref('staff'),
       moduleKey: 'staff',
     },
     {
@@ -134,7 +135,7 @@ export default function AdminTodayScreen() {
       permissions: ['attendance.view'],
       value: formatCount(presentToday),
       icon: 'checkmark-circle-outline',
-      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'attendance' } } as Href,
+      href: moduleHref('attendance'),
       moduleKey: 'attendance',
     },
     {
@@ -142,14 +143,14 @@ export default function AdminTodayScreen() {
       permissions: ['finance.view'],
       value: formatMoney(feesCollected),
       icon: 'wallet-outline',
-      href: '/admin/(app)/(tabs)/finance' as Href,
+      href: ADMIN_PATHS.finance as Href,
     },
     {
       label: 'Fees pending',
       permissions: ['finance.view'],
       value: formatMoney(feesPending),
       icon: 'alert-circle-outline',
-      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'dues' } } as Href,
+      href: moduleHref('dues'),
       moduleKey: 'dues',
     },
     {
@@ -157,7 +158,7 @@ export default function AdminTodayScreen() {
       permissions: ['staff.leave'],
       value: leavePendingCount === null ? '…' : formatCount(leavePendingCount),
       icon: 'calendar-outline',
-      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'leave' } } as Href,
+      href: moduleHref('leave'),
       moduleKey: 'leave',
     },
   ];
@@ -267,7 +268,7 @@ export default function AdminTodayScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="All modules"
-          onPress={() => router.push('/admin/(app)/(tabs)/more' as Href)}
+          onPress={() => router.push(ADMIN_PATHS.more as Href)}
           style={styles.moduleRow}
         >
           <Ionicons name="grid-outline" size={20} color={colors.accentInk} />

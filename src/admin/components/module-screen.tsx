@@ -17,6 +17,7 @@ import {
   type AdminRecord,
 } from '@admin/api';
 import type { AdminAction, AdminModule } from '@admin/modules';
+import { ADMIN_PATHS } from '@admin/navigation';
 import { usePreviewStore } from '@admin/preview-store';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
@@ -29,6 +30,16 @@ import { SearchInput } from '@teacher/components/ui/search-input';
 import { SkeletonList } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
 import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+
+/** Detail lines first, list-row lines fill gaps — never raw fields. */
+function mergeDetailLines(detail: AdminRecord | undefined, row: AdminRecord) {
+  const lines = flattenDetailLines(detail);
+  const seen = new Set(lines.map((line) => line.label));
+  for (const line of flattenDetailLines(row)) {
+    if (!seen.has(line.label)) lines.push(line);
+  }
+  return lines.slice(0, 18);
+}
 
 /**
  * One list screen for every Admin module: search, real records, optional
@@ -148,7 +159,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
       <AppHeader
         title={module.title}
         subtitle={module.subtitle}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/admin/(app)/(tabs)' as Href))}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace(ADMIN_PATHS.today as Href))}
         right={
           module.createPath && !previewActive ? (
             <Button
@@ -216,14 +227,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                   onPress={() => {
                     const id = pickText(row, ['id']);
                     if (module.rowHref && id) {
-                      router.push(
-                        module.rowHref.includes('[id]')
-                          ? ({
-                              pathname: module.rowHref,
-                              params: { id },
-                            } as Href)
-                          : (module.rowHref.replace(':id', encodeURIComponent(id)) as Href),
-                      );
+                      router.push(module.rowHref.replace(':id', encodeURIComponent(id)) as Href);
                     } else if (module.detailPath && id) {
                       setOpenId((prev) => (prev === id ? null : id));
                     }
@@ -278,15 +282,15 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                         onPress={() => void detail.refetch()}
                       >
                         <Text variant="caption" color="danger">
-                          Full profile could not load. Tap to retry.
+                          Showing saved details. Tap to retry full profile.
                         </Text>
                       </Pressable>
                     </View>
-                  ) : flattenDetailLines(detail.data).length === 0 ? (
+                  ) : mergeDetailLines(detail.data, row).length === 0 ? (
                     <Text variant="caption">No profile details yet.</Text>
                   ) : (
                     <View style={styles.detailBox}>
-                      {flattenDetailLines(detail.data).map((line) => (
+                      {mergeDetailLines(detail.data, row).map((line) => (
                         <Text key={line.label} variant="caption">
                           {line.label}: {line.value}
                         </Text>

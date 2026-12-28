@@ -9,6 +9,7 @@ import { Card } from '@teacher/components/ui/card';
 import { EmptyState } from '@teacher/components/ui/empty-state';
 import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
+import { ADMIN_PATHS } from '@admin/navigation';
 
 export default function AdminModuleRoute() {
   const { key } = useLocalSearchParams<{ key: string }>();
@@ -16,7 +17,7 @@ export default function AdminModuleRoute() {
   const user = useAuthStore((state) => state.user);
   const module = moduleByKey(key);
   const back = () =>
-    router.canGoBack() ? router.back() : router.replace('/admin/(app)/(tabs)/more' as Href);
+    router.canGoBack() ? router.back() : router.replace(ADMIN_PATHS.more as Href);
   if (!module) {
     return (
       <Screen>

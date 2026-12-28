@@ -199,6 +199,10 @@ export class ApiClient {
     try {
       return await fetch(url, {
         method: options.method ?? 'GET',
+        // Never let the browser HTTP cache answer an API GET: a 304
+        // surfaces with no body and callers read it as an empty list
+        // (sections/dues vanished while data existed).
+        cache: 'no-store',
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
         signal: controller.signal,

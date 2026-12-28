@@ -205,6 +205,10 @@ const DETAIL_FIELDS: readonly (readonly [string, string])[] = [
   ['fee_status_label', 'Fees'],
   ['fees_pending', 'Fees Pending'],
   ['combined_dues', 'Fees Pending'],
+  ['total_outstanding', 'Fees Pending'],
+  ['pending_amount', 'Fees Pending'],
+  ['due_amount', 'Fees Pending'],
+  ['balance', 'Fees Pending'],
   ['attendance_percent', 'Attendance'],
   ['enrollment_date', 'Admission Date'],
   ['previous_school', 'Previous School'],
@@ -212,6 +216,15 @@ const DETAIL_FIELDS: readonly (readonly [string, string])[] = [
   ['room_name', 'Room'],
   ['teacher_name', 'Class Teacher'],
 ];
+
+const MONEY_DETAIL_KEYS = new Set([
+  'fees_pending',
+  'combined_dues',
+  'total_outstanding',
+  'pending_amount',
+  'due_amount',
+  'balance',
+]);
 
 function detailLabel(key: string): string {
   return key
@@ -250,12 +263,13 @@ export function flattenDetailLines(detail: AdminRecord | undefined, limit = 18):
       seen.add(label);
       lines.push({
         label,
-        value:
-          key === 'fees_pending' || key === 'combined_dues'
-            ? formatMoney(Number(value))
+        value: MONEY_DETAIL_KEYS.has(key)
+            ? formatMoney(Number(String(value).replace(/[^0-9.-]/g, '')))
             : key === 'attendance_percent'
               ? `${value}%`
-              : value,
+              : key === 'fee_status_label' && /^[0-9]+(\.[0-9]+)?$/.test(value)
+                ? formatMoney(Number(value))
+                : value,
       });
     }
   };

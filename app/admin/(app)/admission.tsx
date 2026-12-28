@@ -13,6 +13,7 @@ import {
   postRecord,
   type AdminRecord,
 } from '@admin/api';
+import { fetchClassSections, sectionIdOf } from '@admin/sections';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -20,6 +21,7 @@ import { Input } from '@teacher/components/ui/input';
 import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
 import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { ADMIN_PATHS } from '@admin/navigation';
 
 /**
  * Admission easy flow: parent mobile → child → class & section → fees → admit.
@@ -54,8 +56,7 @@ export default function AdminAdmissionScreen() {
   });
   const sections = useQuery({
     queryKey: ['admin', 'admission', 'sections', classId],
-    queryFn: () =>
-      fetchRows(`/classes/${encodeURIComponent(classId ?? '')}/sections`, { limit: 100 }, undefined, 60_000),
+    queryFn: () => fetchClassSections(classId ?? ''),
     enabled: !!classId,
     retry: 1,
   });
@@ -87,7 +88,7 @@ export default function AdminAdmissionScreen() {
   // One section only: select it, no extra tap needed.
   useEffect(() => {
     if (classId && !sectionId && sectionRows.length === 1) {
-      const onlyId = pickText(sectionRows[0] ?? {}, ['id']);
+      const onlyId = sectionIdOf(sectionRows[0] ?? {});
       if (onlyId) setSectionId(onlyId);
     }
   }, [classId, sectionId, sectionRows]);
@@ -176,7 +177,7 @@ export default function AdminAdmissionScreen() {
             Admission no: {pickText(student, ['admission_no']) ?? '—'}
           </Text>
           <Text variant="caption">Parent: {parentName} · {mobile}</Text>
-          <Button label="View students" fullWidth onPress={() => router.replace('/admin/(app)/(tabs)/students' as Href)} />
+          <Button label="View students" fullWidth onPress={() => router.replace(ADMIN_PATHS.students as Href)} />
           <Button
             label="Add sibling"
             variant="secondary"
@@ -333,7 +334,7 @@ export default function AdminAdmissionScreen() {
           ) : sectionRows.length > 0 ? (
             <View style={styles.chips}>
               {sectionRows.map((row) => {
-                const id = pickText(row, ['id']);
+                const id = sectionIdOf(row);
                 if (!id) return null;
                 return (
                   <Pressable

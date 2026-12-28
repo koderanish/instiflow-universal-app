@@ -9,6 +9,7 @@ import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
 import { Text } from '@teacher/components/ui/text';
 import { spacing } from '@teacher/theme';
+import { ADMIN_BUILD, ADMIN_PATHS } from '@admin/navigation';
 
 export default function AdminMoreTab() {
   const user = useAuthStore((state) => state.user);
@@ -32,7 +33,7 @@ export default function AdminMoreTab() {
                 label: 'Role preview',
                 subtitle: 'See Teacher, Driver, Attendant, Support or custom menu',
                 icon: 'eye-outline' as const,
-                href: '/admin/(app)/preview' as Href,
+                href: ADMIN_PATHS.preview as Href,
               },
             ]
           : []),
@@ -40,20 +41,20 @@ export default function AdminMoreTab() {
           label: 'My QR',
           subtitle: 'Your staff QR for gate attendance',
           icon: 'qr-code-outline',
-          href: '/admin/(app)/my-qr' as Href,
+          href: ADMIN_PATHS.myQr as Href,
         },
         {
           label: 'Scan staff QR',
           subtitle: 'Mark staff attendance by scanning',
           icon: 'scan-outline',
-          href: '/admin/(app)/scan-staff' as Href,
+          href: ADMIN_PATHS.scanStaff as Href,
           permissions: ['staff_attendance.scan'],
         },
         {
           label: 'Change password',
           subtitle: 'Update your sign-in password',
           icon: 'lock-closed-outline',
-          href: '/admin/(app)/change-password' as Href,
+          href: ADMIN_PATHS.changePassword as Href,
         },
       ]}
       footer={
@@ -64,6 +65,9 @@ export default function AdminMoreTab() {
           <Text variant="caption" numberOfLines={2}>
             {user?.email ?? ''}
             {activeRole ? ` · ${activeRole}` : ''}
+          </Text>
+          <Text variant="caption" numberOfLines={1}>
+            Build {ADMIN_BUILD}
           </Text>
           <View style={styles.logout}>
             <Button

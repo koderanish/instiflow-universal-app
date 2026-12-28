@@ -395,7 +395,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     group: 'Communication',
     permission: 'communication.view',
     listPath: '/conversations',
-    rowHref: '/admin/(app)/chat/[id]',
+    rowHref: '/admin/chat/:id',
     titleKeys: ['name', 'title', 'participant_name'],
     subtitleKeys: ['last_message', 'parent_name', 'member_count'],
     emptyText: 'No chats yet.',

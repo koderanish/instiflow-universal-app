@@ -9,6 +9,7 @@ import { FullScreenLoading } from '@teacher/components/ui/loading-state';
 import { I18nProvider } from '@teacher/i18n';
 import { AppProviders } from '@teacher/providers/query-provider';
 import { lightPalette, ThemeProvider, useTheme } from '@teacher/theme';
+import { ADMIN_PATHS } from '@admin/navigation';
 
 /**
  * Admin experience: the whole school in the app, same UI family as Teacher.
@@ -64,36 +65,43 @@ function AdminShell() {
     return <Redirect href="/" />;
   }
   if (user.must_change_password && !onChangePassword) {
-    return <Redirect href={'/admin/(app)/change-password' as Href} />;
+    return <Redirect href={ADMIN_PATHS.changePassword as Href} />;
   }
 
   // Role preview is read-only and admin-only: stay on the preview screen
   // until Exit preview is tapped.
   const onPreview = segments.includes('preview');
   if (preview && !onPreview) {
-    return <Redirect href={'/admin/(app)/preview' as Href} />;
+    return <Redirect href={ADMIN_PATHS.preview as Href} />;
   }
   if (onPreview && !isAdmin && !hasAnyPermission(user, SCREEN_PERMISSIONS.preview ?? [])) {
-    return <Redirect href={'/admin/(app)/(tabs)/more' as Href} />;
+    return <Redirect href={ADMIN_PATHS.more as Href} />;
   }
 
   // Deep-link guard: module routes and write screens check permission +
   // bought module, not just menu visibility.
   // Module routes render their own clear no-access screen (see
   // module/[key].tsx) instead of silently bouncing to another tab.
+  // Exact route matching only: segments are file names ('[key]' for a
+  // dynamic route), so includes() would match unrelated screens and
+  // bounce taps. Module routes check themselves and show no-access.
+  const leaf = segments[segments.length - 1];
+  const parent = segments[segments.length - 2];
   for (const [screen, permissions] of Object.entries(SCREEN_PERMISSIONS)) {
-    if (screen !== 'preview' && segments.includes(screen) && !hasAnyPermission(user, permissions)) {
-      return <Redirect href={'/admin/(app)/(tabs)/more' as Href} />;
+    const onScreen = screen === 'chat' ? parent === 'chat' : leaf === screen;
+    if (screen !== 'preview' && onScreen && !hasAnyPermission(user, permissions)) {
+      return <Redirect href={ADMIN_PATHS.more as Href} />;
     }
   }
-  if (segments.includes('students') && !hasPermission(user, 'students.view')) {
-    return <Redirect href={'/admin/(app)/(tabs)/more' as Href} />;
+  if (leaf === 'students' && parent === '(tabs)' && !hasPermission(user, 'students.view')) {
+    return <Redirect href={ADMIN_PATHS.more as Href} />;
   }
   if (
-    segments.includes('finance') &&
+    leaf === 'finance' &&
+    parent === '(tabs)' &&
     !hasAnyPermission(user, ['finance.view', 'finance.collect', 'finance.manage'])
   ) {
-    return <Redirect href={'/admin/(app)/(tabs)/more' as Href} />;
+    return <Redirect href={ADMIN_PATHS.more as Href} />;
   }
 
   return (

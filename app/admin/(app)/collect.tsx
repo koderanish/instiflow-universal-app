@@ -13,6 +13,7 @@ import {
   postRecord,
   type AdminRecord,
 } from '@admin/api';
+import { fetchCollectRows } from '@admin/dues';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -56,11 +57,7 @@ export default function AdminCollectScreen() {
   // "all clear" while the dashboard shows money pending.
   const fees = useQuery({
     queryKey: ['admin', 'collect', 'pending', search.trim()],
-    queryFn: () =>
-      fetchRows('/fee-engine/dues', {
-        status: 'pending',
-        ...(search.trim() ? { search: search.trim() } : {}),
-      }),
+    queryFn: () => fetchCollectRows(search.trim()),
   });
   const dashboard = useQuery({
     queryKey: ['admin', 'dashboard'],
