@@ -42,6 +42,7 @@ const START_ERRORS = {
   background_denied:
     'Choose "Allow all the time" for location, so the bus stays visible with the screen off.',
   already_started: 'A trip is already running.',
+  offline: 'No internet. Trip not started. Check your connection and try again.',
   failed: 'Could not start the trip. Please try again.',
 } as const;
 
@@ -200,11 +201,17 @@ function DriverRoute() {
               height={64}
               onPress={() => router.push('/staff/trip')}
             />
+          ) : r.trip ? (
+            <Button label="Resume trip" icon="play" height={64} loading={starting} onPress={start} />
           ) : (
             <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
           )}
           <AppText variant="caption" style={{ textAlign: 'center' }}>
-            {trip ? sharingLabel(sharingState(trip)) : 'Location sharing off. Start once, then just drive.'}
+            {trip
+              ? sharingLabel(sharingState(trip))
+              : r.trip
+                ? 'Trip running. Resume to share location from this phone.'
+                : 'Location sharing off. Start once, then just drive.'}
           </AppText>
         </View>
       </Card>

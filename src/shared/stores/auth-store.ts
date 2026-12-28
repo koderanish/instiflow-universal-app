@@ -308,7 +308,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     try {
       const { stopTrip } = await import('@staff/tracking/trip');
-      await stopTrip();
+      await stopTrip({ forceLocal: true });
     } catch {
       // No staff trip was running or location modules are unavailable on this platform.
     }
@@ -375,7 +375,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         .catch(() => undefined);
     }
     void wipeLocalSession();
-    void import('@staff/tracking/trip').then(({ stopTrip }) => stopTrip()).catch(() => undefined);
+    void import('@staff/tracking/trip').then(({ stopTrip }) => stopTrip({ forceLocal: true })).catch(() => undefined);
   },
 
   clearLoginError: () => set({ loginError: null, requiresSchoolCode: false }),

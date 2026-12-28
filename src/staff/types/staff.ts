@@ -44,16 +44,34 @@ export interface RouteStudent {
   stopName?: string | null;
 }
 
-/** GET /api/transport/my-route */
+/** Backend GPS honesty for the assigned route. */
+export type GpsStatus = 'live' | 'stale' | 'no_location' | 'no_active_trip';
+
+/** Active server trip on the assigned route, when one is running. */
+export interface ServerTrip {
+  id: number | string | null;
+  routeId: number | null;
+  startedAt: string | null;
+  status: string | null;
+}
+
+/** GET /api/transport/my-route (404 = no route assigned). */
 export interface MyRoute {
   routeId: number;
   name: string;
   startTime: string | null;
   vehicle: string | null;
+  vehicleId: number | string | null;
+  driverName: string | null;
   students: number;
   stops?: DriverRouteStop[];
   /** Read-only student names when the backend sends them; count-only until then. */
   studentList?: RouteStudent[];
+  /** Active server trip, null when no trip is running. */
+  trip: ServerTrip | null;
+  gpsStatus: GpsStatus;
+  /** Last server-known bus position, when any. */
+  location: { lat: number; lng: number; recordedAt: string | null } | null;
 }
 
 /** Own payslip row from GET /api/payroll/my (every status, newest first). */

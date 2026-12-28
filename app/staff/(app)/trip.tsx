@@ -198,6 +198,7 @@ const START_ERRORS = {
   background_denied:
     'Choose "Allow all the time" for location, so the bus stays visible with the screen off.',
   already_started: 'A trip is already running.',
+  offline: 'No internet. Trip not started. Check your connection and try again.',
   failed: 'Could not start the trip. Please try again.',
 } as const;
 
@@ -209,6 +210,7 @@ export default function TripScreen() {
   const [starting, setStarting] = useState(false);
   const [ending, setEnding] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [endError, setEndError] = useState<string | null>(null);
   const [fallbackPos, setFallbackPos] = useState<Point | null>(null);
 
   useEffect(() => {
@@ -238,8 +240,13 @@ export default function TripScreen() {
   const end = async () => {
     if (ending) return;
     setEnding(true);
-    await stopTrip();
+    setEndError(null);
+    const result = await stopTrip();
     setEnding(false);
+    if (!result.serverEnded) {
+      setEndError('Could not end the trip. Check your internet and hold to end again.');
+      return;
+    }
     router.replace('/staff');
   };
 
@@ -261,10 +268,12 @@ export default function TripScreen() {
   if (!trip) {
     return (
       <Screen gap={14}>
-        <AppText variant="display">No trip running</AppText>
+        <AppText variant="display">{route.data?.trip ? 'Trip running' : 'No trip running'}</AppText>
         <AppText muted>
           {route.data
-            ? `Ready for ${route.data.name}. Start your trip whenever you leave.`
+            ? route.data.trip
+              ? `Trip is running on ${route.data.name}. Resume to share location from this phone.`
+              : `Ready for ${route.data.name}. Start your trip whenever you leave.`
             : route.isLoading
               ? 'Loading your route…'
               : isNotFound(route.error)
@@ -273,13 +282,21 @@ export default function TripScreen() {
         </AppText>
         {startError ? <ErrorBanner message={startError} /> : null}
         {route.data ? (
-          <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
+          <Button
+            label={route.data.trip ? 'Resume trip' : 'Start trip'}
+            icon="play"
+            height={64}
+            loading={starting}
+            onPress={start}
+          />
         ) : route.isError && !isNotFound(route.error) ? (
           <Button label="Try again" tone="outline" onPress={() => void route.refetch()} />
         ) : null}
         {route.data ? (
           <AppText variant="caption">
-            {`${route.data.students} students on this route · Location sharing off`}
+            {`${route.data.students} students on this route · ${
+              route.data.trip ? 'Trip running on server' : 'Location sharing off'
+            }`}
           </AppText>
         ) : null}
         {stops.length > 0 ? (
@@ -322,7 +339,16 @@ export default function TripScreen() {
     nextStop && driverPos && nextStop.lat != null && nextStop.lng != null
       ? formatStopDistance(haversineKm(driverPos, { lat: nextStop.lat, lng: nextStop.lng }))
       : null;
-  const sharing = sharingState(trip);
+  const localSharing = sharingState(trip);
+  const gpsStatus = route.data?.gpsStatus;
+  const sharing =
+    gpsStatus === 'live'
+      ? 'live'
+      : gpsStatus === 'stale'
+        ? 'stale'
+        : gpsStatus === 'no_location'
+          ? 'waiting'
+          : localSharing;
 
   return (
     <Screen gap={16}>
@@ -407,6 +433,7 @@ export default function TripScreen() {
         )}
       </Card>
 
+      {endError ? <ErrorBanner message={endError} /> : null}
       <View style={{ marginTop: 12, gap: 10 }}>
         <Button label="Hold to end trip" tone="danger" icon="stop" height={64} loading={ending} onLongPress={end} />
         <AppText variant="caption" style={{ textAlign: 'center' }}>

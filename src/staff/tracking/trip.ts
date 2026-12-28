@@ -2,7 +2,8 @@ import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-import { staffApi } from '@staff/api/services';
+import { ApiError, staffApi } from '@staff/api/services';
+import type { LocationFix } from '@staff/api/services/staff.service';
 import { SECURE_STORE_KEYS } from '@staff/constants/storage-keys';
 import { SCHOOL } from '@staff/config/school';
 
@@ -44,11 +45,53 @@ export type StartResult =
   | { ok: true; state: TripState; mode: 'background' | 'foreground' }
   | {
       ok: false;
-      reason: 'unsupported' | 'foreground_denied' | 'background_denied' | 'already_started' | 'failed';
+      reason:
+        | 'unsupported'
+        | 'foreground_denied'
+        | 'background_denied'
+        | 'already_started'
+        | 'offline'
+        | 'failed';
     };
 
 let startInFlight: Promise<StartResult> | null = null;
-let stopInFlight: Promise<void> | null = null;
+let stopInFlight: Promise<StopResult> | null = null;
+
+export interface StopResult {
+  /** False when the school server still shows the trip running. */
+  serverEnded: boolean;
+}
+
+/**
+ * Location posts in flight. End Trip flushes this queue first so the
+ * last fixes land before the server closes the trip (location posts are
+ * only accepted while a trip is active).
+ */
+const pendingPosts = new Set<Promise<void>>();
+let ending = false;
+
+export const queueLocationFix = (fix: LocationFix): void => {
+  if (ending) return;
+  const post = staffApi
+    .postLocation(fix)
+    .catch(() => undefined)
+    .finally(() => {
+      pendingPosts.delete(post);
+    });
+  pendingPosts.add(post);
+};
+
+const flushLocationQueue = async (): Promise<void> => {
+  const pending = [...pendingPosts];
+  if (pending.length === 0) return;
+  await Promise.race([
+    Promise.allSettled(pending),
+    new Promise((resolve) => setTimeout(resolve, 8_000)),
+  ]);
+};
+
+const isOffline = (error: unknown): boolean =>
+  error instanceof ApiError && (error.isNetworkError || error.isTimeout || error.status === 0);
 
 const pushFix = async (routeId: number, loc: Location.LocationObject) => {
   const raw: RawFix = {
@@ -67,7 +110,7 @@ const pushFix = async (routeId: number, loc: Location.LocationObject) => {
   if (!current || current.routeId !== routeId) return;
   const next = advanceTrip(current, raw);
   await writeTrip(next).catch(() => undefined);
-  await staffApi.postLocation(toFix(routeId, raw)).catch(() => undefined);
+  queueLocationFix(toFix(routeId, raw));
 };
 
 /**
@@ -97,7 +140,36 @@ const startTripOnce = async (routeId: number | string): Promise<StartResult> => 
   const foreground = await Location.requestForegroundPermissionsAsync();
   if (!foreground.granted) return { ok: false, reason: 'foreground_denied' };
 
-  const state: TripState = { routeId: numericRouteId, startedAt: new Date().toISOString(), distanceKm: 0, last: null };
+  // The server trip comes first: location posts are only accepted while a
+  // trip is active, so a local-only trip would fake-share. A duplicate
+  // start (trip already running, e.g. started on another phone) returns
+  // the same trip and is adopted as a resume.
+  let lastKnown: Location.LocationObject | null = null;
+  try {
+    lastKnown = await Location.getLastKnownPositionAsync();
+  } catch {
+    lastKnown = null;
+  }
+  let serverStartedAt: string | null = null;
+  try {
+    const started = await staffApi.startTrip({
+      routeId: numericRouteId,
+      clientId: `trip-${numericRouteId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      ...(lastKnown
+        ? { lat: lastKnown.coords.latitude, lng: lastKnown.coords.longitude }
+        : {}),
+    });
+    serverStartedAt = started.trip?.startedAt ?? null;
+  } catch (error) {
+    return { ok: false, reason: isOffline(error) ? 'offline' : 'failed' };
+  }
+
+  const state: TripState = {
+    routeId: numericRouteId,
+    startedAt: serverStartedAt ?? new Date().toISOString(),
+    distanceKm: 0,
+    last: null,
+  };
   await writeTrip(state);
 
   // Send an immediate initial fix so parents see the bus right away
@@ -147,22 +219,22 @@ const startTripOnce = async (routeId: number | string): Promise<StartResult> => 
   } catch {
     notifyTrip(null);
     await SecureStore.deleteItemAsync(SECURE_STORE_KEYS.activeTrip).catch(() => undefined);
+    await staffApi.endTrip().catch(() => undefined);
     return { ok: false, reason: 'failed' };
   }
 };
 
 /** Safe to call when no trip is running. Double tap joins the first stop. */
-export const stopTrip = (): Promise<void> => {
+export const stopTrip = (options?: { forceLocal?: boolean }): Promise<StopResult> => {
   if (stopInFlight) return stopInFlight;
-  stopInFlight = stopTripOnce().finally(() => {
+  stopInFlight = stopTripOnce(options?.forceLocal ?? false).finally(() => {
     stopInFlight = null;
   });
   return stopInFlight;
 };
 
-const stopTripOnce = async (): Promise<void> => {
+const clearLocalTrip = async (): Promise<void> => {
   notifyTrip(null);
-  if (Platform.OS === 'web') return;
   if (foregroundSub) {
     try {
       foregroundSub.remove();
@@ -179,4 +251,32 @@ const stopTripOnce = async (): Promise<void> => {
     // The task was never registered on this device.
   }
   await SecureStore.deleteItemAsync(SECURE_STORE_KEYS.activeTrip).catch(() => undefined);
+};
+
+const stopTripOnce = async (forceLocal: boolean): Promise<StopResult> => {
+  if (Platform.OS === 'web') return { serverEnded: true };
+  const current = await readTrip();
+  if (!current) {
+    await clearLocalTrip();
+    return { serverEnded: true };
+  }
+
+  // Flush queued location posts before End: the server only accepts
+  // location while the trip is active.
+  ending = true;
+  try {
+    await flushLocationQueue();
+    await staffApi.endTrip();
+  } catch {
+    ending = false;
+    if (!forceLocal) {
+      // Trip stays running on phone and server; driver can retry End.
+      return { serverEnded: false };
+    }
+    await clearLocalTrip();
+    return { serverEnded: false };
+  }
+  ending = false;
+  await clearLocalTrip();
+  return { serverEnded: true };
 };

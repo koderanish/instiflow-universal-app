@@ -122,6 +122,41 @@ describe('getAvailableRoles', () => {
     ).toEqual(['bus_attendant']);
   });
 
+  it('driver-only accounts go straight to Driver, never an Office chooser', () => {
+    // Live case: driver vikash saw Office + Driver. Every staff-baseline
+    // shape below must resolve to Driver alone.
+    const employee = (designation: string) => ({
+      id: 2,
+      employee_code: null,
+      first_name: null,
+      last_name: null,
+      department: null,
+      designation,
+      phone: null,
+      email: null,
+    });
+    expect(
+      getAvailableRoles(
+        account(['staff'], {
+          effective_permissions: ['students.view', 'finance.view', 'transport.view'],
+          employee: employee('Driver'),
+        }),
+      ),
+    ).toEqual(['driver']);
+    expect(
+      getAvailableRoles(
+        account(['driver', 'office_staff'], { effective_permissions: ['students.view'] }),
+      ),
+    ).toEqual(['driver']);
+    expect(getAvailableRoles(account(['driver', 'school_admin']))).toEqual(['driver']);
+    expect(getAvailableRoles(account(['teacher', 'office_staff']))).toEqual(['teacher']);
+    expect(getAvailableRoles(account(['bus_attendant', 'data_entry']))).toEqual(['bus_attendant']);
+    expect(getAvailableRoles(account(['support_agent', 'office_staff']))).toEqual(['support']);
+    // Generic office codes alone still open the office menu.
+    expect(getAvailableRoles(account(['office_staff']))).toEqual(['office']);
+    expect(getAvailableRoles(account(['data_entry_operator']))).toEqual(['office']);
+  });
+
   it('an explicit office role beside driver still opens the office menu', () => {
     expect(getAvailableRoles(account(['driver', 'accountant']))).toEqual(['office', 'driver']);
     expect(getAvailableRoles(account(['driver', 'transport_incharge']))).toEqual([

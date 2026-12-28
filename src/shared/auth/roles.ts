@@ -75,6 +75,19 @@ export const OFFICE_ROLE_CODES: readonly string[] = [
 
 export const DRIVER_ROLE_CODES: readonly string[] = ['driver', 'bus_driver'];
 
+/**
+ * Office codes generic enough to be a plain-staff fallback. Alone they open
+ * the office menu; beside a known home role (Driver, Teacher, Bus
+ * Attendant, Support) they must not add an Office chooser — only a genuine
+ * office role (principal, accountant, clerk, incharge, ...) does that.
+ */
+export const GENERIC_OFFICE_ROLE_CODES: readonly string[] = [
+  'office_staff',
+  'school_admin',
+  'data_entry',
+  'data_entry_operator',
+];
+
 export const BUS_ATTENDANT_ROLE_CODES: readonly string[] = [
   'bus_attendant',
   'attendant',
@@ -261,7 +274,11 @@ export function getAvailableRoles(user: AuthLike | null | undefined): AppRole[] 
   ]);
 
   if (!admin) {
-    const officeByCode = hasCode(OFFICE_ROLE_CODES);
+    const officeByCode = knownHomeRole
+      ? OFFICE_ROLE_CODES.some(
+          (code) => !GENERIC_OFFICE_ROLE_CODES.includes(code) && codes.includes(code),
+        )
+      : hasCode(OFFICE_ROLE_CODES);
     const officeByDesignation =
       !teacher &&
       designationMatches(designation, [

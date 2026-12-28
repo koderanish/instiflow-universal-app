@@ -51,4 +51,8 @@ export const monthGrid = (month: string): DayCell[] => {
   return cells;
 };
 
-export const firstName = (fullName: string | null | undefined): string => (fullName ?? '').trim().split(/\s+/)[0] ?? '';
+/** First name for greetings, title-cased ("vikash" -> "Vikash"). */
+export const firstName = (fullName: string | null | undefined): string => {
+  const first = (fullName ?? '').trim().split(/\s+/)[0] ?? '';
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
+};

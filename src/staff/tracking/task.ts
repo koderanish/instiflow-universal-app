@@ -1,9 +1,7 @@
 import * as TaskManager from 'expo-task-manager';
 
-import { staffApi } from '@staff/api/services';
-
 import { advanceTrip, TRIP_TASK, toFix, type RawFix } from './rules';
-import { readTrip, writeTrip } from './trip';
+import { queueLocationFix, readTrip, writeTrip } from './trip';
 
 /**
  * Runs in the background while a trip is on, even with the screen off. Import this file once at app start
@@ -23,5 +21,5 @@ TaskManager.defineTask<{ locations?: RawFix[] }>(TRIP_TASK, async ({ data, error
 
   const newest = data.locations[data.locations.length - 1];
   if (!newest) return;
-  await staffApi.postLocation(toFix(trip.routeId, newest)).catch(() => undefined);
+  queueLocationFix(toFix(trip.routeId, newest));
 });

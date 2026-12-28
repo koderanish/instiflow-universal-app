@@ -49,6 +49,12 @@ export default function Index() {
   return <RolePicker roles={available} name={user.full_name} schoolName={institutionName || 'InstiFlow'} />;
 }
 
+/** "vikash kumar" -> "Vikash" for the welcome line. */
+function titleCaseFirst(fullName: string): string {
+  const first = fullName.trim().split(/\s+/)[0] ?? '';
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
+}
+
 function RolePicker({ roles, name, schoolName }: { roles: AppRole[]; name: string; schoolName: string }) {
   const insets = useSafeAreaInsets();
   const selectRole = useAuthStore((state) => state.selectRole);
@@ -66,7 +72,7 @@ function RolePicker({ roles, name, schoolName }: { roles: AppRole[]; name: strin
         <Text style={styles.brandInitial}>{schoolName.slice(0, 2).toUpperCase()}</Text>
       </View>
       <Text style={styles.school}>{schoolName}</Text>
-      <Text style={styles.heading}>Welcome, {name.split(' ')[0]}</Text>
+      <Text style={styles.heading}>Welcome, {titleCaseFirst(name)}</Text>
       <Text style={styles.subheading}>
         Your account has more than one role. Choose how you want to continue.
       </Text>
