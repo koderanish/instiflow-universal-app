@@ -16,6 +16,12 @@ import { queryClient as teacherQueryClient } from '@teacher/lib/query-client';
 import type { AuthUser, LoginCredentials, LoginResponse } from '@teacher/types/auth';
 
 import { getAvailableRoles, isAppRole, type AppRole } from '../auth/roles';
+import {
+  signingOutBrandFor,
+  SIGNING_OUT_HOLD_MS,
+  SIGNING_OUT_MIN_MS,
+  type SigningOutBrand,
+} from '../auth/signing-out';
 import { SHARED_STORAGE_KEYS } from '../constants/storage-keys';
 
 export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'unauthenticated';
@@ -27,6 +33,10 @@ interface AuthState {
   activeRole: AppRole | null;
   loginError: string | null;
   requiresSchoolCode: boolean;
+  /** True from the first logout tap until the login screen is underneath. */
+  signingOut: boolean;
+  /** School brand snapshotted before the session clears, for the overlay. */
+  signingOutBrand: SigningOutBrand | null;
 
   restoreSession: () => Promise<void>;
   login: (credentials: LoginCredentials) => Promise<void>;
@@ -176,6 +186,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   activeRole: null,
   loginError: null,
   requiresSchoolCode: false,
+  signingOut: false,
+  signingOutBrand: null,
 
   restoreSession: async () => {
     if (get().status === 'restoring') return;
@@ -257,11 +269,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (activeRole) await persistActiveRole(activeRole);
     else await clearPersistedActiveRole();
 
-    set({ status: 'authenticated', user, activeRole, loginError: null, requiresSchoolCode: false });
+    set({
+      status: 'authenticated',
+      user,
+      activeRole,
+      loginError: null,
+      requiresSchoolCode: false,
+      signingOut: false,
+      signingOutBrand: null,
+    });
   },
 
   logout: async () => {
+    // One logout at a time: a second tap joins the first, never restarts it.
+    if (get().signingOut) {
+      while (get().signingOut) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return;
+    }
     const activeRole = get().activeRole;
+    // Show the signing-out overlay (school logo + name) before anything is
+    // cleared, and snapshot the brand while the user is still present.
+    const startedAt = Date.now();
+    set({ signingOut: true, signingOutBrand: signingOutBrandFor(get().user) });
 
     // Stop role-specific native work while the access token is still valid.
     try {
@@ -289,6 +320,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     await wipeLocalSession();
+
+    // Never flash: keep the overlay up for a minimum beat, then let the
+    // login screen settle underneath before lifting it.
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < SIGNING_OUT_MIN_MS) {
+      await new Promise((resolve) => setTimeout(resolve, SIGNING_OUT_MIN_MS - elapsed));
+    }
     set({
       status: 'unauthenticated',
       user: null,
@@ -296,6 +334,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       loginError: null,
       requiresSchoolCode: false,
     });
+    await new Promise((resolve) => setTimeout(resolve, SIGNING_OUT_HOLD_MS));
+    set({ signingOut: false, signingOutBrand: null });
   },
 
   refreshProfile: async () => {

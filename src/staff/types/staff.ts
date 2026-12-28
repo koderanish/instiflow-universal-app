@@ -37,6 +37,13 @@ export interface DriverRouteStop {
   departedAt: string | null;
 }
 
+export interface RouteStudent {
+  id?: number | string;
+  name: string;
+  className?: string | null;
+  stopName?: string | null;
+}
+
 /** GET /api/transport/my-route */
 export interface MyRoute {
   routeId: number;
@@ -45,6 +52,8 @@ export interface MyRoute {
   vehicle: string | null;
   students: number;
   stops?: DriverRouteStop[];
+  /** Read-only student names when the backend sends them; count-only until then. */
+  studentList?: RouteStudent[];
 }
 
 /** Own payslip row from GET /api/payroll/my (every status, newest first). */

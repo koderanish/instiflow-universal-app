@@ -148,11 +148,14 @@ export function supportDesignationLabel(user: AuthLike | null | undefined): stri
   return 'Support Staff';
 }
 
-/** Permission prefixes that clearly belong to the Admin-style module menu. */
+/**
+ * Permission prefixes that clearly belong to the Admin-style module menu.
+ * Self-service keys every staff member holds (own attendance, own leave,
+ * reading notices) are not office access and stay out on purpose.
+ */
 const OFFICE_PERMISSION_PREFIXES = [
   'students.',
   'academics.',
-  'attendance.',
   'staff.',
   'payroll.',
   'finance.',
@@ -166,8 +169,6 @@ const OFFICE_PERMISSION_PREFIXES = [
   'classes.',
   'subjects.',
   'timetable.',
-  'notices.',
-  'leave.',
 ];
 
 function permissionsSuggestOffice(user: AuthLike): boolean {
@@ -217,11 +218,47 @@ export function getAvailableRoles(user: AuthLike | null | undefined): AppRole[] 
 
   const teacher = codes.includes('teacher');
   const parent = codes.includes('parent');
+  // A known role with its own home never gains the office menu from
+  // permissions alone: a driver holding transport.view or leave.view stays
+  // a driver, a teacher holding students.view stays a teacher. Only an
+  // explicit office role code/designation (driver + accountant, say) or a
+  // custom/unknown role mapped by its permissions opens the office menu.
+  const knownHomeRole =
+    teacher ||
+    parent ||
+    codes.includes('student') ||
+    hasCode(DRIVER_ROLE_CODES) ||
+    hasCode(BUS_ATTENDANT_ROLE_CODES) ||
+    hasCode(SUPPORT_ROLE_CODES) ||
+    designationMatches(designation, [
+      'driver',
+      'bus_attendant',
+      'conductor',
+      'water_attendant',
+      'gardener',
+      'mali',
+      'cleaner',
+      'housekeeping',
+      'helper',
+      'peon',
+      'watchman',
+      'sweeper',
+      'caretaker',
+      'cook',
+    ]);
   // Permission-suggested experiences are for custom/unknown staff roles.
-  // A teacher who merely holds attendance.view must not gain an office menu,
-  // and a driver holding transport.view stays a driver.
   const permissionSuggestAllowed =
     codes.length === 0 || codes.some((code) => !['teacher', 'parent', 'student'].includes(code));
+  // A custom transport role that drives or boards students is staff-shell,
+  // not office, even when it also holds transport.view.
+  const transportStaffByPermission = permissionsSuggest(user, [
+    'transport.trip',
+    'transport.drive',
+    'transport.driver',
+    'transport.boarding',
+    'transport.attendant',
+    'attendant.view',
+  ]);
 
   if (!admin) {
     const officeByCode = hasCode(OFFICE_ROLE_CODES);
@@ -238,7 +275,10 @@ export function getAvailableRoles(user: AuthLike | null | undefined): AppRole[] 
     if (
       officeByCode ||
       officeByDesignation ||
-      (permissionSuggestAllowed && permissionsSuggestOffice(user))
+      (!knownHomeRole &&
+        !transportStaffByPermission &&
+        permissionSuggestAllowed &&
+        permissionsSuggestOffice(user))
     )
       add('office');
   }

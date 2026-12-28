@@ -9,6 +9,8 @@ export type TripState = {
   startedAt: string;
   distanceKm: number;
   last: Point | null;
+  /** ISO time of the newest GPS fix this phone read. Null until the first fix. */
+  lastFixAt?: string | null;
 };
 
 /** The subset of an expo-location fix this module needs. `speed` is m/s and negative when unknown. */
@@ -47,12 +49,46 @@ const MIN_STEP_KM = 0.01;
 
 export const advanceTrip = (state: TripState, raw: RawFix): TripState => {
   const point = { lat: raw.coords.latitude, lng: raw.coords.longitude };
+  const lastFixAt = new Date(raw.timestamp).toISOString();
   const accuracy = raw.coords.accuracy;
-  if (!state.last) return { ...state, last: point };
-  if (accuracy !== null && accuracy > MAX_ACCURACY_M) return { ...state, last: point };
+  if (!state.last) return { ...state, last: point, lastFixAt };
+  if (accuracy !== null && accuracy > MAX_ACCURACY_M) return { ...state, last: point, lastFixAt };
   const step = haversineKm(state.last, point);
-  if (step < MIN_STEP_KM) return state;
-  return { ...state, distanceKm: state.distanceKm + step, last: point };
+  // Parked jitter still proves GPS is alive, so the fix time always moves.
+  if (step < MIN_STEP_KM) return { ...state, lastFixAt };
+  return { ...state, distanceKm: state.distanceKm + step, last: point, lastFixAt };
+};
+
+/**
+ * Honest location-sharing state for the trip screen. A running trip with
+ * no fix yet is not "live", and a fix gone quiet (tunnel, GPS off, no
+ * signal) must say so instead of claiming parents can see the bus.
+ */
+export type SharingState = 'off' | 'waiting' | 'live' | 'stale';
+
+/** Fixes arrive about every 5s; quiet for this long means sharing is stale. */
+export const SHARING_STALE_MS = 120_000;
+
+export const sharingState = (trip: TripState | null, now = new Date()): SharingState => {
+  if (!trip) return 'off';
+  if (!trip.last || !trip.lastFixAt) return 'waiting';
+  const ageMs = now.getTime() - new Date(trip.lastFixAt).getTime();
+  if (!Number.isFinite(ageMs) || ageMs > SHARING_STALE_MS) return 'stale';
+  return 'live';
+};
+
+/** Short driver-facing line for each sharing state. */
+export const sharingLabel = (state: SharingState): string => {
+  switch (state) {
+    case 'live':
+      return 'Location sharing on. Parents can see your bus.';
+    case 'waiting':
+      return 'Waiting for GPS. Location is not shared yet.';
+    case 'stale':
+      return 'Location delayed. Check GPS and internet.';
+    case 'off':
+      return 'Location sharing off.';
+  }
 };
 
 /** Human-readable distance to a stop: "140 m away" under 1 km, "2.3 km away" at or above 1 km. */
@@ -73,7 +109,13 @@ export const parseTrip = (raw: string | null): TripState | null => {
     const v = JSON.parse(raw) as Partial<TripState> & { routeId?: number | string };
     const routeId = Number(v.routeId);
     if (Number.isFinite(routeId) && routeId > 0 && typeof v.startedAt === 'string' && typeof v.distanceKm === 'number') {
-      return { routeId, startedAt: v.startedAt, distanceKm: v.distanceKm, last: v.last ?? null };
+      return {
+        routeId,
+        startedAt: v.startedAt,
+        distanceKm: v.distanceKm,
+        last: v.last ?? null,
+        lastFixAt: typeof v.lastFixAt === 'string' ? v.lastFixAt : null,
+      };
     }
     return null;
   } catch {

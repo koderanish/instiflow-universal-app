@@ -7,7 +7,8 @@ import { AppText, Button, Card, Chip, Row, SegmentedControl } from '@staff/compo
 import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
 import { useMyAttendance, useMyDuties } from '@staff/features/staff/hooks';
-import { roleLabel } from '@staff/lib/roles';
+import { DRIVER_BUILD } from '@staff/lib/build';
+import { isDriver, roleLabel } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, useTheme } from '@staff/theme';
@@ -28,6 +29,7 @@ export default function ProfileScreen() {
   const schoolName = user?.institution?.name?.trim() || SCHOOL.name;
 
   const signOut = async () => {
+    if (busy) return;
     setBusy(true);
     await logout();
   };
@@ -155,6 +157,55 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
+
+      <Card style={{ paddingVertical: 4, marginTop: 8 }}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="My leave"
+          onPress={() => router.push('/staff/my-leave')}
+          scaleTo={0.98}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.accentTint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="calendar" size={18} color={colors.accentInk} />
+          </View>
+          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My leave</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </PressableScale>
+      </Card>
+      <Card style={{ paddingVertical: 4, marginTop: 8 }}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Notices"
+          onPress={() => router.push('/staff/notices')}
+          scaleTo={0.98}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.accentTint,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="megaphone" size={18} color={colors.accentInk} />
+          </View>
+          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>Notices</AppText>
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </PressableScale>
+      </Card>
       <Card style={{ gap: 10, marginTop: 8 }}>
         <AppText variant="label">Appearance</AppText>
         <SegmentedControl<ThemeMode>
@@ -171,7 +222,7 @@ export default function ProfileScreen() {
         <Button label="Sign out" tone="danger" loading={busy} onPress={signOut} />
       </View>
       <AppText variant="caption" style={{ textAlign: 'center', color: colors.faint }}>
-        InstiFlow Staff · v1.0.0
+        {isDriver(user) ? `InstiFlow Driver · ${DRIVER_BUILD}` : 'InstiFlow Staff · v1.0.0'}
       </AppText>
     </Screen>
   );

@@ -7,6 +7,7 @@ import {
   type SchoolLocation,
 } from '@staff/lib/attendance-qr';
 import type { MyAttendance, MyRoute } from '@staff/types/staff';
+import { mapMyLeaveList, type MyLeaveRequest } from '@teacher/features/leave/model';
 import type { ApiClient } from '../client';
 
 export type ScanLocation = { latitude: number; longitude: number; accuracy: number | null };
@@ -98,6 +99,35 @@ export function createStaffService(client: ApiClient) {
     },
     markStopStatus(stopId: number, status: 'arrived' | 'departed'): Promise<unknown> {
       return client.post<unknown>(`/transport/stops/${stopId}/status`, { status });
+    },
+    /**
+     * Own staff leave, same contract as the Teacher app:
+     * GET /leave-requests?type=staff&mine=true (other owners filtered out).
+     */
+    async myLeave(myIds: readonly number[]): Promise<MyLeaveRequest[]> {
+      return mapMyLeaveList(
+        await client.get<unknown>('/leave-requests', { type: 'staff', mine: 'true' }),
+        myIds,
+      );
+    },
+    /** POST /leave-requests { type: 'staff', leave_type, start_date, end_date, reason } */
+    async applyLeave(input: {
+      leaveType: string;
+      fromDate: string;
+      toDate: string;
+      reason: string;
+    }): Promise<void> {
+      await client.post<unknown>('/leave-requests', {
+        type: 'staff',
+        leave_type: input.leaveType,
+        start_date: input.fromDate,
+        end_date: input.toDate,
+        reason: input.reason,
+      });
+    },
+    /** GET /notices — school notices, read-only for staff. */
+    notices(): Promise<unknown> {
+      return client.get<unknown>('/notices');
     },
   };
 }

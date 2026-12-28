@@ -119,6 +119,8 @@ function StaffShell() {
         <Tabs.Screen name="support-reports" options={{ href: null }} />
         <Tabs.Screen name="vehicle-issues" options={{ href: null }} />
         <Tabs.Screen name="emergency-contacts" options={{ href: null }} />
+        <Tabs.Screen name="my-leave" options={{ href: null }} />
+        <Tabs.Screen name="notices" options={{ href: null }} />
         <Tabs.Screen name="my-qr" options={{ href: null }} />
         <Tabs.Screen name="scan-staff" options={{ href: null }} />
       </Tabs>

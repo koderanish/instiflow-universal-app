@@ -1,4 +1,14 @@
-import { advanceTrip, elapsedMinutes, haversineKm, parseTrip, toFix, type RawFix, type TripState } from './rules';
+import {
+  advanceTrip,
+  elapsedMinutes,
+  haversineKm,
+  parseTrip,
+  sharingLabel,
+  sharingState,
+  toFix,
+  type RawFix,
+  type TripState,
+} from './rules';
 
 const fix = (lat: number, lng: number, over: Partial<RawFix['coords']> = {}, timestamp = 1_760_000_000_000): RawFix => ({
   coords: { latitude: lat, longitude: lng, heading: 90, speed: 10, accuracy: 8, ...over },
@@ -43,9 +53,20 @@ describe('advanceTrip', () => {
     expect(advanceTrip(a, fix(28.60002, 77.20002)).distanceKm).toBe(0);
   });
 
-  it('ignores fixes that are too vague', () => {
+  it('adds no distance for fixes that are too vague', () => {
     const a = advanceTrip(trip(), fix(28.6, 77.2));
-    expect(advanceTrip(a, fix(28.7, 77.2, { accuracy: 300 }))).toBe(a);
+    const b = advanceTrip(a, fix(28.7, 77.2, { accuracy: 300 }, 1_760_000_060_000));
+    expect(b.distanceKm).toBe(0);
+    // The fix still proves GPS is alive.
+    expect(b.lastFixAt).toBe(new Date(1_760_000_060_000).toISOString());
+  });
+
+  it('records the fix time on every fix, even parked jitter', () => {
+    const a = advanceTrip(trip(), fix(28.6, 77.2));
+    expect(a.lastFixAt).toBe(new Date(1_760_000_000_000).toISOString());
+    const b = advanceTrip(a, fix(28.60002, 77.20002, {}, 1_760_000_030_000));
+    expect(b.distanceKm).toBe(0);
+    expect(b.lastFixAt).toBe(new Date(1_760_000_030_000).toISOString());
   });
 });
 
@@ -61,13 +82,40 @@ describe('elapsedMinutes', () => {
 
 describe('parseTrip', () => {
   it('round-trips a saved trip', () => {
-    const t = trip({ distanceKm: 3.2, last: { lat: 1, lng: 2 } });
+    const t = trip({ distanceKm: 3.2, last: { lat: 1, lng: 2 }, lastFixAt: '2026-10-06T01:05:00.000Z' });
     expect(parseTrip(JSON.stringify(t))).toEqual(t);
+    // Trips saved before lastFixAt existed still load.
+    const old = trip({ distanceKm: 1, last: { lat: 1, lng: 2 } });
+    expect(parseTrip(JSON.stringify(old))?.lastFixAt).toBeNull();
   });
 
   it('rejects garbage', () => {
     expect(parseTrip('nope')).toBeNull();
     expect(parseTrip(null)).toBeNull();
     expect(parseTrip('{"routeId":"x"}')).toBeNull();
+  });
+});
+
+describe('sharingState', () => {
+  const now = new Date('2026-10-06T01:10:00.000Z');
+
+  it('is off with no trip and waiting before the first fix', () => {
+    expect(sharingState(null, now)).toBe('off');
+    expect(sharingState(trip(), now)).toBe('waiting');
+    expect(sharingState(trip({ last: { lat: 1, lng: 2 }, lastFixAt: null }), now)).toBe('waiting');
+  });
+
+  it('is live on a fresh fix and stale when fixes go quiet', () => {
+    const fresh = trip({ last: { lat: 1, lng: 2 }, lastFixAt: '2026-10-06T01:09:30.000Z' });
+    expect(sharingState(fresh, now)).toBe('live');
+    const quiet = trip({ last: { lat: 1, lng: 2 }, lastFixAt: '2026-10-06T01:05:00.000Z' });
+    expect(sharingState(quiet, now)).toBe('stale');
+  });
+
+  it('never claims parents can see the bus unless live', () => {
+    expect(sharingLabel('live')).toContain('Parents can see');
+    expect(sharingLabel('waiting')).toContain('not shared yet');
+    expect(sharingLabel('stale')).toContain('delayed');
+    expect(sharingLabel('off')).toContain('off');
   });
 });

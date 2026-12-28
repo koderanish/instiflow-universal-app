@@ -31,7 +31,7 @@ import { supportDesignationLabel } from '@shared/auth/roles';
 import { summarize } from '@staff/lib/summary';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
-import { formatStopDistance, haversineKm, type Point } from '@staff/tracking/rules';
+import { formatStopDistance, haversineKm, sharingLabel, sharingState, type Point } from '@staff/tracking/rules';
 import { startTrip } from '@staff/tracking/trip';
 import { fonts, useTheme } from '@staff/theme';
 
@@ -41,6 +41,7 @@ const START_ERRORS = {
     'Location permission is needed to share the bus. Allow it in Settings and try again.',
   background_denied:
     'Choose "Allow all the time" for location, so the bus stays visible with the screen off.',
+  already_started: 'A trip is already running.',
   failed: 'Could not start the trip. Please try again.',
 } as const;
 
@@ -157,11 +158,14 @@ function DriverRoute() {
   const busStopId = arrivedStop?.id ?? nextStop?.id ?? stops[0]?.id ?? null;
 
   const start = async () => {
+    if (starting) return;
     setStarting(true);
     setError(null);
     const result = await startTrip(r.routeId);
     setStarting(false);
-    if (!result.ok) return setError(START_ERRORS[result.reason]);
+    if (!result.ok && result.reason !== 'already_started') {
+      return setError(START_ERRORS[result.reason]);
+    }
     router.push('/staff/trip');
   };
 
@@ -200,10 +204,41 @@ function DriverRoute() {
             <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
           )}
           <AppText variant="caption" style={{ textAlign: 'center' }}>
-            Start once, then just drive. Parents see your bus live.
+            {trip ? sharingLabel(sharingState(trip)) : 'Location sharing off. Start once, then just drive.'}
           </AppText>
         </View>
       </Card>
+
+      {(r.studentList ?? []).length > 0 ? (
+        <Card>
+          <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <Row style={{ alignItems: 'center', gap: 6 }}>
+              <Ionicons name="people" size={15} color={colors.accentInk} />
+              <AppText variant="label">Students on this route</AppText>
+            </Row>
+            <Chip label={`${(r.studentList ?? []).length} students`} />
+          </Row>
+          {(r.studentList ?? []).map((student, ix) => (
+            <Row
+              key={student.id ?? `${student.name}-${ix}`}
+              style={{
+                paddingVertical: 8,
+                borderTopWidth: ix === 0 ? 0 : 1,
+                borderTopColor: colors.border,
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <AppText variant="heading" numberOfLines={1} style={{ flex: 1, fontSize: 14 }}>
+                {student.name}
+              </AppText>
+              <AppText variant="caption" numberOfLines={1}>
+                {[student.className, student.stopName].filter(Boolean).join(' · ')}
+              </AppText>
+            </Row>
+          ))}
+        </Card>
+      ) : null}
 
       {stops.length > 0 ? (
         <Card>
@@ -624,6 +659,18 @@ export default function TodayScreen() {
                   subtitle: 'Report a safety issue',
                   icon: 'shield-outline',
                   href: '/staff/safety-report',
+                },
+                {
+                  label: 'My Leave',
+                  subtitle: 'Apply and see approval',
+                  icon: 'calendar-outline',
+                  href: '/staff/my-leave',
+                },
+                {
+                  label: 'Notices',
+                  subtitle: 'Messages from the school',
+                  icon: 'megaphone-outline',
+                  href: '/staff/notices',
                 },
               ] as RoleMenuItem[]
             }

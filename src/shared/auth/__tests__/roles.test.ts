@@ -85,6 +85,68 @@ describe('getAvailableRoles', () => {
     ).toEqual(['support']);
   });
 
+  it('a driver holding staff permissions does not gain an office menu', () => {
+    for (const permissions of [
+      ['transport.view'],
+      ['leave.view', 'attendance.view', 'notices.view'],
+      ['transport.view', 'finance.view'],
+      ['transport.trip', 'transport.view'],
+    ]) {
+      expect(
+        getAvailableRoles(account(['driver'], { effective_permissions: permissions })),
+      ).toEqual(['driver']);
+    }
+    // Designation-only driver, and support staff with own-leave access.
+    expect(
+      getAvailableRoles(
+        account(['custom_transport'], {
+          effective_permissions: ['transport.view'],
+          employee: {
+            id: 2,
+            employee_code: null,
+            first_name: null,
+            last_name: null,
+            department: null,
+            designation: 'Bus Driver',
+            phone: null,
+            email: null,
+          },
+        }),
+      ),
+    ).toEqual(['driver']);
+    expect(
+      getAvailableRoles(account(['support_agent'], { effective_permissions: ['leave.view'] })),
+    ).toEqual(['support']);
+    expect(
+      getAvailableRoles(account(['bus_attendant'], { effective_permissions: ['transport.view'] })),
+    ).toEqual(['bus_attendant']);
+  });
+
+  it('an explicit office role beside driver still opens the office menu', () => {
+    expect(getAvailableRoles(account(['driver', 'accountant']))).toEqual(['office', 'driver']);
+    expect(getAvailableRoles(account(['driver', 'transport_incharge']))).toEqual([
+      'office',
+      'driver',
+    ]);
+  });
+
+  it('self-service permissions alone never map a custom role to office', () => {
+    expect(
+      getAvailableRoles(
+        account(['custom_person'], {
+          effective_permissions: ['leave.view', 'attendance.view', 'notices.view'],
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      getAvailableRoles(
+        account(['custom_driver'], {
+          effective_permissions: ['transport.trip', 'transport.view'],
+        }),
+      ),
+    ).toEqual(['driver']);
+  });
+
   it('a teacher holding view permissions does not gain an office menu', () => {
     expect(
       getAvailableRoles(

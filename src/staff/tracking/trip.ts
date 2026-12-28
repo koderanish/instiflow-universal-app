@@ -42,7 +42,13 @@ export const writeTrip = async (state: TripState): Promise<void> => {
 
 export type StartResult =
   | { ok: true; state: TripState; mode: 'background' | 'foreground' }
-  | { ok: false; reason: 'unsupported' | 'foreground_denied' | 'background_denied' | 'failed' };
+  | {
+      ok: false;
+      reason: 'unsupported' | 'foreground_denied' | 'background_denied' | 'already_started' | 'failed';
+    };
+
+let startInFlight: Promise<StartResult> | null = null;
+let stopInFlight: Promise<void> | null = null;
 
 const pushFix = async (routeId: number, loc: Location.LocationObject) => {
   const raw: RawFix = {
@@ -56,10 +62,11 @@ const pushFix = async (routeId: number, loc: Location.LocationObject) => {
     timestamp: loc.timestamp,
   };
   const current = await readTrip();
-  if (current) {
-    const next = advanceTrip(current, raw);
-    await writeTrip(next).catch(() => undefined);
-  }
+  // A fix landing after End Trip (or for an older route) must not
+  // resurrect or move a trip that is no longer running.
+  if (!current || current.routeId !== routeId) return;
+  const next = advanceTrip(current, raw);
+  await writeTrip(next).catch(() => undefined);
   await staffApi.postLocation(toFix(routeId, raw)).catch(() => undefined);
 };
 
@@ -68,10 +75,24 @@ const pushFix = async (routeId: number, loc: Location.LocationObject) => {
  * Prefers background location updates (works with screen off), and automatically falls back to
  * foreground GPS watching when background permission is unavailable (e.g. Expo Go / "While Using" permission).
  */
-export const startTrip = async (routeId: number | string): Promise<StartResult> => {
+export const startTrip = (routeId: number | string): Promise<StartResult> => {
+  // Double tap joins the first start instead of resetting the trip.
+  if (startInFlight) return startInFlight;
+  startInFlight = startTripOnce(routeId).finally(() => {
+    startInFlight = null;
+  });
+  return startInFlight;
+};
+
+const startTripOnce = async (routeId: number | string): Promise<StartResult> => {
   if (Platform.OS === 'web') return { ok: false, reason: 'unsupported' };
   const numericRouteId = Number(routeId);
   if (!Number.isFinite(numericRouteId) || numericRouteId <= 0) return { ok: false, reason: 'failed' };
+
+  // A trip already running (this route or another) is never restarted:
+  // restarting would reset its time/distance and double-share location.
+  const existing = await readTrip();
+  if (existing) return { ok: false, reason: 'already_started' };
 
   const foreground = await Location.requestForegroundPermissionsAsync();
   if (!foreground.granted) return { ok: false, reason: 'foreground_denied' };
@@ -130,8 +151,16 @@ export const startTrip = async (routeId: number | string): Promise<StartResult> 
   }
 };
 
-/** Safe to call when no trip is running. */
-export const stopTrip = async (): Promise<void> => {
+/** Safe to call when no trip is running. Double tap joins the first stop. */
+export const stopTrip = (): Promise<void> => {
+  if (stopInFlight) return stopInFlight;
+  stopInFlight = stopTripOnce().finally(() => {
+    stopInFlight = null;
+  });
+  return stopInFlight;
+};
+
+const stopTripOnce = async (): Promise<void> => {
   notifyTrip(null);
   if (Platform.OS === 'web') return;
   if (foregroundSub) {

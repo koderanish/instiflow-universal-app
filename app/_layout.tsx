@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 // The background location task must be defined at app start, before the OS can wake the app for a fix.
 import '@staff/tracking/task';
 
+import { SigningOutOverlay } from '@shared/components/signing-out-overlay';
 import { useAuthStore } from '@shared/stores/auth-store';
 
 export default function RootLayout() {
@@ -21,6 +22,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <StatusBar style="dark" />
         <Stack screenOptions={{ headerShown: false }} />
+        <SigningOutOverlay />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

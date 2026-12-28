@@ -4,11 +4,19 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import { AppText, Button, Card, Chip, IconTile, Row } from '@staff/components/ui';
+import { AppText, Button, Card, Chip, ErrorBanner, IconTile, Row } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
 import { useActiveTrip, useMarkStopStatus, useMyRoute } from '@staff/features/staff/hooks';
 import { PressableScale } from '@staff/motion/pressable-scale';
-import { elapsedMinutes, formatStopDistance, haversineKm, type Point } from '@staff/tracking/rules';
+import { friendlyError, isNotFound } from '@staff/lib/errors';
+import {
+  elapsedMinutes,
+  formatStopDistance,
+  haversineKm,
+  sharingLabel,
+  sharingState,
+  type Point,
+} from '@staff/tracking/rules';
 import { startTrip, stopTrip } from '@staff/tracking/trip';
 import { fonts, useTheme } from '@staff/theme';
 import type { DriverRouteStop } from '@staff/types/staff';
@@ -183,6 +191,16 @@ function StopRow({
   );
 }
 
+const START_ERRORS = {
+  unsupported: 'Trips can only be started from the phone app.',
+  foreground_denied:
+    'Location permission is needed to share the bus. Allow it in Settings and try again.',
+  background_denied:
+    'Choose "Allow all the time" for location, so the bus stays visible with the screen off.',
+  already_started: 'A trip is already running.',
+  failed: 'Could not start the trip. Please try again.',
+} as const;
+
 export default function TripScreen() {
   const { colors } = useTheme();
   const { trip, ready } = useActiveTrip(5_000);
@@ -190,6 +208,7 @@ export default function TripScreen() {
   const markStop = useMarkStopStatus();
   const [starting, setStarting] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const [fallbackPos, setFallbackPos] = useState<Point | null>(null);
 
   useEffect(() => {
@@ -217,10 +236,22 @@ export default function TripScreen() {
   }, [trip?.last]);
 
   const end = async () => {
+    if (ending) return;
     setEnding(true);
     await stopTrip();
     setEnding(false);
     router.replace('/staff');
+  };
+
+  const start = async () => {
+    if (starting || !route.data) return;
+    setStarting(true);
+    setStartError(null);
+    const result = await startTrip(route.data.routeId);
+    setStarting(false);
+    if (!result.ok && result.reason !== 'already_started') {
+      setStartError(START_ERRORS[result.reason]);
+    }
   };
 
   if (!ready) return <Screen><View /></Screen>;
@@ -234,20 +265,22 @@ export default function TripScreen() {
         <AppText muted>
           {route.data
             ? `Ready for ${route.data.name}. Start your trip whenever you leave.`
-            : 'Start your trip from the Today tab when you are ready to leave.'}
+            : route.isLoading
+              ? 'Loading your route…'
+              : isNotFound(route.error)
+                ? 'No route assigned yet. Ask the school admin to assign you a route.'
+                : 'Could not load your route. Check your internet and try again.'}
         </AppText>
+        {startError ? <ErrorBanner message={startError} /> : null}
         {route.data ? (
-          <Button
-            label="Start trip"
-            icon="play"
-            height={64}
-            loading={starting}
-            onPress={async () => {
-              setStarting(true);
-              await startTrip(route.data!.routeId);
-              setStarting(false);
-            }}
-          />
+          <Button label="Start trip" icon="play" height={64} loading={starting} onPress={start} />
+        ) : route.isError && !isNotFound(route.error) ? (
+          <Button label="Try again" tone="outline" onPress={() => void route.refetch()} />
+        ) : null}
+        {route.data ? (
+          <AppText variant="caption">
+            {`${route.data.students} students on this route · Location sharing off`}
+          </AppText>
         ) : null}
         {stops.length > 0 ? (
           <Card>
@@ -289,6 +322,7 @@ export default function TripScreen() {
     nextStop && driverPos && nextStop.lat != null && nextStop.lng != null
       ? formatStopDistance(haversineKm(driverPos, { lat: nextStop.lat, lng: nextStop.lng }))
       : null;
+  const sharing = sharingState(trip);
 
   return (
     <Screen gap={16}>
@@ -297,7 +331,11 @@ export default function TripScreen() {
           <Ionicons name="bus" size={16} color={colors.accentInk} />
           <AppText muted>{route.data?.name ?? 'Your route'}</AppText>
         </Row>
-        <Chip label="Live" tone="good" dot />
+        <Chip
+          label={sharing === 'live' ? 'Live' : sharing === 'waiting' ? 'Waiting for GPS' : 'Location delayed'}
+          tone={sharing === 'live' ? 'good' : 'warn'}
+          dot
+        />
       </Row>
       <View style={{ backgroundColor: colors.accentTint, borderRadius: 28, padding: 24 }}>
         <AppText variant="label" style={{ color: colors.accentInk }}>
@@ -320,15 +358,22 @@ export default function TripScreen() {
 
       <Card>
         <Row>
-          <IconTile name="location" tone="good" />
+          <IconTile name="location" tone={sharing === 'live' ? 'good' : 'warn'} />
           <View style={{ flex: 1 }}>
-            <AppText variant="heading">Parents can see your bus</AppText>
+            <AppText variant="heading">{sharingLabel(sharing)}</AppText>
             <AppText variant="caption" style={{ marginTop: 2 }}>
-              Stops auto-update within 150m, or tap Reached / Left below.
+              {sharing === 'live'
+                ? 'Stops auto-update within 150m, or tap Reached / Left below.'
+                : 'Keep the app open. Sharing starts when GPS is found.'}
             </AppText>
           </View>
         </Row>
       </Card>
+      {markStop.isError ? (
+        <ErrorBanner
+          message={friendlyError(markStop.error, 'Could not update the stop. Please try again.')}
+        />
+      ) : null}
 
       {/* Live Route Stoppages Timeline with Live Distances */}
       <Card>
