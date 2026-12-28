@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
@@ -8,7 +7,7 @@ import { canUseTeacherFeature } from '@teacher/access';
 import { RoleBadges } from '@teacher/components/classes/role-badges';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { ActionTile, BackButton, Card, ChoiceChip, EmptyState, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
-import { assignedTargets, classTeacherSectionsOf, groupAssignedTargets, isClassTeacherOf, sectionsOfClass, studentCountFor, teachesClass } from '@teacher/features/classes/roles';
+import { assignedTargets, groupAssignedTargets, pickClassGroup, sectionsOfClass, studentCountFor, teachesClass } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useClassDetail } from '@teacher/features/classes/hooks';
 import { useStudents } from '@teacher/features/students/hooks';
@@ -42,28 +41,28 @@ export default function ClassDetailScreen() {
   // Assigned classes only: an unassigned class id (deep link, stale tap)
   // shows a clear message and never loads its students.
   const classQuery = useClassDetail(classId);
+  // Every section of this class that is hers (class teacher or subject),
+  // and the exact grouped card that was tapped. A named section that is
+  // not hers fails closed below — it must never fall back to her
+  // class-teacher section (1 B opened 1 A students that way).
   const sections = mine
-    ? sectionsOfClass(mine).filter((sec) => sec.classTeacher).map((sec) => ({ id: sec.id, name: sec.name, student_count: sec.studentCount }))
+    ? sectionsOfClass(mine).map((sec) => ({ id: sec.id, name: sec.name, student_count: sec.studentCount, classTeacher: sec.classTeacher }))
     : [];
-  const [pickedSectionId, setPickedSectionId] = useState<number | null>(null);
-  // The section tapped on My Classes (1 B must not open as 1 A); a class
-  // teacher with several sections can still switch with the chips below.
   const groups = groupAssignedTargets(myTargets);
-  const group =
-    groups.find((g) => wantedSectionId !== null && Number.isInteger(wantedSectionId) && g.sectionId === wantedSectionId) ??
-    groups[0] ??
-    null;
+  const group = pickClassGroup(groups, wantedSectionId);
   const section =
-    sections.find((x) => x.id === pickedSectionId) ??
     sections.find((x) => x.id === group?.sectionId) ??
-    sections[0] ??
-    null;
+    (group && group.sectionId !== null
+      ? { id: group.sectionId, name: group.sectionName ?? '', student_count: 0, classTeacher: group.isClassTeacher }
+      : null);
   const sectionView = section !== null;
 
   const rosterSectionId = section?.id ?? group?.sectionId ?? undefined;
   const studentsQuery = useStudents(validId ? { classId, sectionId: rosterSectionId } : undefined, Boolean(mine));
 
-  const canAttend = mine ? isClassTeacherOf(mine) : false;
+  // Attendance belongs to the tapped section only when she is its class
+  // teacher — being class teacher of 1 A gives no 1 B attendance.
+  const canAttend = group?.isClassTeacher ?? false;
   const canTeach = Boolean(mine) && teachesClass(mine!);
   const showTeachGroup = canTeach || !sectionView;
   const data = classQuery.data;
@@ -76,7 +75,7 @@ export default function ClassDetailScreen() {
     />
   );
 
-  if (assignedKnown && validId && !mine) {
+  if (assignedKnown && validId && (!mine || (wantedSectionId !== null && group === null))) {
     return (
       <CollapsingScreen title={t('classes.detail.title')} leading={back}>
         <EmptyState
@@ -105,7 +104,6 @@ export default function ClassDetailScreen() {
   const previewStudents = (studentsQuery.data ?? []).slice(0, PREVIEW_COUNT);
   const sectionParam = rosterSectionId ? { sectionId: String(rosterSectionId) } : {};
   const seeAll = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam, ...sectionParam } });
-  const seeAllClass = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam } });
   const sectionLabel = section ? `${data?.name ?? mine?.name ?? ''} ${section.name}`.trim() : '';
 
   return (
@@ -133,13 +131,23 @@ export default function ClassDetailScreen() {
       {section ? (
         <Card>
           <Text variant="title" style={styles.sectionTitle}>
-            {t('classes.detail.mySection', { section: sectionLabel })}
+            {group?.isClassTeacher
+              ? t('classes.detail.mySection', { section: sectionLabel })
+              : sectionLabel}
           </Text>
           <Text variant="caption">{t('classes.students', { count: section.student_count })}</Text>
-          {sections.length > 1 ? (
+          {groups.length > 1 ? (
             <View style={styles.chips} accessibilityRole="radiogroup">
-              {sections.map((x) => (
-                <ChoiceChip key={x.id} label={x.name} selected={x.id === section.id} onPress={() => setPickedSectionId(x.id)} />
+              {groups.map((g) => (
+                <ChoiceChip
+                  key={g.key}
+                  label={g.sectionName ?? g.label}
+                  selected={g.sectionId === section.id}
+                  onPress={() =>
+                    g.sectionId !== null &&
+                    router.setParams({ sectionId: String(g.sectionId) })
+                  }
+                />
               ))}
             </View>
           ) : null}
@@ -182,14 +190,14 @@ export default function ClassDetailScreen() {
           ) : null}
           <View style={styles.grid}>
             {canTeach && canUseTeacherFeature(user, 'marks') ? (
-              <ActionTile index={3} icon="ribbon" label={t('classes.detail.module.marks')} onPress={() => router.push({ pathname: '/teacher/(app)/marks', params: { classId: classParam } })} />
+              <ActionTile index={3} icon="ribbon" label={t('classes.detail.module.marks')} onPress={() => router.push({ pathname: '/teacher/(app)/marks', params: { classId: classParam, ...sectionParam } })} />
             ) : null}
             {canTeach && canUseTeacherFeature(user, 'homework') ? (
               <ActionTile
                 index={4}
                 icon="document-text"
                 label={t('classes.detail.homework')}
-                onPress={() => router.push({ pathname: '/teacher/(app)/(tabs)/assignments', params: { classId: classParam } })}
+                onPress={() => router.push({ pathname: '/teacher/(app)/(tabs)/assignments', params: { classId: classParam, ...sectionParam } })}
               />
             ) : null}
             {canTeach && canUseTeacherFeature(user, 'diary') ? (
@@ -197,7 +205,7 @@ export default function ClassDetailScreen() {
                 index={5}
                 icon="book"
                 label={t('classes.detail.module.classlog')}
-                onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam } })}
+                onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam, ...sectionParam } })}
               />
             ) : null}
             {canTeach && canUseTeacherFeature(user, 'syllabus') ? (
@@ -205,11 +213,11 @@ export default function ClassDetailScreen() {
                 index={6}
                 icon="library"
                 label={t('classes.detail.module.syllabus')}
-                onPress={() => router.push({ pathname: '/teacher/(app)/syllabus', params: { class: logClassKey } })}
+                onPress={() => router.push({ pathname: '/teacher/(app)/syllabus', params: { class: logClassKey, classId: classParam, ...sectionParam } })}
               />
             ) : null}
-            {canUseTeacherFeature(user, 'students') && !(sectionView && canAttend && canUseTeacherFeature(user, 'attendance')) ? (
-              <ActionTile index={7} icon="people" label={t('classes.detail.tab.students')} onPress={seeAllClass} />
+            {canUseTeacherFeature(user, 'students') && !(canAttend && canUseTeacherFeature(user, 'attendance')) ? (
+              <ActionTile index={7} icon="people" label={t('classes.detail.tab.students')} onPress={seeAll} />
             ) : null}
           </View>
         </>

@@ -353,6 +353,51 @@ export function roleBadgesFor(c: SchoolClass, t: Translate): RoleBadge[] {
   return badges;
 }
 
+export interface ClassTeacherTarget {
+  classId: number;
+  className: string;
+  sectionId: number;
+  sectionName: string;
+}
+
+/**
+ * Sections she is class teacher of, from canonical assigned targets.
+ * Deriving from class_teacher_sections alone hid Add Student whenever
+ * that list was absent while sections[].class_teacher was set; assigned
+ * targets already merge both signals, so every screen uses this.
+ */
+export function classTeacherTargets(classes: readonly SchoolClass[]): ClassTeacherTarget[] {
+  const out: ClassTeacherTarget[] = [];
+  const seen = new Set<string>();
+  for (const target of assignedTargets(classes)) {
+    if (!target.isClassTeacher || target.sectionId === null || !target.sectionName) continue;
+    const key = `${target.classId}:${target.sectionId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      classId: target.classId,
+      className: target.className,
+      sectionId: target.sectionId,
+      sectionName: target.sectionName,
+    });
+  }
+  return out;
+}
+
+/**
+ * The grouped class card that was tapped. A named section that is not
+ * hers returns null (fail closed) — never the first/class-teacher
+ * section, which opened Class 1 A students under a Class 1 B heading.
+ */
+export function pickClassGroup(
+  groups: readonly AssignedClassGroup[],
+  wantedSectionId: number | null,
+): AssignedClassGroup | null {
+  if (wantedSectionId === null) return groups[0] ?? null;
+  if (!Number.isInteger(wantedSectionId)) return null;
+  return groups.find((g) => g.sectionId === wantedSectionId) ?? null;
+}
+
 const normScopeText = (value: string | null | undefined): string =>
   String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 

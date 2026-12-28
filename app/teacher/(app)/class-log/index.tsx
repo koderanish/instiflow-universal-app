@@ -73,7 +73,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const syllabusQuery = useSyllabus();
   const classesQuery = useClasses();
 
-  const params = useLocalSearchParams<{ view?: string }>();
+  const params = useLocalSearchParams<{ view?: string; classId?: string; sectionId?: string }>();
   // Deep-link support: classes/[id] links here with view=history.
   // The initializer runs once, so later param changes never yank the tab.
   const [tab, setTab] = useState<Tab>(params.view === 'history' ? 'history' : 'today');
@@ -220,7 +220,17 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setEditing(null);
     setCompleting(null);
     resetPicker();
-    setAddTargetKey((prev) => prev ?? myTeachingTargets[0]?.key ?? null);
+    // From a class hub, preset that exact class/section — never the
+    // first assigned target.
+    const presetClassId = params.classId ? Number(params.classId) : null;
+    const presetSectionId = params.sectionId ? Number(params.sectionId) : null;
+    const preset =
+      presetClassId !== null && Number.isInteger(presetClassId)
+        ? myTeachingTargets.find(
+            (tg) => tg.classId === presetClassId && (presetSectionId === null || tg.sectionId === presetSectionId),
+          )
+        : undefined;
+    setAddTargetKey((prev) => preset?.key ?? prev ?? myTeachingTargets[0]?.key ?? null);
     setTopic('');
     setTopicDone(true);
     setHomework('');
@@ -228,7 +238,11 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setRemarks('');
     setFormError(null);
     setAdding(true);
-    suggestNext(myTeachingTargets.find((tg) => tg.key === (addTargetKey ?? myTeachingTargets[0]?.key)) ?? myTeachingTargets[0] ?? null);
+    suggestNext(
+      myTeachingTargets.find((tg) => tg.key === (preset?.key ?? addTargetKey ?? myTeachingTargets[0]?.key)) ??
+        myTeachingTargets[0] ??
+        null,
+    );
   };
 
   const openEdit = (entry: ClassLogEntry) => {

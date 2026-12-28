@@ -44,9 +44,10 @@ function formatDay(date: Date): string {
 
 /** Create / edit assignment — saves through POST/PUT /api/assignments. */
 export default function CreateAssignmentScreen() {
-  const params = useLocalSearchParams<{ id?: string; classId?: string }>();
+  const params = useLocalSearchParams<{ id?: string; classId?: string; sectionId?: string }>();
   const editId = typeof params.id === 'string' ? params.id : undefined;
   const presetClassId = params.classId ? Number(params.classId) : null;
+  const presetSectionId = params.sectionId ? Number(params.sectionId) : null;
   const existing = useAssignment(editId);
   const router = useRouter();
   const t = useT();
@@ -69,12 +70,12 @@ export default function CreateAssignmentScreen() {
     );
   }
   // The form remounts once the saved record arrives, so its fields start from the saved values.
-  return <AssignmentForm key={existing.data ? `edit-${editId}` : 'new'} editId={editId} existing={existing.data} presetClassId={Number.isInteger(presetClassId) ? presetClassId : null} />;
+  return <AssignmentForm key={existing.data ? `edit-${editId}` : 'new'} editId={editId} existing={existing.data} presetClassId={Number.isInteger(presetClassId) ? presetClassId : null} presetSectionId={Number.isInteger(presetSectionId) ? presetSectionId : null} />;
 }
 
 type SavedKind = 'created' | 'saved' | 'draft';
 
-function AssignmentForm({ editId, existing, presetClassId }: { editId: string | undefined; existing: ExistingAssignment; presetClassId: number | null }) {
+function AssignmentForm({ editId, existing, presetClassId, presetSectionId }: { editId: string | undefined; existing: ExistingAssignment; presetClassId: number | null; presetSectionId: number | null }) {
   const router = useRouter();
   const t = useT();
   const locale = useLocale();
@@ -101,7 +102,14 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
   const targets = teachingTargets(classes);
   const activeTarget =
     targets.find((target) => target.key === targetKey) ??
-    targets.find((target) => target.classId === (existing?.class_id ?? presetClassId) && (existing?.subject_id == null || target.subjectId === Number(existing.subject_id))) ??
+    // Tapped section wins over the first section of the class: homework
+    // created from Class 1 B must not default to Class 1 A.
+    targets.find(
+      (target) =>
+        target.classId === (existing?.class_id ?? presetClassId) &&
+        (presetSectionId === null || target.sectionId === presetSectionId) &&
+        (existing?.subject_id == null || target.subjectId === Number(existing.subject_id)),
+    ) ??
     targets[0] ??
     null;
   const activeClassId = activeTarget?.classId ?? null;

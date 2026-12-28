@@ -1,5 +1,5 @@
 import type { SchoolClass } from '@teacher/types/models';
-import { assignedSummary, assignedTargets, groupAssignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
+import { assignedSummary, assignedTargets, groupAssignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, classTeacherTargets, pickClassGroup, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
 
 const cls = (id: number, extra: Partial<SchoolClass> = {}): SchoolClass => ({
   id, name: `Class ${id}`, section: 'A', code: null, level: null, students_count: null, status: null, ...extra,
@@ -239,5 +239,45 @@ describe('assignedTargets (canonical scope)', () => {
     ]);
     // Subject-specific flows keep every target inside its group.
     expect(groups[0]?.targets.map((t) => t.subjectName)).toEqual(['English', 'Mathematics']);
+  });
+});
+
+
+describe('classTeacherTargets + pickClassGroup (teacher-stable-8)', () => {
+  // Live shape that hid Add Student: sections carry the class_teacher
+  // flag, class_teacher_sections absent.
+  const classes = [
+    cls(1, {
+      name: 'Class 1', section: null, teaches: true, is_class_teacher: true,
+      subject_list: [{ id: 5, name: 'English' }, { id: 6, name: 'Mathematics' }],
+      assigned_section_ids: [11, 12],
+      sections: [
+        { id: 11, name: 'A', student_count: 4, class_teacher: true, teaches: true },
+        { id: 12, name: 'B', student_count: 3, class_teacher: false, teaches: true },
+      ],
+    }),
+    cls(9, {
+      name: 'Class 9', section: null, teaches: true, is_class_teacher: true,
+      subject_list: [{ id: 7, name: 'Social Science' }],
+      assigned_section_ids: [92],
+      sections: [{ id: 92, name: 'B', student_count: 6, class_teacher: true, teaches: true }],
+    }),
+  ];
+
+  it('finds class-teacher sections without class_teacher_sections', () => {
+    expect(classTeacherTargets(classes)).toEqual([
+      { classId: 1, className: 'Class 1', sectionId: 11, sectionName: 'A' },
+      { classId: 9, className: 'Class 9', sectionId: 92, sectionName: 'B' },
+    ]);
+  });
+
+  it('opens the tapped section, never the class-teacher section', () => {
+    const groups = groupAssignedTargets(assignedTargets(classes).filter((t) => t.classId === 1));
+    expect(pickClassGroup(groups, 12)?.label).toBe('Class 1 B');
+    expect(pickClassGroup(groups, 12)?.isClassTeacher).toBe(false);
+    expect(pickClassGroup(groups, 11)?.label).toBe('Class 1 A');
+    expect(pickClassGroup(groups, null)?.label).toBe('Class 1 A');
+    // A section that is not hers fails closed instead of swapping to 1 A.
+    expect(pickClassGroup(groups, 99)).toBeNull();
   });
 });

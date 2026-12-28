@@ -65,8 +65,9 @@ export default function AssignmentsScreen() {
   const locale = useLocale();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ classId?: string }>();
+  const params = useLocalSearchParams<{ classId?: string; sectionId?: string }>();
   const classFilter = params.classId ?? null;
+  const sectionFilter = params.sectionId ?? null;
   const assignmentsQuery = useAssignments();
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'upcoming' | 'history'>('upcoming');
@@ -90,7 +91,11 @@ export default function AssignmentsScreen() {
   }, [scoped, search, view]);
 
   const goCreate = () => {
-    if (classFilter) router.push({ pathname: '/teacher/(app)/assignments/create', params: { classId: classFilter } });
+    if (classFilter)
+      router.push({
+        pathname: '/teacher/(app)/assignments/create',
+        params: { classId: classFilter, ...(sectionFilter ? { sectionId: sectionFilter } : {}) },
+      });
     else router.push('/teacher/(app)/assignments/create');
   };
   const hasItems = scoped.length > 0;

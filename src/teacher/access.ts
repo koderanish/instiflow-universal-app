@@ -29,7 +29,7 @@ import {
  */
 
 /** Build stamp shown in Teacher profile footer for live verification. */
-export const TEACHER_BUILD = 'teacher-stable-7';
+export const TEACHER_BUILD = 'teacher-stable-8';
 
 export type TeacherFeature =
   | 'today'
@@ -184,7 +184,10 @@ export const TEACHER_FEATURES: Record<TeacherFeature, FeatureRule> = {
   // not by this grant alone; the rule stays for module/deny checks.
   addStudent: {
     permissions: ['masterdata.managestudents'],
-    modules: ['students', 'students_academic'],
+    // Backend plan modules name the student registry people.students
+    // (seeded in plan_modules); 'students' alone never matched live
+    // enabled_modules, which hid Add Student from every class teacher.
+    modules: ['students', 'students_academic', 'people.students', 'people'],
   },
   addSubject: {
     permissions: ['academics.manageacademics'],

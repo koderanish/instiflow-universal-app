@@ -182,6 +182,20 @@ describe('teacher access', () => {
       expect(
         canAddStudentAsClassTeacher({ ...baseline, enabled_modules: ['students'] }, true),
       ).toBe(true);
+      // Live backend plan modules name the registry people.students —
+      // this exact list hid Add Student in teacher-stable-7.
+      expect(
+        canAddStudentAsClassTeacher(
+          {
+            ...baseline,
+            effective_access: {
+              ...baseline.effective_access,
+              enabled_modules: ['overview', 'academics', 'people', 'people.students', 'people.staff'],
+            },
+          },
+          true,
+        ),
+      ).toBe(true);
     });
   });
 });

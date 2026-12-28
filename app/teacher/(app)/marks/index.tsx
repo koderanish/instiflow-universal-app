@@ -73,8 +73,9 @@ export default function MarksScreen() {
   const styles = useStyles(createStyles);
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ classId?: string; examId?: string }>();
+  const params = useLocalSearchParams<{ classId?: string; sectionId?: string; examId?: string }>();
   const classFilter = params.classId ? Number(params.classId) : null;
+  const sectionFilter = params.sectionId ? Number(params.sectionId) : null;
   const examFilter = params.examId ? Number(params.examId) : null;
   const examsQuery = useExams();
   const classesQuery = useClasses();
@@ -104,12 +105,15 @@ export default function MarksScreen() {
       for (const c of classes) {
         if (classFilter !== null && Number.isInteger(classFilter) && c.id !== classFilter) continue;
         for (const s of cardSections(c)) {
+          // From a class hub, only the tapped section's cards — 1 B must
+          // not list 1 A marks work.
+          if (sectionFilter !== null && Number.isInteger(sectionFilter) && s.id !== sectionFilter) continue;
           list.push({ examId: exam.id, classId: c.id, sectionId: s.id });
         }
       }
     }
     return list;
-  }, [exams, classes, classFilter, examFilter]);
+  }, [exams, classes, classFilter, sectionFilter, examFilter]);
 
   const sheets = useQueries({
     queries: combos.map((combo) => ({
@@ -198,8 +202,10 @@ export default function MarksScreen() {
         unresolved.push({ classId: combo.classId, sectionId: combo.sectionId });
       }
     });
-    return noExamTargets((classesQuery.data ?? []).filter((c) => classFilter === null || !Number.isInteger(classFilter) || c.id === classFilter), covered, unresolved);
-  }, [loading, failed, groups, combos, sheets, classesQuery.data, classFilter]);
+    return noExamTargets((classesQuery.data ?? []).filter((c) => classFilter === null || !Number.isInteger(classFilter) || c.id === classFilter), covered, unresolved).filter(
+      (target) => sectionFilter === null || !Number.isInteger(sectionFilter) || target.sectionId === sectionFilter,
+    );
+  }, [loading, failed, groups, combos, sheets, classesQuery.data, classFilter, sectionFilter]);
   const visibleNoExam = noExamVisibleInTab(tab) ? noExam : [];
 
   const counts = useMemo(() => {

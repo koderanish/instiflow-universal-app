@@ -54,7 +54,7 @@ export default function SyllabusScreen() {
   const t = useT();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ class?: string }>();
+  const params = useLocalSearchParams<{ class?: string; classId?: string; sectionId?: string }>();
   const defaultSubject = t('syllabus.defaultSubject');
 
   const syllabusQuery = useSyllabus();
@@ -164,7 +164,17 @@ export default function SyllabusScreen() {
   };
 
   const norm = (value: string | null | undefined) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-  const paramTarget = targets.find((target) => {
+  const paramClassId = params.classId ? Number(params.classId) : null;
+  const paramSectionId = params.sectionId ? Number(params.sectionId) : null;
+  const paramTarget =
+    (paramClassId !== null && Number.isInteger(paramClassId)
+      ? targets.find(
+          (target) =>
+            target.classId === paramClassId &&
+            (paramSectionId === null || target.sectionId === paramSectionId),
+        )
+      : undefined) ??
+    targets.find((target) => {
     if (!params.class) return false;
     const wanted = norm(params.class);
     return [target.label, `${target.className}${target.sectionName ? ` · ${target.sectionName}` : ''}`, `${target.className}${target.sectionName ? ` ${target.sectionName}` : ''}`, target.className]

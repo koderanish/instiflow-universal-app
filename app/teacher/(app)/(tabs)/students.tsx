@@ -25,7 +25,7 @@ import {
 } from '@teacher/components/ui';
 import { queryKeys } from '@teacher/constants/query-keys';
 import { useClasses } from '@teacher/features/classes/hooks';
-import { assignedTargets, classTeacherSectionsOf } from '@teacher/features/classes/roles';
+import { assignedTargets, classTeacherTargets as classTeacherTargetsOf } from '@teacher/features/classes/roles';
 import { useInfiniteStudents } from '@teacher/features/students/hooks';
 import { studentsContextLabel } from '@teacher/features/students/context';
 import { useT } from '@teacher/i18n';
@@ -100,20 +100,13 @@ export default function StudentsScreen() {
     assignedClass,
   );
 
-  const classTeacherTargets = useMemo<ClassTeacherTarget[]>(() => {
-    const list: ClassTeacherTarget[] = [];
-    for (const c of classesQuery.data ?? []) {
-      for (const sec of classTeacherSectionsOf(c)) {
-        list.push({
-          classId: c.id,
-          className: c.name,
-          sectionId: sec.id,
-          sectionName: sec.name,
-        });
-      }
-    }
-    return list;
-  }, [classesQuery.data]);
+  // Canonical targets merge sections[].class_teacher and
+  // class_teacher_sections, so Add Student cannot vanish when only one
+  // of those signals is present in the live payload.
+  const classTeacherTargets = useMemo<ClassTeacherTarget[]>(
+    () => classTeacherTargetsOf(classesQuery.data ?? []),
+    [classesQuery.data],
+  );
 
   const classTeacherClasses = useMemo(() => {
     const map = new Map<number, string>();

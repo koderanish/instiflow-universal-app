@@ -12,7 +12,7 @@ import { UpNextCard } from '@teacher/components/today/up-next-card';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
-import { assignedSummary, assignedTargets, classTeacherSectionsOf, groupAssignedTargets } from '@teacher/features/classes/roles';
+import { assignedSummary, assignedTargets, classTeacherTargets as classTeacherTargetsOf, groupAssignedTargets } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
@@ -66,15 +66,7 @@ export default function TodayScreen() {
   );
   const upNext = useMemo(() => pickUpNext(dayPeriods, istWallClock), [dayPeriods, istWallClock]);
   const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
-  const classTeacherTargets = useMemo(() => {
-    const targets: Array<{ classId: number; className: string; sectionId: number; sectionName: string }> = [];
-    for (const c of classes) {
-      for (const sec of classTeacherSectionsOf(c)) {
-        targets.push({ classId: c.id, className: c.name, sectionId: sec.id, sectionName: sec.name });
-      }
-    }
-    return targets;
-  }, [classes]);
+  const classTeacherTargets = useMemo(() => classTeacherTargetsOf(classes), [classes]);
   const hasStudentPerm = canUseTeacherFeature(user, 'addStudent');
   const hasSubjectPerm = canUseTeacherFeature(user, 'addSubject');
   // Class-teacher scope is the grant for adding own students (see access.ts).
