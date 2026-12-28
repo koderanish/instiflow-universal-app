@@ -14,9 +14,15 @@ export interface TimetableSlot {
   /** Class id, once the backend sends it (either spelling). */
   classId?: number | null;
   class_id?: number | null;
+  /** Section id, once the backend sends it (either spelling). */
+  sectionId?: number | null;
+  section_id?: number | null;
   /** Subject id, once the backend sends it (either spelling). */
   subjectId?: number | null;
   subject_id?: number | null;
+  /** The slot's own period times, sent by the backend alongside the period definition. */
+  startTime?: string | null;
+  endTime?: string | null;
   room: string | null;
   status: string | null;
 }

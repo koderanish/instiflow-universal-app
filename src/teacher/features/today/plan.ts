@@ -63,6 +63,14 @@ export const minutesOf = (date: Date): number => date.getHours() * 60 + date.get
 
 const INACTIVE_SLOT = /^(inactive|cancelled|canceled|deleted|disabled)$/i;
 
+const norm = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase();
+
+/** "Mon", "monday" and "Monday" are the same timetable day. */
+const normDay = (value: string | null | undefined): string => {
+  const day = norm(value);
+  return WEEKDAYS.find((name) => name.toLowerCase() === day || name.toLowerCase().slice(0, 3) === day.slice(0, 3))?.toLowerCase() ?? day;
+};
+
 /**
  * Canonical slot pick for one day, shared by Today, Diary and Timetable so
  * the three screens can never disagree. Scope is applied BEFORE dedupe
@@ -77,11 +85,11 @@ export function canonicalDaySlots(
   day: string,
   targets?: readonly AssignedTarget[],
 ): Map<string, TimetableSlot> {
-  const targetDay = norm(day);
+  const targetDay = normDay(day);
   const byPeriod = new Map<string, TimetableSlot>();
   for (const slot of slots) {
     const pid = slot.periodId !== null && slot.periodId !== undefined ? String(slot.periodId) : '';
-    if (!pid || norm(slot.day) !== targetDay) continue;
+    if (!pid || normDay(slot.day) !== targetDay) continue;
     if (targets !== undefined && !slotInAssignedScope(slot, targets)) continue;
     const current = byPeriod.get(pid);
     if (!current || slotRank(slot) > slotRank(current)) byPeriod.set(pid, slot);
@@ -89,14 +97,27 @@ export function canonicalDaySlots(
   return byPeriod;
 }
 
-const slotRank = (slot: TimetableSlot): string =>
-  [
+const slotRank = (slot: TimetableSlot): string => {
+  // Rank academic years by their starting year number, never by raw label:
+  // "2026-2027", "2026-27" and a stray "2026-28" must not outrank the
+  // current year on spelling alone.
+  const yearStart = /(\d{4})/.exec(slot.academicYear ?? '')?.[1] ?? '0000';
+  return [
     INACTIVE_SLOT.test((slot.status ?? '').trim()) ? '0' : '1',
-    slot.academicYear ?? '',
+    yearStart,
     String(Number(slot.id) || 0).padStart(12, '0'),
   ].join('|');
+};
 
-/** The teaching periods of `day`, in time order. Breaks, free periods and unreadable/inverted times are left out. */
+/**
+ * The teaching periods of `day`, in time order. Breaks with no slot are
+ * left out. A canonical slot is never silently dropped for bad period
+ * metadata: when the period definition's times are unreadable or inverted
+ * (legacy rows such as start "13:00 PM" with end "01:40 AM"), the slot's
+ * own times are used, and when those fail too the period keeps its place
+ * with a nominal 40-minute span so Today, Diary and Timetable all show
+ * the same class instead of Today hiding it.
+ */
 export function buildDayPeriods(
   slots: readonly TimetableSlot[],
   periods: readonly TimetablePeriod[],
@@ -105,14 +126,27 @@ export function buildDayPeriods(
 ): DayPeriod[] {
   const slotByPeriod = canonicalDaySlots(slots, day, targets);
   const result: DayPeriod[] = [];
-  for (const period of periods) {
-    if (period.isBreak) continue;
+  periods.forEach((period, index) => {
     const slot = slotByPeriod.get(String(period.id));
-    const start = parseMinutes(period.startTime);
-    const end = parseMinutes(period.endTime);
-    if (!slot || start === null || end === null || end <= start) continue;
-    result.push({ id: String(period.id), name: period.name, startTime: period.startTime, endTime: period.endTime, start, end, slot });
-  }
+    if (!slot) return;
+    if (period.isBreak) return;
+    let start = parseMinutes(period.startTime) ?? parseMinutes(slot.startTime);
+    let end = parseMinutes(period.endTime) ?? parseMinutes(slot.endTime);
+    if (start === null) start = 8 * 60 + index * 45;
+    if (end === null || end <= start) {
+      const slotEnd = parseMinutes(slot.endTime);
+      end = slotEnd !== null && slotEnd > start ? slotEnd : start + 40;
+    }
+    result.push({
+      id: String(period.id),
+      name: period.name,
+      startTime: parseMinutes(period.startTime) !== null ? period.startTime : (slot.startTime ?? period.startTime),
+      endTime: parseMinutes(period.endTime) !== null && (parseMinutes(period.endTime) ?? 0) > start ? period.endTime : (slot.endTime ?? period.endTime),
+      start,
+      end,
+      slot,
+    });
+  });
   return result.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
@@ -144,14 +178,12 @@ export const roomLabel = (room: string | null | undefined): string | null => {
   return clean === '' ? null : clean;
 };
 
-const norm = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase();
-
 /** The class id a slot carries, when the backend sends one (`classId` or `class_id`), coercing Postgres BIGINT strings. */
 const slotClassId = (slot: Pick<TimetableSlot, 'classId' | 'class_id'>): number | null => {
   const raw: unknown = slot.classId ?? slot.class_id;
   if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return null;
   const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
+  return Number.isFinite(n) && n > 0 ? n : null;
 };
 
 /** The class a timetable slot belongs to: by class id when the slot has one and it is a known class, else by level and section name. */
@@ -163,9 +195,9 @@ export function findClassForSlot(slot: Pick<TimetableSlot, 'classLevel' | 'secti
   }
   const level = norm(slot.classLevel);
   if (!level) return null;
-  const section = norm(slot.section);
+  const section = norm(slot.section).replace(/^section\s+/, '');
   const named = classes.filter((c) => norm(c.name) === level || norm(c.level) === level);
-  return named.find((c) => norm(c.section) === section) ?? (section ? null : (named[0] ?? null));
+  return named.find((c) => norm(c.section).replace(/^section\s+/, '') === section) ?? (section ? null : (named[0] ?? null));
 }
 
 /** Classes that already started today, each once, in time order: where attendance is due. */

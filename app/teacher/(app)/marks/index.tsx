@@ -18,7 +18,7 @@ import { Modal } from '@teacher/components/ui/modal';
 import { useClasses, useExams } from '@teacher/features/dashboard/hooks';
 import { cardSections, isClassTeacherOf, sectionsOfClass, teachingClasses } from '@teacher/features/classes/roles';
 import { subjectProgressList, type SubjectCardState } from '@teacher/features/marks/entry';
-import { noExamTargets, noExamVisibleInTab, type CoveredMarksTarget, type UnresolvedMarksCombo } from '@teacher/features/marks/no-exam';
+import { coveredFromCards, noExamTargets, noExamVisibleInTab, subjectNameKey, type UnresolvedMarksCombo } from '@teacher/features/marks/no-exam';
 import { useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
@@ -98,7 +98,6 @@ export default function MarksScreen() {
     const list: { examId: number; classId: number; sectionId: number | null }[] = [];
     for (const exam of exams) {
       for (const c of classes) {
-        const classTeacher = isClassTeacherOf(c);
         for (const s of cardSections(c)) {
           list.push({ examId: exam.id, classId: c.id, sectionId: s.id });
         }
@@ -128,10 +127,12 @@ export default function MarksScreen() {
       const sectionName = combo.sectionId !== null ? (sectionsOfClass(cls).find((s) => s.id === combo.sectionId)?.name ?? null) : null;
       const progress = subjectProgressList(sheet).filter((p) => p.total > 0);
       const mySubjectIds = new Set((cls.subject_list ?? []).map((sub) => sub.id));
+      const mySubjectNames = new Set((cls.subject_list ?? []).map((sub) => subjectNameKey(sub.name)).filter(Boolean));
       const cards: SubjectCard[] = progress
         // Only her subjects are hers to enter: a class teacher does not get
-        // other teachers' subjects as her pending work.
-        .filter((p) => p.editable || mySubjectIds.has(p.subjectId))
+        // other teachers' subjects as her pending work. A duplicate subject
+        // row (same name, different id) is still her subject.
+        .filter((p) => p.editable || mySubjectIds.has(p.subjectId) || mySubjectNames.has(subjectNameKey(p.subject)))
         .map((p) => ({
           key: `${combo.examId}-${combo.classId}-${combo.sectionId ?? 0}-${p.examScheduleId}`,
           examId: combo.examId,
@@ -172,26 +173,27 @@ export default function MarksScreen() {
   const loading = examsQuery.isPending || classesQuery.isPending || (combos.length > 0 && sheets.some((s) => s.isPending && !s.data));
   const failed = examsQuery.isError || classesQuery.isError;
 
-  // Assigned subjects with no exam schedule get a clear "No exam yet" card
-  // instead of silence. Coverage comes from the sheets themselves (an exam
-  // that exists but is not hers to enter is still an exam), and an errored
-  // sheet suppresses the claim for its class/section.
+  // Assigned subjects with no displayed marks card get a clear "No exam yet"
+  // card instead of silence. Coverage comes from the displayed cards only —
+  // never raw sheet subjects, which are class-level: a subject scheduled for
+  // the class but with no students (or no card) in her section used to count
+  // as covered and vanish. An errored sheet suppresses the claim for its
+  // class/section only when no other exam's sheet for it loaded.
   const noExam = useMemo(() => {
     if (loading || failed) return [];
-    const covered: CoveredMarksTarget[] = [];
+    const covered = coveredFromCards(groups.flatMap((g) => g.cards));
+    const loadedCombos = new Set<string>();
+    combos.forEach((combo, i) => {
+      if (sheets[i]?.data) loadedCombos.add(`${combo.classId}:${combo.sectionId ?? 0}`);
+    });
     const unresolved: UnresolvedMarksCombo[] = [];
     combos.forEach((combo, i) => {
-      const sheet = sheets[i]?.data;
-      if (sheet) {
-        for (const subject of sheet.subjects) {
-          covered.push({ classId: combo.classId, sectionId: combo.sectionId, subjectId: subject.subjectId });
-        }
-      } else if (sheets[i]?.isError) {
+      if (!sheets[i]?.data && sheets[i]?.isError && !loadedCombos.has(`${combo.classId}:${combo.sectionId ?? 0}`)) {
         unresolved.push({ classId: combo.classId, sectionId: combo.sectionId });
       }
     });
     return noExamTargets(classesQuery.data ?? [], covered, unresolved);
-  }, [loading, failed, combos, sheets, classesQuery.data]);
+  }, [loading, failed, groups, combos, sheets, classesQuery.data]);
   const visibleNoExam = noExamVisibleInTab(tab) ? noExam : [];
 
   const counts = useMemo(() => {

@@ -1,5 +1,5 @@
 import type { SchoolClass } from '@teacher/types/models';
-import { noExamTargets, noExamVisibleInTab } from '../no-exam';
+import { coveredFromCards, noExamTargets, noExamVisibleInTab } from '../no-exam';
 
 // Meera: Class 1 A English/Math class teacher, Class 1 B English/Math
 // subject teacher, Class 9 B Social Science class teacher.
@@ -60,6 +60,64 @@ describe('noExamTargets', () => {
 
   it('never invents targets for unassigned classes', () => {
     expect(noExamTargets([], [])).toEqual([]);
+  });
+
+  it('a scheduled subject with no displayed card still surfaces (zero students in her section)', () => {
+    // Live shape: the Class 9 sheet lists Social Science in its subjects but
+    // has no students in section B, so no card is displayed for it. Coverage
+    // comes from displayed cards only, so the target must not vanish.
+    const displayedCards = [
+      { classId: 1, sectionId: 101, subjectId: 11, subject: 'English' },
+      { classId: 1, sectionId: 101, subjectId: 12, subject: 'Mathematics' },
+      { classId: 1, sectionId: 102, subjectId: 11, subject: 'English' },
+      { classId: 1, sectionId: 102, subjectId: 12, subject: 'Mathematics' },
+    ];
+    const result = noExamTargets(meeraClasses, coveredFromCards(displayedCards));
+    expect(result.map((t) => t.label)).toEqual(['Class 9 B · Social Science']);
+  });
+
+  it('a duplicate subject row (same name, different id) still counts as covered', () => {
+    const covered = coveredFromCards([
+      ...classOneCards.map((c) => ({ ...c, subject: c.subjectId === 11 ? 'English' : 'Mathematics' })),
+      { classId: 9, sectionId: 902, subjectId: 777, subject: 'Social Science' },
+    ]);
+    expect(noExamTargets(meeraClasses, covered)).toEqual([]);
+  });
+
+  it('a name-only target is not covered by a different subject in the section', () => {
+    const nameOnly: SchoolClass[] = [
+      meeraClasses[0] as SchoolClass,
+      {
+        id: 9, name: 'Class 9', section: null, code: null, level: null, students_count: null, status: null,
+        teaches: true, is_class_teacher: true,
+        subjects: ['Social Science'],
+        subject_list: [],
+        sections: [{ id: 902, name: 'B', student_count: 35, teaches: true, class_teacher: true }],
+      },
+    ];
+    const covered = coveredFromCards([
+      ...classOneCards.map((c) => ({ ...c, subject: c.subjectId === 11 ? 'English' : 'Mathematics' })),
+      { classId: 9, sectionId: 902, subjectId: 55, subject: 'Hindi' },
+    ]);
+    expect(noExamTargets(nameOnly, covered).map((t) => t.label)).toEqual(['Class 9 B · Social Science']);
+  });
+
+  it('a class-teacher-only section surfaces once instead of vanishing', () => {
+    const ctOnly: SchoolClass[] = [
+      meeraClasses[0] as SchoolClass,
+      {
+        id: 9, name: 'Class 9', section: null, code: null, level: null, students_count: null, status: null,
+        teaches: false, is_class_teacher: true,
+        subject_list: [],
+        sections: [{ id: 902, name: 'B', student_count: 35, teaches: false, class_teacher: true }],
+      },
+    ];
+    expect(noExamTargets(ctOnly, classOneCards).map((t) => t.label)).toEqual(['Class 9 B']);
+    const withCard = coveredFromCards([
+      ...classOneCards.map((c) => ({ ...c, subject: c.subjectId === 11 ? 'English' : 'Mathematics' })),
+      { classId: 9, sectionId: 902, subjectId: 55, subject: 'Hindi' },
+    ]);
+    expect(noExamTargets(ctOnly, withCard)).toEqual([]);
   });
 });
 

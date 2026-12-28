@@ -65,8 +65,10 @@ describe('buildDayPeriods', () => {
     expect(buildDayPeriods(slots, periods, 'Sunday')).toEqual([]);
     expect(buildDayPeriods([], periods, 'Monday')).toEqual([]);
   });
-  it('skips periods with unreadable times', () => {
-    expect(buildDayPeriods(slots, [period('1', 'soon', '09:45')], 'Monday')).toEqual([]);
+  it('never drops a canonical slot for unreadable period times', () => {
+    const day = buildDayPeriods(slots, [period('1', 'soon', '09:45')], 'Monday');
+    expect(day.map((p) => p.id)).toEqual(['1']);
+    expect(day[0]?.end).toBeGreaterThan(day[0]?.start ?? 0);
   });
 });
 
@@ -193,5 +195,75 @@ describe('canonical slots (Today = Diary = Timetable)', () => {
       { ...slot(6, '1', 'Class 1', 'A'), subject: 'English', academicYear: '2026-27', status: 'inactive' },
     ];
     expect(canonicalDaySlots(rows, 'Monday', targets).get('1')?.subject).toBe('Mathematics');
+  });
+
+  it('keeps both periods when slot ids point at duplicate rows but names match', () => {
+    // Live shape: slot subject/section ids differ from the classes payload
+    // ids (duplicate rows), names identical. Strict id-only scope deleted
+    // Mathematics and Class 9 B, leaving English only.
+    const dupSlots: TimetableSlot[] = [
+      { ...slot(4101, '1', 'Class 1', 'A'), subject: 'English', classId: 101, sectionId: 1001, subjectId: 5001, room: '101' },
+      { ...slot(4102, '1', 'Class 1', 'A'), subject: 'Mathematics', classId: 101, sectionId: 1001, subjectId: 5002, room: '101' },
+      { ...slot(4103, '6', 'Class 9', 'Section B'), subject: 'Social Science', classId: 109, sectionId: 1902, subjectId: 5901 },
+    ];
+    const day = buildDayPeriods(dupSlots, dayPeriods, 'Monday', targets);
+    expect(day.map((p) => `${p.slot.subject}:${classLabel(p.slot)}`)).toEqual([
+      'Mathematics:Class 1 A',
+      'Social Science:Class 9 Section B',
+    ]);
+    expect(day).toHaveLength(2);
+  });
+
+  it('keeps both periods with subject aliases and missing/zero ids', () => {
+    const aliasSlots: TimetableSlot[] = [
+      { ...slot(1, '1', '1', 'A'), subject: 'English', classId: 0, sectionId: 0, subjectId: 0 },
+      { ...slot(2, '1', '1', 'A'), subject: 'Math', classId: 0, sectionId: 0, subjectId: 0 },
+      { ...slot(3, '6', '9', 'B'), subject: 'SST', classId: 0, sectionId: 0, subjectId: 0 },
+    ];
+    const day = buildDayPeriods(aliasSlots, dayPeriods, 'Monday', targets);
+    expect(day.map((p) => p.slot.subject)).toEqual(['Math', 'SST']);
+  });
+
+  it('still fails closed for a different section or subject name', () => {
+    const foreign: TimetableSlot[] = [
+      { ...slot(1, '1', 'Class 1', 'A'), subject: 'English' },
+      { ...slot(2, '6', 'Class 9', 'A'), subject: 'Social Science' },
+      { ...slot(3, '6', 'Class 9', 'B'), subject: 'Hindi' },
+    ];
+    // Neither the other section nor another teacher's subject in her
+    // section widens her scope.
+    const day = buildDayPeriods(foreign, dayPeriods, 'Monday', targets);
+    expect(day.map((p) => `${p.slot.subject}:${classLabel(p.slot)}`)).toEqual(['English:Class 1 A']);
+  });
+
+  it('keeps Period 6 when its period end time is legacy/inverted', () => {
+    const legacy = [period('1', '08:00 AM', '08:40 AM'), period('6', '13:00 PM', '01:40 AM')];
+    const withSlotTimes = mondaySlots.map((s) =>
+      s.periodId === '6' ? { ...s, startTime: '13:00 PM', endTime: '13:40 PM' } : s,
+    );
+    const day = buildDayPeriods(withSlotTimes, legacy, 'Monday', targets);
+    expect(day).toHaveLength(2);
+    expect(displayTime(day[1]?.startTime ?? '')).toBe('1:00 PM');
+    expect(day[1]?.end).toBe(13 * 60 + 40);
+    // Even without slot times the class stays visible with a nominal span.
+    const bare = buildDayPeriods(mondaySlots, legacy, 'Monday', targets);
+    expect(bare).toHaveLength(2);
+    expect(bare[1]?.end).toBeGreaterThan(bare[1]?.start ?? 0);
+  });
+
+  it('keeps the 9 B target when the section teaches flag is missing but the grant names it', () => {
+    const flagless: SchoolClass[] = [
+      meeraClasses[0] as SchoolClass,
+      {
+        id: 9, name: 'Class 9', section: null, code: null, level: null, students_count: null, status: null,
+        teaches: true, is_class_teacher: true,
+        subject_list: [{ id: 91, name: 'Social Science' }],
+        assigned_section_ids: [902],
+        sections: [{ id: 902, name: 'B', student_count: 35, teaches: false, class_teacher: true }],
+      },
+    ];
+    const day = buildDayPeriods(mondaySlots, dayPeriods, 'Monday', assignedTargets(flagless));
+    expect(day).toHaveLength(2);
+    expect(assignedTargets(flagless).map((t) => t.label)).toContain('Class 9 B · Social Science');
   });
 });

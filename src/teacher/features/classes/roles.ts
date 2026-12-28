@@ -48,16 +48,27 @@ export interface ClassSection {
 
 /**
  * Sections of the class that are hers (teaches or class teacher), with role
- * flags. Unassigned sections are never listed. On a payload without section
- * detail, falls back to her class-teacher sections.
+ * flags. Unassigned sections are never listed. A section also counts when
+ * the payload names it in `assigned_section_ids` or `class_teacher_sections`
+ * even if its own flags are missing, so one inconsistent flag cannot hide
+ * her section from every screen. On a payload without section detail,
+ * falls back to her class-teacher sections.
  */
 export function sectionsOfClass(
   c: Pick<SchoolClass, 'sections' | 'class_teacher_sections' | 'assigned_section_ids' | 'teaches' | 'is_class_teacher'>,
 ): ClassSection[] {
   if (c.sections && c.sections.length > 0) {
+    const assigned = c.assigned_section_ids ?? null;
+    const ctIds = new Set(classTeacherSectionsOf(c).map((s) => s.id));
     return c.sections
-      .filter((s) => s.teaches || s.class_teacher)
-      .map((s) => ({ id: s.id, name: s.name, studentCount: s.student_count, classTeacher: s.class_teacher, teaches: s.teaches }));
+      .filter((s) => s.teaches || s.class_teacher || ctIds.has(s.id) || (assigned !== null && assigned.includes(s.id)))
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        studentCount: s.student_count,
+        classTeacher: s.class_teacher || ctIds.has(s.id),
+        teaches: s.teaches || (assigned !== null && assigned.includes(s.id)),
+      }));
   }
   const assigned = c.assigned_section_ids ?? null;
   return classTeacherSectionsOf(c).map((s) => ({
@@ -196,6 +207,9 @@ const targetLabel = (className: string, sectionName: string | null, subjectName:
  * Every assigned target from the canonical classes payload. Teaching targets
  * expand subject × taught section; a class-teacher section she does not teach
  * in still appears once (subject null) so My Classes/Students can reach it.
+ * A section counts as taught when its own flag says so, when the subject
+ * grant is class-wide, or when the section is named in
+ * `assigned_section_ids` — one missing flag must not erase her assignment.
  */
 export function assignedTargets(classes: readonly SchoolClass[]): AssignedTarget[] {
   const out: AssignedTarget[] = [];
@@ -218,8 +232,14 @@ export function assignedTargets(classes: readonly SchoolClass[]): AssignedTarget
         : (c.sections ?? []).length > 0
           ? []
           : [{ id: null, name: null, classTeacher, teaches }];
+    const assignedIds = c.assigned_section_ids ?? null;
     for (const sec of sectionList) {
-      const secTeaches = teaches && (sec.teaches || sections.length === 0);
+      const secTeaches =
+        teaches &&
+        (sec.teaches ||
+          sections.length === 0 ||
+          assignedIds === null ||
+          (sec.id !== null && assignedIds.includes(sec.id)));
       if (secTeaches) {
         if (subjects.length > 0) {
           for (const sub of subjects) {
@@ -282,9 +302,34 @@ export function roleBadgesFor(c: SchoolClass, t: Translate): RoleBadge[] {
   return badges;
 }
 
-
 const normScopeText = (value: string | null | undefined): string =>
   String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** "Class 9", "9" and "Grade 9" name the same class; "Section B" and "B" the same section. */
+const normClassName = (value: string | null | undefined): string =>
+  normScopeText(value).replace(/^(class|grade|std\.?|standard)\s+/, '');
+const normSectionName = (value: string | null | undefined): string =>
+  normScopeText(value).replace(/^section\s+/, '');
+
+/** Subject spellings schools actually use for the same subject. */
+const SUBJECT_ALIASES: Record<string, string> = {
+  maths: 'mathematics',
+  math: 'mathematics',
+  sst: 'social science',
+  'social studies': 'social science',
+  evs: 'environmental studies',
+};
+const normSubjectName = (value: string | null | undefined): string => {
+  const name = normScopeText(value);
+  return SUBJECT_ALIASES[name] ?? name;
+};
+
+/** A real id only: 0, "" and null are missing, never a row identity. */
+const scopeId = (value: number | string | null | undefined): number | null => {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
 
 export interface SlotScopeRef {
   classId?: number | string | null;
@@ -301,27 +346,37 @@ export interface SlotScopeRef {
 /**
  * True when a timetable slot is inside the canonical assigned targets.
  * Used by Today, Diary and Timetable so a stale/other-teacher slot can never
- * widen scope beyond /teachers/me/classes. A class-wide target (section null)
- * covers its sections; a subject target requires that subject when the slot
- * names one.
+ * widen scope beyond /teachers/me/classes. Matching is by id OR by exact
+ * normalized class+section+subject names: duplicate class/section/subject
+ * rows (same name, different id) must not hide her own period, while a
+ * different class, section or subject name still fails closed. A class-wide
+ * target (section null) covers its sections; a class-teacher target covers
+ * any subject in her section.
  */
 export function slotInAssignedScope(slot: SlotScopeRef, targets: readonly AssignedTarget[]): boolean {
-  const slotClassId = Number(slot.classId ?? slot.class_id ?? NaN);
-  const slotSectionId = Number(slot.sectionId ?? slot.section_id ?? NaN);
-  const slotSubjectId = Number(slot.subjectId ?? slot.subject_id ?? NaN);
+  const slotClassId = scopeId(slot.classId ?? slot.class_id);
+  const slotSectionId = scopeId(slot.sectionId ?? slot.section_id);
+  const slotSubjectId = scopeId(slot.subjectId ?? slot.subject_id);
   return targets.some((target) => {
-    const classMatches = Number.isFinite(slotClassId)
-      ? target.classId === slotClassId
-      : normScopeText(target.className) === normScopeText(slot.classLevel) && normScopeText(slot.classLevel) !== '';
+    const classMatches =
+      (slotClassId !== null && target.classId === slotClassId) ||
+      (normClassName(slot.classLevel) !== '' && normClassName(target.className) === normClassName(slot.classLevel));
     if (!classMatches) return false;
     const sectionMatches =
       target.sectionId === null ||
-      (Number.isFinite(slotSectionId)
-        ? target.sectionId === slotSectionId
-        : !normScopeText(slot.section) || normScopeText(target.sectionName) === normScopeText(slot.section));
+      (slotSectionId !== null && target.sectionId === slotSectionId) ||
+      (normSectionName(slot.section) !== '' && normSectionName(target.sectionName) === normSectionName(slot.section)) ||
+      (slotSectionId === null && normSectionName(slot.section) === '');
     if (!sectionMatches) return false;
-    if (!target.teaches || target.subjectId === null) return true;
-    if (Number.isFinite(slotSubjectId)) return target.subjectId === slotSubjectId;
-    return !normScopeText(slot.subject) || normScopeText(target.subjectName) === normScopeText(slot.subject);
+    if (!target.teaches || target.subjectId === null) {
+      // Class-teacher target: any subject in her section. A name-only
+      // teaching target still requires that subject name.
+      if (target.teaches && target.subjectName) {
+        return normSubjectName(slot.subject) !== '' && normSubjectName(target.subjectName) === normSubjectName(slot.subject);
+      }
+      return true;
+    }
+    if (slotSubjectId !== null && target.subjectId === slotSubjectId) return true;
+    return normSubjectName(slot.subject) !== '' && normSubjectName(target.subjectName) === normSubjectName(slot.subject);
   });
 }
