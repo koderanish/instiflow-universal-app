@@ -1,0 +1,272 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, type Href } from 'expo-router';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+
+import {
+  adminErrorMessage,
+  fetchRows,
+  formatMoney,
+  patchRecord,
+  pickNumber,
+  pickText,
+  postRecord,
+  putRecord,
+  type AdminRecord,
+} from '@admin/api';
+import type { AdminAction, AdminModule } from '@admin/modules';
+import { AppHeader } from '@teacher/components/ui/app-header';
+import { Button } from '@teacher/components/ui/button';
+import { Card } from '@teacher/components/ui/card';
+import { EmptyState } from '@teacher/components/ui/empty-state';
+import { ErrorState } from '@teacher/components/ui/error-state';
+import { Input } from '@teacher/components/ui/input';
+import { Screen } from '@teacher/components/ui/screen';
+import { SearchInput } from '@teacher/components/ui/search-input';
+import { SkeletonList } from '@teacher/components/ui/skeleton';
+import { Text } from '@teacher/components/ui/text';
+import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+
+/**
+ * One list screen for every Admin module: search, real records, optional
+ * create form and record actions (approve/reject etc.). Module differences
+ * live in the registry, not in copy-pasted screens.
+ */
+export function ModuleScreen({ module }: { module: AdminModule }) {
+  const router = useRouter();
+  const styles = useStyles(createStyles);
+  const { colors } = useTheme();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const query = useQuery({
+    queryKey: ['admin', module.key, module.searchParam ? search.trim() : ''],
+    queryFn: () =>
+      fetchRows(module.listPath ?? '', {
+        ...(module.searchParam && search.trim() ? { [module.searchParam]: search.trim() } : {}),
+        limit: 100,
+      }),
+    enabled: !!module.listPath,
+  });
+
+  const rows = useMemo(() => {
+    const all = query.data ?? [];
+    if (module.searchParam || !search.trim()) return all;
+    const needle = search.trim().toLowerCase();
+    return all.filter((row) =>
+      Object.values(row).some(
+        (value) => typeof value === 'string' && value.toLowerCase().includes(needle),
+      ),
+    );
+  }, [query.data, module.searchParam, search]);
+
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: ['admin', module.key] });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = {};
+      for (const field of module.createFields ?? []) {
+        const raw = (form[field.key] ?? '').trim();
+        if (!raw) {
+          if (field.required) throw new Error(`${field.label} is required.`);
+          continue;
+        }
+        body[field.key] = field.numeric && Number.isFinite(Number(raw)) ? Number(raw) : raw;
+      }
+      return postRecord(module.createPath ?? '', body);
+    },
+    onSuccess: async () => {
+      setForm({});
+      setFormError(null);
+      setShowCreate(false);
+      await invalidate();
+    },
+    onError: (error) => setFormError(adminErrorMessage(error)),
+  });
+
+  const actionMutation = useMutation({
+    mutationFn: async ({ action, row }: { action: AdminAction; row: AdminRecord }) => {
+      const id = pickText(row, ['id']);
+      if (!id) throw new Error('This record has no id.');
+      const path = action.path.replace(':id', encodeURIComponent(id));
+      const body = action.body ?? {};
+      if (action.method === 'PUT') return putRecord(path, body);
+      if (action.method === 'PATCH') return patchRecord(path, body);
+      return postRecord(path, body);
+    },
+    onSuccess: invalidate,
+    onError: (error) => Alert.alert('Could not complete', adminErrorMessage(error)),
+  });
+
+  const runAction = (action: AdminAction, row: AdminRecord) => {
+    if (action.confirm) {
+      Alert.alert(action.label, action.confirm, [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: action.label,
+          style: action.danger ? 'destructive' : 'default',
+          onPress: () => actionMutation.mutate({ action, row }),
+        },
+      ]);
+      return;
+    }
+    actionMutation.mutate({ action, row });
+  };
+
+  const visibleActions = (row: AdminRecord): AdminAction[] =>
+    (module.actions ?? []).filter((action) => {
+      if (!action.whenKey || !action.whenValues) return true;
+      const value = pickText(row, [action.whenKey])?.toLowerCase();
+      return !!value && action.whenValues.some((allowed) => allowed.toLowerCase() === value);
+    });
+
+  return (
+    <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
+      <AppHeader
+        title={module.title}
+        subtitle={module.subtitle}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/admin/(app)/(tabs)' as Href))}
+        right={
+          module.createPath ? (
+            <Button
+              label={showCreate ? 'Close' : (module.createLabel ?? 'Add')}
+              size="sm"
+              variant={showCreate ? 'secondary' : 'primary'}
+              onPress={() => setShowCreate((value) => !value)}
+            />
+          ) : undefined
+        }
+      />
+
+      <SearchInput value={search} onChangeText={setSearch} placeholder={`Search ${module.title.toLowerCase()}`} />
+
+      {showCreate && module.createPath ? (
+        <Card style={styles.createCard}>
+          <Text variant="title">{module.createLabel ?? 'Add'}</Text>
+          {(module.createFields ?? []).map((field) => (
+            <Input
+              key={field.key}
+              label={field.required ? `${field.label} *` : field.label}
+              value={form[field.key] ?? ''}
+              onChangeText={(text) => setForm((prev) => ({ ...prev, [field.key]: text }))}
+              placeholder={field.placeholder}
+              keyboardType={field.keyboard ?? 'default'}
+              autoCapitalize="words"
+            />
+          ))}
+          {formError ? (
+            <Text variant="caption" color="danger">
+              {formError}
+            </Text>
+          ) : null}
+          <Button
+            label="Save"
+            fullWidth
+            loading={createMutation.isPending}
+            onPress={() => createMutation.mutate()}
+          />
+        </Card>
+      ) : null}
+
+      <View style={styles.list}>
+        {query.isPending ? (
+          <SkeletonList />
+        ) : query.isError ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : rows.length === 0 ? (
+          <EmptyState title={module.title} message={module.emptyText} icon={module.icon} />
+        ) : (
+          rows.map((row, index) => {
+            const title = pickText(row, module.titleKeys) ?? `${module.title} record`;
+            const subtitleParts = module.subtitleKeys
+              .map((key) => pickText(row, [key]))
+              .filter((value, i, arr): value is string => !!value && arr.indexOf(value) === i)
+              .slice(0, 3);
+            const badge = module.badgeKeys ? pickText(row, module.badgeKeys) : null;
+            const amount = module.amountKeys ? pickNumber(row, module.amountKeys) : null;
+            const actions = visibleActions(row);
+            return (
+              <Card key={pickText(row, ['id']) ?? `${title}-${index}`} style={styles.rowCard}>
+                <View style={styles.rowTop}>
+                  <View style={styles.rowText}>
+                    <Text variant="label" numberOfLines={2}>
+                      {title}
+                    </Text>
+                    {subtitleParts.length > 0 ? (
+                      <Text variant="caption" numberOfLines={2}>
+                        {subtitleParts.join(' · ')}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {amount !== null ? (
+                    <Text variant="label" tabular>
+                      {formatMoney(amount)}
+                    </Text>
+                  ) : badge ? (
+                    <View style={[styles.badge, { backgroundColor: colors.accentTint }]}>
+                      <Text variant="caption" color="primaryColor">
+                        {badge}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                {actions.length > 0 ? (
+                  <View style={styles.actions}>
+                    {actions.map((action) => (
+                      <Pressable
+                        key={action.key}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${action.label} ${title}`}
+                        disabled={actionMutation.isPending}
+                        onPress={() => runAction(action, row)}
+                        style={[
+                          styles.actionButton,
+                          {
+                            backgroundColor: action.danger ? colors.badBg : colors.goodBg,
+                          },
+                        ]}
+                      >
+                        <Text
+                          variant="label"
+                          style={{ color: action.danger ? colors.badFg : colors.goodFg }}
+                        >
+                          {action.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+              </Card>
+            );
+          })
+        )}
+      </View>
+    </Screen>
+  );
+}
+
+const createStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    createCard: { marginTop: spacing.lg, gap: spacing.md },
+    list: { marginTop: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+    rowCard: { gap: spacing.sm },
+    rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+    rowText: { flex: 1, gap: 2 },
+    badge: {
+      borderRadius: 999,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 4,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+    actionButton: {
+      borderRadius: 999,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+    },
+  });

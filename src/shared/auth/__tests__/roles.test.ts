@@ -15,6 +15,12 @@ const account = (roles: string[]): AuthUser => ({
 });
 
 describe('getAvailableRoles', () => {
+  it('offers the full admin experience to admin accounts, not generic staff', () => {
+    expect(getAvailableRoles(account(['admin']))).toEqual(['admin']);
+    expect(getAvailableRoles(account(['super_admin']))).toEqual(['admin']);
+    expect(getAvailableRoles(account(['admin', 'teacher']))).toEqual(['admin', 'teacher']);
+  });
+
   it('offers the teacher experience to teacher-only accounts and not staff', () => {
     expect(getAvailableRoles(account(['teacher']))).toEqual(['teacher']);
   });
@@ -47,6 +53,7 @@ describe('getAvailableRoles', () => {
 
 describe('homeHrefFor', () => {
   it('maps each role to its own route group', () => {
+    expect(homeHrefFor('admin')).toBe('/admin/(app)/(tabs)');
     expect(homeHrefFor('teacher')).toBe('/teacher/(app)/(tabs)');
     expect(homeHrefFor('parent')).toBe('/parent/(app)/(tabs)');
     expect(homeHrefFor('staff')).toBe('/staff/(app)');

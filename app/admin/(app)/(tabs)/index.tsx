@@ -1,0 +1,228 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
+import { useRouter, type Href } from 'expo-router';
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { fetchObject, fetchRows, formatCount, formatMoney, pickNumber } from '@admin/api';
+import { ADMIN_MODULES, type IoniconName } from '@admin/modules';
+import { useAuthStore } from '@shared/stores/auth-store';
+import { Card } from '@teacher/components/ui/card';
+import { Screen } from '@teacher/components/ui/screen';
+import { Text } from '@teacher/components/ui/text';
+import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
+import { nowIST } from '@teacher/utils/date-ist';
+
+function greeting(hour: number): string {
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+interface QuickAction {
+  label: string;
+  icon: IoniconName;
+  href: Href;
+}
+
+const QUICK_ACTIONS: readonly QuickAction[] = [
+  { label: 'New admission', icon: 'person-add-outline', href: '/admin/(app)/admission' as Href },
+  { label: 'Collect fees', icon: 'cash-outline', href: '/admin/(app)/collect' as Href },
+  { label: 'Leave approvals', icon: 'calendar-outline', href: '/admin/(app)/module/leave' as Href },
+  { label: 'Send update', icon: 'megaphone-outline', href: '/admin/(app)/send-update' as Href },
+];
+
+/** Admin Today: whole-school numbers, what needs attention, one-tap work. */
+export default function AdminTodayScreen() {
+  const router = useRouter();
+  const styles = useStyles(createStyles);
+  const { colors } = useTheme();
+  const user = useAuthStore((state) => state.user);
+  const firstName = user?.full_name?.split(' ')[0] ?? 'Admin';
+  const schoolName = user?.institution?.name ?? 'Your school';
+
+  const dashboard = useQuery({
+    queryKey: ['admin', 'dashboard'],
+    queryFn: () => fetchObject('/dashboard'),
+  });
+  const pendingLeave = useQuery({
+    queryKey: ['admin', 'leave', 'pending-count'],
+    queryFn: () => fetchRows('/leave-requests', { status: 'pending', limit: 100 }),
+  });
+
+  const stats = dashboard.data ?? {};
+  const fees =
+    typeof stats.fees === 'object' && stats.fees !== null
+      ? (stats.fees as Record<string, unknown>)
+      : {};
+  const attendanceToday =
+    typeof stats.attendance_today === 'object' && stats.attendance_today !== null
+      ? (stats.attendance_today as Record<string, unknown>)
+      : {};
+  const needsAttention =
+    typeof stats.needs_attention === 'object' && stats.needs_attention !== null
+      ? (stats.needs_attention as Record<string, unknown>)
+      : {};
+  const students = pickNumber(stats, ['total_students', 'students', 'student_count']);
+  const staff = pickNumber(stats, ['total_staff', 'total_teachers_active', 'total_teachers']);
+  const presentToday = pickNumber(attendanceToday, ['total_present']);
+  const feesCollected = pickNumber(fees, ['total_collected']);
+  const feesPending = pickNumber(fees, ['total_pending']);
+  const leavePendingCount =
+    pickNumber(needsAttention, ['pending_leave_count']) ??
+    (pendingLeave.isPending ? null : (pendingLeave.data?.length ?? 0));
+
+  const statCards: { label: string; value: string; icon: IoniconName; href: Href }[] = [
+    {
+      label: 'Students',
+      value: formatCount(students),
+      icon: 'people-outline',
+      href: '/admin/(app)/(tabs)/students' as Href,
+    },
+    {
+      label: 'Staff',
+      value: formatCount(staff),
+      icon: 'briefcase-outline',
+      href: '/admin/(app)/module/staff' as Href,
+    },
+    {
+      label: 'Present today',
+      value: formatCount(presentToday),
+      icon: 'checkmark-circle-outline',
+      href: '/admin/(app)/module/classes' as Href,
+    },
+    {
+      label: 'Fees collected',
+      value: formatMoney(feesCollected),
+      icon: 'wallet-outline',
+      href: '/admin/(app)/(tabs)/finance' as Href,
+    },
+    {
+      label: 'Fees pending',
+      value: formatMoney(feesPending),
+      icon: 'alert-circle-outline',
+      href: '/admin/(app)/module/dues' as Href,
+    },
+    {
+      label: 'Leave pending',
+      value: leavePendingCount === null ? '…' : formatCount(leavePendingCount),
+      icon: 'calendar-outline',
+      href: '/admin/(app)/module/leave' as Href,
+    },
+  ];
+
+  return (
+    <Screen
+      refreshing={dashboard.isRefetching || pendingLeave.isRefetching}
+      onRefresh={() => {
+        void dashboard.refetch();
+        void pendingLeave.refetch();
+      }}
+    >
+      <View style={styles.header}>
+        <Text variant="caption">{schoolName}</Text>
+        <Text variant="display">
+          {greeting(nowIST().hour)}, {firstName}
+        </Text>
+        <Text variant="caption">Whole school, one place.</Text>
+      </View>
+
+      {dashboard.isError ? (
+        <Card style={styles.notice}>
+          <Text variant="label">Numbers could not load</Text>
+          <Text variant="caption">Pull down to try again. Modules below still work.</Text>
+        </Card>
+      ) : null}
+
+      <View style={styles.grid}>
+        {statCards.map((card) => (
+          <Pressable
+            key={card.label}
+            accessibilityRole="button"
+            accessibilityLabel={`${card.label}: ${card.value}`}
+            onPress={() => router.push(card.href)}
+            style={styles.gridItem}
+          >
+            <Card style={styles.statCard}>
+              <Ionicons name={card.icon} size={22} color={colors.accentInk} />
+              <Text variant="title" tabular>
+                {dashboard.isPending && card.label !== 'Leave pending' ? '…' : card.value}
+              </Text>
+              <Text variant="caption">{card.label}</Text>
+            </Card>
+          </Pressable>
+        ))}
+      </View>
+
+      <Text variant="title" style={styles.sectionTitle}>
+        Quick work
+      </Text>
+      <View style={styles.grid}>
+        {QUICK_ACTIONS.map((action) => (
+          <Pressable
+            key={action.label}
+            accessibilityRole="button"
+            accessibilityLabel={action.label}
+            onPress={() => router.push(action.href)}
+            style={styles.gridItem}
+          >
+            <Card style={styles.actionCard}>
+              <View style={[styles.actionIcon, { backgroundColor: colors.accentTint }]}>
+                <Ionicons name={action.icon} size={22} color={colors.accentInk} />
+              </View>
+              <Text variant="label">{action.label}</Text>
+            </Card>
+          </Pressable>
+        ))}
+      </View>
+
+      <Text variant="title" style={styles.sectionTitle}>
+        All modules
+      </Text>
+      <Card style={styles.moduleCard}>
+        {ADMIN_MODULES.map((module, index) => (
+          <Pressable
+            key={module.key}
+            accessibilityRole="button"
+            accessibilityLabel={module.title}
+            onPress={() => router.push(`/admin/(app)/module/${module.key}` as Href)}
+            style={[styles.moduleRow, index > 0 && styles.moduleRowBorder]}
+          >
+            <Ionicons name={module.icon} size={20} color={colors.accentInk} />
+            <View style={styles.moduleText}>
+              <Text variant="label">{module.title}</Text>
+              <Text variant="caption">{module.subtitle}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+          </Pressable>
+        ))}
+      </Card>
+    </Screen>
+  );
+}
+
+const createStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    header: { gap: 2, paddingTop: spacing.md, paddingBottom: spacing.lg },
+    notice: { marginBottom: spacing.lg, gap: 2 },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+    gridItem: { width: '48%', flexGrow: 1 },
+    statCard: { gap: 2, minHeight: 104 },
+    actionCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 72 },
+    actionIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sectionTitle: { marginTop: spacing.xxl, marginBottom: spacing.md },
+    moduleCard: { paddingVertical: spacing.sm, marginBottom: spacing.xxl },
+    moduleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingVertical: spacing.md,
+    },
+    moduleRowBorder: { borderTopWidth: 1, borderTopColor: colors.divider },
+    moduleText: { flex: 1, gap: 1 },
+  });

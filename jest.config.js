@@ -3,6 +3,7 @@ module.exports = {
   setupFiles: ['./jest.setup.ts'],
   clearMocks: true,
   moduleNameMapper: {
+    '^@admin/(.*)$': '<rootDir>/src/admin/$1',
     '^@teacher/(.*)$': '<rootDir>/src/teacher/$1',
     '^@parent/(.*)$': '<rootDir>/src/parent/$1',
     '^@staff/(.*)$': '<rootDir>/src/staff/$1',

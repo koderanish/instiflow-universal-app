@@ -111,7 +111,7 @@ async function readPersistedActiveRole(): Promise<AppRole | null> {
     const raw = isWeb
       ? (getWebSessionStorage()?.getItem(SHARED_STORAGE_KEYS.activeRole) ?? null)
       : await SecureStore.getItemAsync(SHARED_STORAGE_KEYS.activeRole);
-    return raw === 'teacher' || raw === 'parent' || raw === 'staff' ? raw : null;
+    return raw === 'admin' || raw === 'teacher' || raw === 'parent' || raw === 'staff' ? raw : null;
   } catch {
     return null;
   }
