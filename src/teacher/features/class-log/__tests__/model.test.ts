@@ -34,7 +34,7 @@ describe('todaysTargets', () => {
 
   it('takes the subject id from the slot, else from the class subject list, else null', () => {
     const slots = [slot(1, '1', 'Maths', { subject_id: 7 }), slot(2, '2', 'Science')];
-    const classes = [cls(1, { subject_list: [{ id: 8, name: 'science' }] })];
+    const classes = [cls(1, { teaches: true, assigned_section_ids: null, subject_list: [{ id: 7, name: 'Maths' }, { id: 8, name: 'science' }] })];
     expect(todaysTargets(slots, periods, classes, mondayIST).map((t) => t.subjectId)).toEqual([7, 8]);
     expect(todaysTargets([slot(1, '1', 'Maths')], periods, [], mondayIST)[0]?.subjectId).toBeNull();
   });
@@ -48,8 +48,8 @@ describe('todaysTargets', () => {
 describe('teachingPairs', () => {
   it('lists each class and subject the teacher takes, with ids when known', () => {
     const classes = [
-      cls(1, { subject_list: [{ id: 3, name: 'Maths' }, { id: 4, name: 'Science' }] }),
-      cls(2, { section: 'B', subjects: ['English'] }),
+      cls(1, { teaches: true, sections: [{ id: 11, name: 'A', student_count: 4, class_teacher: false, teaches: true }], subject_list: [{ id: 3, name: 'Maths' }, { id: 4, name: 'Science' }] }),
+      cls(2, { teaches: true, section: 'B', sections: [{ id: 12, name: 'B', student_count: 3, class_teacher: false, teaches: true }], subjects: ['English'] }),
       cls(3, { teaches: false, subjects: ['Hindi'] }),
       cls(4),
     ];

@@ -2,11 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
 import { StyleSheet, Text as RNText, View } from 'react-native';
-import Reanimated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ComponentProps } from 'react';
-import type { LayoutChangeEvent } from 'react-native';
 
 import { canUseTeacherFeature, type TeacherFeature } from '@teacher/access';
 import { useUnreadInbox } from '@teacher/features/inbox/hooks';
@@ -14,7 +12,6 @@ import { useAuthStore } from '@teacher/stores/auth-store';
 import { badgeText } from '@teacher/features/inbox/rules';
 import { useT, type TKey } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
-import { SPRING_SNAPPY } from '@teacher/motion/tokens';
 import { fonts, isThemedRoute, ThemeScope, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { activeTabIndex, TAB_NAMES } from './tab-routes';
 import { useReleasedGroups, isTabReleased } from './release-groups';
@@ -28,12 +25,12 @@ const TABS: { route: string; name: string; icon: IoniconName; label: TKey; featu
   { route: '/teacher/(app)/(tabs)/profile', name: 'profile', icon: 'person', label: 'tab.me', feature: 'profile' },
 ];
 
-const BAR_H_PADDING = 20;
+const BAR_H_PADDING = 12;
 
 /**
- * Bottom tab bar: an accent pill glides between tabs on a spring that can be interrupted mid-flight
- * (tap another tab and it re-aims from where it is), while icon and label fade in.
- * Follows the theme, except while the focused tab's screen is still light-only (see THEMED_ROUTES), so the bar never clashes with the page above it.
+ * Bottom tab bar: every tab always shows its icon and label; the focused tab
+ * sits on an accent pill. Follows the theme, except while the focused tab's
+ * screen is still light-only (see THEMED_ROUTES).
  */
 export function TabBar() {
   const pathname = usePathname();
@@ -66,39 +63,11 @@ function TabBarContent({ activeIndex, tabs }: { activeIndex: number; tabs: typeo
   const insets = useSafeAreaInsets();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
-  const [barWidth, setBarWidth] = useState(0);
   const unreadMessages = useUnreadInbox();
-
-  // 4 equal slots inside the padded bar (deterministic — no per-slot layout timing issues).
-  const contentWidth = Math.max(barWidth - BAR_H_PADDING * 2, 0);
-  const slotWidth = contentWidth / Math.max(tabs.length, 1);
-  // Pill is centered over the active slot: left = slot center (pill itself
-  // shifts -50% of its own width, so it hugs its content).
-  const pillCenterX = BAR_H_PADDING + activeIndex * slotWidth + slotWidth / 2;
-
-  const pillX = useSharedValue(0);
-  const placed = useSharedValue(false);
-  useEffect(() => {
-    if (!barWidth) return;
-    if (placed.get()) {
-      pillX.set(withSpring(pillCenterX, { ...SPRING_SNAPPY, reduceMotion: ReduceMotion.System }));
-    } else {
-      pillX.set(pillCenterX); // first layout: no slide in from the corner
-      placed.set(true);
-    }
-  }, [barWidth, pillCenterX, pillX, placed]);
-
-  const pillStyle = useAnimatedStyle(() => ({ opacity: barWidth ? 1 : 0, left: pillX.get() }));
-
-  const activeTab = tabs[activeIndex];
   const bottomInset = Math.max(insets.bottom, 14);
 
   return (
-    <View
-      accessibilityRole="tablist"
-      style={[styles.tabBar, { paddingBottom: bottomInset }]}
-      onLayout={(event: LayoutChangeEvent) => setBarWidth(event.nativeEvent.layout.width)}
-    >
+    <View accessibilityRole="tablist" style={[styles.tabBar, { paddingBottom: bottomInset }]}>
       {tabs.map((tab, index) => {
         const focused = index === activeIndex;
         const unread = tab.name === 'messages' ? unreadMessages : 0;
@@ -116,29 +85,29 @@ function TabBarContent({ activeIndex, tabs }: { activeIndex: number; tabs: typeo
             accessibilityState={{ selected: focused }}
             accessibilityLabel={label}
           >
-            {focused ? null : (
+            <View style={[styles.slotPill, focused && styles.slotPillActive]}>
               <View>
-                <Ionicons name={`${tab.icon}-outline` as IoniconName} size={21} color={colors.faint} />
+                <Ionicons
+                  name={(focused ? tab.icon : `${tab.icon}-outline`) as IoniconName}
+                  size={21}
+                  color={focused ? colors.onAccent : colors.faint}
+                />
                 {unread > 0 ? (
                   <View accessibilityElementsHidden importantForAccessibility="no" style={styles.badge}>
                     <RNText style={styles.badgeText}>{badgeText(unread)}</RNText>
                   </View>
                 ) : null}
               </View>
-            )}
+              <RNText
+                numberOfLines={1}
+                style={[styles.slotLabel, focused ? styles.slotLabelActive : styles.slotLabelIdle]}
+              >
+                {t(tab.label)}
+              </RNText>
+            </View>
           </PressableScale>
         );
       })}
-      {barWidth && activeTab ? (
-        <Reanimated.View pointerEvents="none" style={[styles.pill, { bottom: bottomInset }, pillStyle]}>
-          <Reanimated.View key={activeTab.name} entering={FadeIn.duration(180)} style={styles.pillContent}>
-            <Ionicons name={activeTab.icon} size={18} color={colors.onAccent} />
-            <RNText style={styles.pillLabel} numberOfLines={1}>
-              {t(activeTab.label)}
-            </RNText>
-          </Reanimated.View>
-        </Reanimated.View>
-      ) : null}
     </View>
   );
 }
@@ -154,23 +123,19 @@ const createStyles = ({ colors, isDark }: Theme) =>
       paddingHorizontal: BAR_H_PADDING,
       paddingTop: 8,
     },
-    pill: {
-      position: 'absolute',
-      top: 8,
-      bottom: 14,
+    slotPill: {
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 14,
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 12,
       borderRadius: 999,
-      backgroundColor: colors.accent,
-      transform: [{ translateX: '-50%' }],
-      shadowColor: colors.accent,
-      shadowOpacity: isDark ? 0.2 : 0.35,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 5,
     },
-    pillContent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    slotPillActive: { backgroundColor: colors.accent },
+    slotLabel: { ...fonts.semibold, fontSize: 12, lineHeight: 16 },
+    slotLabelActive: { color: colors.onAccent },
+    slotLabelIdle: { color: colors.faint },
     slot: {
       flex: 1,
       alignItems: 'center',
@@ -192,9 +157,4 @@ const createStyles = ({ colors, isDark }: Theme) =>
       justifyContent: 'center',
     },
     badgeText: { ...fonts.bold, fontSize: 9, color: colors.onAccent, fontVariant: ['tabular-nums'] },
-    pillLabel: {
-      ...fonts.semibold,
-      fontSize: 12,
-      color: colors.onAccent,
-    },
   });

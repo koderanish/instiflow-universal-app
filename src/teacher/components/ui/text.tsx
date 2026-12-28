@@ -19,11 +19,11 @@ export interface TextProps {
 }
 
 const createVariants = ({ colors }: Theme) => ({
-  display: { ...fonts.bold, fontSize: typography.fontSizes.display, letterSpacing: -0.5, color: colors.ink },
-  title: { ...fonts.semibold, fontSize: typography.fontSizes.xl, letterSpacing: -0.3, color: colors.ink },
-  body: { fontSize: typography.fontSizes.md, color: colors.ink },
-  caption: { fontSize: typography.fontSizes.sm, color: colors.muted },
-  label: { ...fonts.semibold, fontSize: typography.fontSizes.sm, color: colors.ink },
+  display: { ...fonts.bold, fontSize: typography.fontSizes.display, lineHeight: 34, letterSpacing: -0.5, color: colors.ink },
+  title: { ...fonts.semibold, fontSize: typography.fontSizes.xl, lineHeight: 26, letterSpacing: -0.3, color: colors.ink },
+  body: { fontSize: typography.fontSizes.md, lineHeight: 21, color: colors.ink },
+  caption: { fontSize: typography.fontSizes.sm, lineHeight: 18, color: colors.muted },
+  label: { ...fonts.semibold, fontSize: typography.fontSizes.sm, lineHeight: 18, color: colors.ink },
 });
 
 const createColors = ({ colors }: Theme): Record<TextColor, TextStyle> => ({

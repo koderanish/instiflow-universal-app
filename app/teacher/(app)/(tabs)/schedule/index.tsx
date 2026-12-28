@@ -10,6 +10,8 @@ import { Skeleton } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
 import { canUseTeacherFeature } from '@teacher/access';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
+import { useClasses } from '@teacher/features/dashboard/hooks';
+import { assignedTargets, slotInAssignedScope } from '@teacher/features/classes/roles';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayName, weekdayShort } from '@teacher/i18n';
@@ -55,6 +57,8 @@ export default function ScheduleScreen() {
   const canOpenDiary = canUseTeacherFeature(user, 'diary');
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
+  const classesQuery = useClasses();
+  const myTargets = useMemo(() => assignedTargets(classesQuery.data ?? []), [classesQuery.data]);
   const nowRaw = useNow();
   const ist = useMemo(() => nowIST(nowRaw), [nowRaw]);
   const now = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
@@ -65,7 +69,10 @@ export default function ScheduleScreen() {
   const rows = useMemo<Row[]>(() => {
     const periods = periodsQuery.data ?? [];
     const targetDay = selectedDay.trim().toLowerCase();
-    const slots = (timetableQuery.data ?? []).filter((s) => (s.day ?? '').trim().toLowerCase() === targetDay);
+    const slots = (timetableQuery.data ?? []).filter(
+      (s) => (s.day ?? '').trim().toLowerCase() === targetDay &&
+        (classesQuery.data === undefined || slotInAssignedScope(s, myTargets)),
+    );
     const byPeriod = new Map<string, TimetableSlot>();
     for (const slot of slots) {
       if (slot.periodId !== null && slot.periodId !== undefined && String(slot.periodId) !== '') {
@@ -89,9 +96,9 @@ export default function ScheduleScreen() {
       }
     }
     return out;
-  }, [periodsQuery.data, timetableQuery.data, selectedDay]);
+  }, [periodsQuery.data, timetableQuery.data, selectedDay, classesQuery.data, myTargets]);
 
-  const loading = timetableQuery.isPending || periodsQuery.isPending;
+  const loading = timetableQuery.isPending || periodsQuery.isPending || classesQuery.isPending;
   const failed =
     (timetableQuery.isError && timetableQuery.data === undefined) ||
     (periodsQuery.isError && periodsQuery.data === undefined);
@@ -99,7 +106,7 @@ export default function ScheduleScreen() {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.allSettled([timetableQuery.refetch(), periodsQuery.refetch()]);
+      await Promise.allSettled([timetableQuery.refetch(), periodsQuery.refetch(), classesQuery.refetch()]);
     } finally {
       setRefreshing(false);
     }

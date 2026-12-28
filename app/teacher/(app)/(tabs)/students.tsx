@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { classesApi, studentsApi } from '@teacher/api/services';
+import { layoutTransition } from '@teacher/motion/presets';
 import type { GuardianSearchRecord, StudentRecord } from '@teacher/api/services/students.service';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import {
@@ -24,7 +25,7 @@ import {
 } from '@teacher/components/ui';
 import { queryKeys } from '@teacher/constants/query-keys';
 import { useClasses } from '@teacher/features/classes/hooks';
-import { classTeacherSectionsOf } from '@teacher/features/classes/roles';
+import { assignedTargets, classTeacherSectionsOf } from '@teacher/features/classes/roles';
 import { useInfiniteStudents } from '@teacher/features/students/hooks';
 import { useT } from '@teacher/i18n';
 import { useAuthStore } from '@teacher/stores/auth-store';
@@ -75,8 +76,10 @@ export default function StudentsScreen() {
   }, [search]);
   const classesQuery = useClasses();
   const myClasses = classesQuery.data ?? [];
+  const myTargets = assignedTargets(myClasses);
   const assignedClass =
-    classFilter !== undefined && myClasses.some((c) => c.id === classFilter.classId);
+    classFilter !== undefined &&
+    myTargets.some((target) => target.classId === classFilter.classId && (sectionFilter === undefined || target.sectionId === null || target.sectionId === sectionFilter));
   const classKnown = classesQuery.data !== undefined;
   // Students are shown for assigned classes only: no class chosen means
   // pick one of my classes, never the whole school list.
@@ -400,7 +403,7 @@ export default function StudentsScreen() {
           <Card>
             <ErrorState error={classesQuery.error} onRetry={() => void classesQuery.refetch()} />
           </Card>
-        ) : myClasses.length === 0 ? (
+        ) : myTargets.length === 0 ? (
           <EmptyState
             icon="people-outline"
             title={t('students.notAssignedTitle')}
@@ -414,15 +417,19 @@ export default function StudentsScreen() {
             <Text variant="caption">
               {classFilter ? t('students.notAssignedMessage') : t('students.pickClassMessage')}
             </Text>
-            {myClasses.map((schoolClass, index) => (
+            {myTargets.map((target, index) => (
               <ListItem
-                key={schoolClass.id}
+                key={target.key}
                 index={index}
-                title={`${schoolClass.name}${schoolClass.section ? ` ${schoolClass.section}` : ''}`}
+                title={target.label}
+                subtitle={target.isClassTeacher ? 'Class teacher' : 'Subject teacher'}
                 onPress={() =>
                   router.push({
                     pathname: '/teacher/(app)/(tabs)/students',
-                    params: { classId: String(schoolClass.id) },
+                    params: {
+                      classId: String(target.classId),
+                      ...(target.sectionId !== null ? { sectionId: String(target.sectionId) } : {}),
+                    },
                   })
                 }
               />
@@ -481,7 +488,7 @@ export default function StudentsScreen() {
         <View>
           {sections.map((section) => (
             <View key={section.letter}>
-              <Animated.View layout={LinearTransition.duration(220)} style={styles.letterRow}>
+              <Animated.View layout={layoutTransition} style={styles.letterRow}>
                 <Text style={styles.letter}>{section.letter}</Text>
               </Animated.View>
               {section.students.map((student) => {

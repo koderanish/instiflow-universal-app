@@ -31,6 +31,7 @@ import {
 import { useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { useSaveDailyLog, useUpdateDailyLog, useClassLogs } from '@teacher/features/class-log/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
+import { assignedTargets, slotInAssignedScope, teachingTargets } from '@teacher/features/classes/roles';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useSyllabus } from '@teacher/features/syllabus/hooks';
 import { buildDayPeriods, findClassForSlot, weekdayKey } from '@teacher/features/today/plan';
@@ -98,10 +99,11 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const periodDefs = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data]);
   const syllabusUnits = useMemo(() => syllabusQuery.data ?? [], [syllabusQuery.data]);
 
-  const dayPeriods = useMemo(
-    () => buildDayPeriods(timetableSlots, periodDefs, weekdayKey(istWallClock)),
-    [timetableSlots, periodDefs, istWallClock]
-  );
+  const myTargets = useMemo(() => assignedTargets(classesQuery.data ?? []), [classesQuery.data]);
+  const dayPeriods = useMemo(() => {
+    const periods = buildDayPeriods(timetableSlots, periodDefs, weekdayKey(istWallClock));
+    return classesQuery.data === undefined ? periods : periods.filter((period) => slotInAssignedScope(period.slot, myTargets));
+  }, [timetableSlots, periodDefs, istWallClock, classesQuery.data, myTargets]);
   const logs = useMemo(() => todayLogsQuery.data ?? [], [todayLogsQuery.data]);
   const rows = useMemo(() => dayRows(dayPeriods, logs, todayISO, nowMin), [dayPeriods, logs, todayISO, nowMin]);
   const summary = useMemo(() => daySummary(rows.map((r) => r.status)), [rows]);
@@ -242,6 +244,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
                   title: `${completing.subject ? `${completing.subject}: ` : ''}${trimmedTopic}`.slice(0, 120),
                   description: trimmedHomework,
                   class_id: matchedClass.id,
+                  subject_id: teachingTargets(classesQuery.data ?? []).find((target) => target.classId === matchedClass.id && target.subjectName?.toLowerCase() === completing.subject.toLowerCase())?.subjectId ?? null,
                   due_date: tomorrowISO,
                   status: 'active',
                 },

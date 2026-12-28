@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
+import { layoutTransition } from '@teacher/motion/presets';
 import { IconTile } from '@teacher/components/icon-tile';
 import { BackButton, Badge, EmptyState, ErrorState, ListItem, SearchInput, SkeletonList, Text } from '@teacher/components/ui';
 import { ChoiceChip } from '@teacher/components/ui/choice-chip';
@@ -155,7 +156,7 @@ export default function AssignmentsScreen() {
         <View style={styles.sections}>
           {sections.map(({ group, items }) => (
             <View key={group}>
-              <Animated.View layout={LinearTransition.duration(220)} style={styles.groupRow}>
+              <Animated.View layout={layoutTransition} style={styles.groupRow}>
                 <Text style={styles.groupLabel}>{t(GROUP_LABEL[group])}</Text>
               </Animated.View>
               {items.map((a) => {

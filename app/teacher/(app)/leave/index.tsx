@@ -40,7 +40,7 @@ import {
 import { useLocale, useT } from '@teacher/i18n';
 import { monthShort } from '@teacher/i18n/names';
 import { errorHaptic, successHaptic } from '@teacher/motion/haptics';
-import { enterRise } from '@teacher/motion/presets';
+import { enterRise, layoutTransition } from '@teacher/motion/presets';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
@@ -282,7 +282,7 @@ function StudentLeaveSection() {
       ) : (
         <View style={styles.list}>
           {visible.map((item, index) => (
-            <Animated.View key={item.id} entering={enterRise(Math.min(index, 6))} layout={LinearTransition.duration(220)}>
+            <Animated.View key={item.id} entering={enterRise(Math.min(index, 6))} layout={layoutTransition}>
               <LeaveCard item={item} onPress={() => setSelectedId(item.id)} />
             </Animated.View>
           ))}

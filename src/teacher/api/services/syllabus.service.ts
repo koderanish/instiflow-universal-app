@@ -50,23 +50,38 @@ export function toCurriculumUnits(wire: CurriculumWire): CurriculumUnit[] {
  * The backend exposes reads to any authenticated role; only writes
  * (create/update/delete/chapters) are admin-gated. Units nest their chapters.
  *
- * NOTE: an additive route `GET /api/syllabus/curriculum` exists in the backend
- * repo (commit 67941b3) that serves the admin Subject Master store in this same
- * shape. It is NOT deployed — the Vercel project's deploys are blocked — so this
- * client must keep calling `/syllabus` until that route is live. Pointing here
- * before the deploy lands makes the screen error instead of showing its empty
- * state.
+ * `GET /api/syllabus/curriculum` serves the admin Subject Master store in the
+ * same shape and is the primary source; legacy `/syllabus` is merged in for
+ * older units. A 404 from either source is treated as empty, not an error.
  */
 export function createSyllabusService(client: ApiClient) {
   return {
-    list(filters?: { subject?: string; className?: string; academicYear?: string }): Promise<SyllabusUnit[]> {
-      return client
-        .get<SyllabusUnit[]>('/syllabus', {
-          subject: filters?.subject,
-          class: filters?.className,
-          academic_year: filters?.academicYear,
-        })
-        .then((rows) => rows ?? []);
+    async list(filters?: { subject?: string; className?: string; academicYear?: string }): Promise<SyllabusUnit[]> {
+      const query = {
+        subject: filters?.subject,
+        class: filters?.className,
+        academic_year: filters?.academicYear,
+      };
+      const read = async (path: string): Promise<SyllabusUnit[]> => {
+        try {
+          return (await client.get<SyllabusUnit[]>(path, query)) ?? [];
+        } catch (error) {
+          if ((error as { status?: number })?.status === 404) return [];
+          throw error;
+        }
+      };
+      const [curriculum, legacy] = await Promise.all([
+        read('/syllabus/curriculum'),
+        read('/syllabus'),
+      ]);
+      const seen = new Set<string>();
+      return [...curriculum, ...legacy].filter((unit) => {
+        const key = [unit.subjectName ?? '', unit.className ?? '', unit.section ?? '', unit.title]
+          .join('|').trim().toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     },
 
     /** GET /api/subjects/:subjectId/curriculum -> units with their topics and status. */

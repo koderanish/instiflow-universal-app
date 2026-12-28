@@ -42,10 +42,14 @@ export default function Index() {
     return <Redirect href={homeHrefFor(selected)} />;
   }
 
-  return <RolePicker roles={available} name={user.full_name} />;
+  const institutionName =
+    user.institution && typeof user.institution === 'object' && 'name' in user.institution
+      ? String((user.institution as { name?: unknown }).name ?? '').trim()
+      : '';
+  return <RolePicker roles={available} name={user.full_name} schoolName={institutionName || 'InstiFlow'} />;
 }
 
-function RolePicker({ roles, name }: { roles: AppRole[]; name: string }) {
+function RolePicker({ roles, name, schoolName }: { roles: AppRole[]; name: string; schoolName: string }) {
   const insets = useSafeAreaInsets();
   const selectRole = useAuthStore((state) => state.selectRole);
   const logout = useAuthStore((state) => state.logout);
@@ -59,9 +63,9 @@ function RolePicker({ roles, name }: { roles: AppRole[]; name: string }) {
       ]}
     >
       <View style={styles.brandMark}>
-        <Text style={styles.brandInitial}>{SCHOOL.shortName.slice(0, 2).toUpperCase()}</Text>
+        <Text style={styles.brandInitial}>{schoolName.slice(0, 2).toUpperCase()}</Text>
       </View>
-      <Text style={styles.school}>{SCHOOL.name}</Text>
+      <Text style={styles.school}>{schoolName}</Text>
       <Text style={styles.heading}>Welcome, {name.split(' ')[0]}</Text>
       <Text style={styles.subheading}>
         Your account has more than one role. Choose how you want to continue.

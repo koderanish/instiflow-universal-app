@@ -41,7 +41,7 @@ const owner = process.env.EAS_OWNER?.trim() || 'anishkumar101';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: `${school.name}${variant.nameSuffix}`,
+  name: `InstiFlow${variant.nameSuffix}`,
   slug: school.slug,
   version: '1.0.0',
   orientation: 'portrait',

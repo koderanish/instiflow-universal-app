@@ -5,6 +5,7 @@ import { Alert, Linking, StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
+import { layoutTransition } from '@teacher/motion/presets';
 import { IconTile, type IconName, type Tone } from '@teacher/components/icon-tile';
 import { BackButton } from '@teacher/components/ui/app-header';
 import { Text } from '@teacher/components/ui/text';
@@ -99,7 +100,7 @@ function FaqItem({ index, question, answer, expanded, onToggle }: FaqItemProps) 
   const { colors } = useTheme();
   return (
     <Reveal index={index}>
-      <Animated.View layout={LinearTransition.duration(220)} style={styles.faq}>
+      <Animated.View layout={layoutTransition} style={styles.faq}>
         <PressableScale accessibilityRole="button" accessibilityState={{ expanded }} scaleTo={0.985} style={styles.faqHeader} onPress={onToggle}>
           <Text variant="label" style={styles.question}>
             {question}

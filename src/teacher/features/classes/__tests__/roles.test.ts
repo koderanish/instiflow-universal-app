@@ -1,24 +1,24 @@
 import type { SchoolClass } from '@teacher/types/models';
-import { attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses } from '../roles';
+import { assignedSummary, assignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
 
 const cls = (id: number, extra: Partial<SchoolClass> = {}): SchoolClass => ({
   id, name: `Class ${id}`, section: 'A', code: null, level: null, students_count: null, status: null, ...extra,
 });
 
 describe('teachingClasses', () => {
-  it('keeps classes unless the backend says the teacher does not teach there', () => {
+  it('keeps only classes the backend explicitly flags as taught (fail closed)', () => {
     const list = [cls(1), cls(2, { teaches: true }), cls(3, { teaches: false })];
-    expect(teachingClasses(list).map((c) => c.id)).toEqual([1, 2]);
+    expect(teachingClasses(list).map((c) => c.id)).toEqual([2]);
   });
 });
 
 describe('classTeacherClasses', () => {
-  it('shows every class while the backend sends no role fields', () => {
-    expect(classTeacherClasses([cls(1), cls(2)]).map((c) => c.id)).toEqual([1, 2]);
+  it('shows no class while the backend sends no role fields (fail closed)', () => {
+    expect(classTeacherClasses([cls(1), cls(2)]).map((c) => c.id)).toEqual([]);
   });
   it('keeps only the classes flagged as class teacher', () => {
     const list = [cls(1, { is_class_teacher: true }), cls(2, { is_class_teacher: false }), cls(3)];
-    expect(classTeacherClasses(list).map((c) => c.id)).toEqual([1, 3]);
+    expect(classTeacherClasses(list).map((c) => c.id)).toEqual([1]);
   });
   it('narrows to the class-teacher sections when they are listed', () => {
     const list = [
@@ -27,7 +27,7 @@ describe('classTeacherClasses', () => {
       cls(3, { is_class_teacher: true, class_teacher_section_ids: [11], assigned_section_ids: null }),
       cls(11, { is_class_teacher: true, class_teacher_section_ids: [11] }),
     ];
-    expect(classTeacherClasses(list).map((c) => c.id)).toEqual([1, 3, 11]);
+    expect(classTeacherClasses(list).map((c) => c.id)).toEqual([1, 2, 3, 11]);
   });
   it('treats an empty section list as the whole class', () => {
     expect(isClassTeacherOf(cls(1, { is_class_teacher: true, class_teacher_section_ids: [] }))).toBe(true);
@@ -52,7 +52,7 @@ describe('labels', () => {
 describe('roleBadgesFor', () => {
   const t = (key: string, values?: Record<string, string | number>) => `${key}|${JSON.stringify(values ?? {})}`;
   it('shows class teacher and subjects', () => {
-    const badges = roleBadgesFor(cls(1, { is_class_teacher: true, subjects: ['Maths', 'Science'] }), t);
+    const badges = roleBadgesFor(cls(1, { is_class_teacher: true, teaches: true, subjects: ['Maths', 'Science'] }), t);
     expect(badges.map((b) => b.key)).toEqual(['classTeacher', 'subjects']);
     expect(badges[1]?.label).toContain('Maths, Science');
   });
@@ -78,7 +78,7 @@ describe('section view', () => {
     expect(studentCountFor(classOne, sec(11, 'B', 30))).toBe(30);
     expect(classTeacherSectionsOf(cls(2))).toEqual([]);
   });
-  it('keeps the plain label and whole-class count on an older backend', () => {
+  it('keeps the plain label and whole-class count for a class-wide grant', () => {
     const old = cls(3, { name: 'Class 3', section: 'A', students_count: 40, is_class_teacher: true });
     expect(classCardTitle(old)).toBe('Class 3 A');
     expect(studentCountFor(old)).toBe(40);
@@ -94,13 +94,12 @@ describe('section view', () => {
   it('never offers attendance when is_class_teacher is false', () => {
     expect(attendanceTargets([cls(6, { is_class_teacher: false, class_teacher_sections: [sec(61, 'A', 5)] })])).toEqual([]);
   });
-  it('builds one attendance target per section, or one per class on an older backend', () => {
+  it('builds one attendance target per class-teacher section only', () => {
     const two = cls(7, { name: 'Class 7', is_class_teacher: true, class_teacher_sections: [sec(71, 'A', 5), sec(72, 'B', 6)] });
     expect(attendanceTargets([two, classOne, cls(8, { name: 'Class 8', section: 'C' })])).toEqual([
       { classId: 7, sectionId: 71, label: 'Class 7 A' },
       { classId: 7, sectionId: 72, label: 'Class 7 B' },
       { classId: 1, sectionId: 11, label: 'Class 1 B' },
-      { classId: 8, sectionId: null, label: 'Class 8 C' },
     ]);
   });
   it('picks the wanted target, defaults to the first, and never swaps a deep-linked class silently', () => {
@@ -129,10 +128,9 @@ describe('sectionsOfClass', () => {
       { id: 16, name: 'Section B', student_count: 0, class_teacher: false, teaches: false },
     ],
   });
-  it('lists every section of the class, with flags', () => {
-    expect(sectionsOfClass(withSections).map((s) => s.id)).toEqual([15, 16]);
+  it('lists only her sections of the class, with flags', () => {
+    expect(sectionsOfClass(withSections).map((s) => s.id)).toEqual([15]);
     expect(sectionsOfClass(withSections)[0]).toMatchObject({ name: 'Section A', classTeacher: true });
-    expect(sectionsOfClass(withSections)[1]).toMatchObject({ name: 'Section B', classTeacher: false, teaches: false });
   });
   it('falls back to class-teacher sections on an older backend', () => {
     const old = cls(2, { teaches: true, assigned_section_ids: null, class_teacher_sections: [sec(15, 'Section A', 1)] });
@@ -151,13 +149,12 @@ describe('cardSections', () => {
       { id: 16, name: 'Section B', student_count: 0, class_teacher: false, teaches: false },
     ],
   });
-  it('gives everything to the class teacher, touched sections to subject teachers', () => {
-    expect(cardSections(two, true).map((s) => s.id)).toEqual([15, 16]);
-    expect(cardSections(two, false).map((s) => s.id)).toEqual([15]);
+  it('gives only her sections, even to the class teacher of one of them', () => {
+    expect(cardSections(two).map((s) => s.id)).toEqual([15]);
   });
   it('falls back to one whole-class card when sections are unknown', () => {
-    expect(cardSections(cls(3, { teaches: true, assigned_section_ids: null }), false)).toEqual([{ id: null, name: null }]);
-    expect(cardSections(cls(4, { teaches: true, assigned_section_ids: [10] }), false)).toEqual([]);
+    expect(cardSections(cls(3, { teaches: true, assigned_section_ids: null }))).toEqual([{ id: null, name: null }]);
+    expect(cardSections(cls(4, { teaches: true, assigned_section_ids: [10] }))).toEqual([{ id: 10, name: null }]);
   });
 });
 
@@ -184,5 +181,32 @@ describe('canPublishSection', () => {
     });
     expect(canPublishSection(busy, null)).toBe(false);
     expect(canPublishSection(busy, 25)).toBe(true);
+  });
+});
+
+
+describe('assignedTargets (canonical scope)', () => {
+  const meera = [
+    cls(1, {
+      name: 'Class 1', section: null, teaches: true, is_class_teacher: true,
+      subject_list: [{ id: 5, name: 'English' }],
+      assigned_section_ids: [11],
+      class_teacher_sections: [sec(11, 'A', 4)],
+      sections: [
+        { id: 11, name: 'A', student_count: 4, class_teacher: true, teaches: true },
+        { id: 12, name: 'B', student_count: 3, class_teacher: false, teaches: false },
+      ],
+    }),
+    // Subject-only class with no role flags must not leak into any chooser.
+    cls(9, { name: 'Class 9', section: 'B' }),
+  ];
+  it('expands only assigned class/section/subject', () => {
+    expect(assignedTargets(meera).map((t) => t.label)).toEqual(['Class 1 A · English']);
+    expect(teachingTargets(meera)).toHaveLength(1);
+    expect(attendanceTargets(meera)).toEqual([{ classId: 1, sectionId: 11, label: 'Class 1 A' }]);
+    expect(cardSections(meera[0]!).map((s) => s.id)).toEqual([11]);
+  });
+  it('summarises assignments for Today/Profile', () => {
+    expect(assignedSummary(meera)).toEqual(['Class 1 A · English · Class teacher']);
   });
 });

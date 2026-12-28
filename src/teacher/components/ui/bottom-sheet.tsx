@@ -17,13 +17,14 @@ export function BottomSheet({ visible, onClose, title, children }: PropsWithChil
   const t = useT();
   return (
     <RNModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        style={styles.scrim}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel={t('common.closeSheet')}
-      >
-        <Pressable style={styles.sheet} onPress={() => undefined}>
+      <View style={styles.scrim}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.closeSheet')}
+        />
+        <View style={styles.sheet}>
           <View style={styles.handle} />
           {title ? (
             <View style={styles.header}>
@@ -31,8 +32,8 @@ export function BottomSheet({ visible, onClose, title, children }: PropsWithChil
             </View>
           ) : null}
           {children}
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </RNModal>
   );
 }

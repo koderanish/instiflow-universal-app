@@ -33,4 +33,8 @@ export const dashboard = {
   'dashboard.action.marks': 'Marks',
   'dashboard.action.homework': 'Homework',
   'dashboard.action.message': 'Message',
+  'dashboard.myClasses': 'My Classes',
+  'dashboard.myClassesEmpty': 'No class assigned yet. Ask your school admin.',
+  'dashboard.timetable': 'Timetable',
+  'dashboard.students': 'Students',
 } as const;

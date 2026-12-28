@@ -1,6 +1,6 @@
 import type { TimetablePeriod, TimetableSlot } from '@teacher/api/services/timetable.service';
 import type { CurriculumUnit } from '@teacher/api/services/syllabus.service';
-import { classLabelOf, subjectNamesOf, teachingClasses } from '@teacher/features/classes/roles';
+import { assignedTargets, classLabelOf, slotInAssignedScope, teachingTargets } from '@teacher/features/classes/roles';
 import { buildDayPeriods, displayTime, findClassForSlot } from '@teacher/features/today/plan';
 import type { SchoolClass } from '@teacher/types/models';
 import { nowIST } from '@teacher/utils/date-ist';
@@ -40,13 +40,15 @@ export function todaysTargets(
   classes: readonly SchoolClass[],
   now: Date,
 ): LogTarget[] {
+  const targets = assignedTargets(classes);
   return buildDayPeriods(slots, periods, istWeekdayName(now)).flatMap((period): LogTarget[] => {
     const { slot } = period;
     const subject = (slot.subject ?? '').trim();
     if (!subject) return [];
+    if (classes.length > 0 && !slotInAssignedScope(slot, targets)) return [];
     const match = findClassForSlot(slot, classes);
     const className = (match?.name ?? slot.classLevel ?? '').trim();
-    const section = (match?.section ?? slot.section ?? '').trim();
+    const section = (slot.section ?? '').trim();
     return [
       {
         key: `period-${period.id}`,
@@ -61,20 +63,17 @@ export function todaysTargets(
   });
 }
 
-/** Every (class, subject) pair the teacher teaches, for "Other class". Classes the teacher does not teach in are left out. */
+/** Every assigned class/section/subject target, for "Other class". */
 export function teachingPairs(classes: readonly SchoolClass[]): LogTarget[] {
-  return teachingClasses(classes).flatMap((c): LogTarget[] => {
-    const subjects: { id: number | null; name: string }[] = c.subject_list && c.subject_list.length > 0 ? c.subject_list : subjectNamesOf(c).map((name) => ({ id: null, name }));
-    return subjects.map((s) => ({
-      key: `pair-${c.id}-${s.name}`,
-      className: c.name,
-      section: c.section ?? '',
-      label: classLabelOf(c),
-      subject: s.name,
-      subjectId: s.id,
-      time: null,
-    }));
-  });
+  return teachingTargets(classes).map((target) => ({
+    key: `pair-${target.key}`,
+    className: target.className,
+    section: target.sectionName ?? '',
+    label: `${target.className}${target.sectionName ? ` ${target.sectionName}` : ''}`,
+    subject: target.subjectName ?? '',
+    subjectId: target.subjectId,
+    time: null,
+  })).filter((target) => target.subject.trim().length > 0);
 }
 
 export const isDone = (status: string): boolean => status === 'completed';

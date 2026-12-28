@@ -34,4 +34,8 @@ export const dashboardHi: Record<keyof typeof dashboard, string> = {
   'dashboard.action.marks': 'अंक',
   'dashboard.action.homework': 'होमवर्क',
   'dashboard.action.message': 'संदेश',
+  'dashboard.myClasses': 'मेरी कक्षाएँ',
+  'dashboard.myClassesEmpty': 'अभी कोई कक्षा नहीं मिली है। स्कूल एडमिन से कहें।',
+  'dashboard.timetable': 'समय सारणी',
+  'dashboard.students': 'विद्यार्थी',
 };

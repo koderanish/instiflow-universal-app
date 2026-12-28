@@ -16,7 +16,8 @@ jest.mock('@teacher/features/auth/hooks', () => ({
 
 it('renders the login screen with the default branding and form', async () => {
   const { getByText, getByLabelText } = await render(<LoginScreen />);
-  expect(getByText('Greenfield International School')).toBeTruthy();
+  expect(getByText('InstiFlow Teacher')).toBeTruthy();
+  expect(() => getByText('Greenfield International School')).toThrow();
   expect(getByText('Welcome back')).toBeTruthy();
   expect(getByLabelText('Email')).toBeTruthy();
   expect(getByLabelText('Password')).toBeTruthy();

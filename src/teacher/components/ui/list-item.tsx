@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
-import { enterRise, exitFade } from '@teacher/motion/presets';
+import { enterRise, exitFade, layoutTransition } from '@teacher/motion/presets';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { layout, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { Text } from './text';
@@ -49,7 +49,7 @@ export function ListItem({ title, subtitle, onPress, left, right, footer, showCh
   );
 
   return (
-    <Animated.View entering={index === undefined ? undefined : enterRise(index)} exiting={exitFade} layout={LinearTransition.duration(220)}>
+    <Animated.View entering={index === undefined ? undefined : enterRise(index)} exiting={exitFade} layout={layoutTransition}>
       {item}
     </Animated.View>
   );

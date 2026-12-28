@@ -56,6 +56,9 @@ interface ClassGroup {
   classTeacher: boolean;
   published: boolean;
   cards: SubjectCard[];
+  /** Every subject in the sheet, for publish completeness (not displayed). */
+  allTotal: number;
+  allSubmitted: number;
 }
 
 /**
@@ -95,7 +98,7 @@ export default function MarksScreen() {
     for (const exam of exams) {
       for (const c of classes) {
         const classTeacher = isClassTeacherOf(c);
-        for (const s of cardSections(c, classTeacher)) {
+        for (const s of cardSections(c)) {
           list.push({ examId: exam.id, classId: c.id, sectionId: s.id });
         }
       }
@@ -122,10 +125,12 @@ export default function MarksScreen() {
       if (!exam || !cls) return;
       const classTeacher = isClassTeacherOf(cls);
       const sectionName = combo.sectionId !== null ? (sectionsOfClass(cls).find((s) => s.id === combo.sectionId)?.name ?? null) : null;
-      const cards: SubjectCard[] = subjectProgressList(sheet)
-        // Sections with no students produce meaningless 0/0 cards — drop them.
-        .filter((p) => p.total > 0)
-        .filter((p) => classTeacher || p.editable)
+      const progress = subjectProgressList(sheet).filter((p) => p.total > 0);
+      const mySubjectIds = new Set((cls.subject_list ?? []).map((sub) => sub.id));
+      const cards: SubjectCard[] = progress
+        // Only her subjects are hers to enter: a class teacher does not get
+        // other teachers' subjects as her pending work.
+        .filter((p) => p.editable || mySubjectIds.has(p.subjectId))
         .map((p) => ({
           key: `${combo.examId}-${combo.classId}-${combo.sectionId ?? 0}-${p.examScheduleId}`,
           examId: combo.examId,
@@ -156,6 +161,8 @@ export default function MarksScreen() {
         classTeacher,
         published: sheet.students.length > 0 && sheet.students.every((s) => s.published),
         cards,
+        allTotal: progress.length,
+        allSubmitted: progress.filter((p) => p.state === 'submitted').length,
       });
     });
     return out;
@@ -282,8 +289,8 @@ export default function MarksScreen() {
         ) : (
           <View style={styles.list}>
             {visibleGroups.map((group, gi) => {
-              const complete = group.cards.filter((c) => c.state === 'submitted').length;
-              const publishable = group.classTeacher && complete === group.cards.length && group.cards.length > 0;
+              const complete = group.allSubmitted;
+              const publishable = group.classTeacher && group.allTotal > 0 && complete === group.allTotal;
               return (
                 <Reveal key={group.key} index={gi}>
                   <View style={styles.groupCard}>
@@ -293,7 +300,7 @@ export default function MarksScreen() {
                     </Text>
                     {group.classTeacher ? (
                       <Text variant="caption">
-                        {t('marks.completion', { done: complete, total: group.cards.length })}
+                        {t('marks.completion', { done: complete, total: group.allTotal })}
                       </Text>
                     ) : null}
                     <View style={styles.cards}>
@@ -334,7 +341,7 @@ export default function MarksScreen() {
                         <Button label={t('marks.alreadyPublished')} icon="checkmark-circle-outline" onPress={() => undefined} disabled fullWidth />
                       ) : (
                         <Button
-                          label={publishable ? t('marks.publish') : t('marks.publishLocked', { done: complete, total: group.cards.length })}
+                          label={publishable ? t('marks.publish') : t('marks.publishLocked', { done: complete, total: group.allTotal })}
                           icon="megaphone-outline"
                           onPress={() => (publishable ? setConfirmKey(group.key) : undefined)}
                           disabled={!publishable}
@@ -359,8 +366,8 @@ export default function MarksScreen() {
                 exam: confirmGroup.examName,
                 className: confirmGroup.className,
                 section: confirmGroup.sectionName ? ` · ${confirmGroup.sectionName}` : '',
-                done: confirmGroup.cards.filter((c) => c.state === 'submitted').length,
-                total: confirmGroup.cards.length,
+                done: confirmGroup.allSubmitted,
+                total: confirmGroup.allTotal,
               })}
             </Text>
             <Text variant="caption">{t('marks.confirmWarn')}</Text>

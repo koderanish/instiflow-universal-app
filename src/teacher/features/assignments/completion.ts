@@ -39,12 +39,13 @@ export function recentForClass(
   assignments: readonly Assignment[],
   classId: number | string | null,
   excludeId?: number | string,
-  limit = 5
+  limit = 5,
+  subjectId?: number | string | null
 ): Assignment[] {
   if (classId === null || classId === undefined) return [];
   const want = String(classId);
   return assignments
-    .filter((a) => String(a.class_id) === want && (excludeId === undefined || String(a.id) !== String(excludeId)))
+    .filter((a) => String(a.class_id) === want && (subjectId == null || String(a.subject_id ?? '') === String(subjectId)) && (excludeId === undefined || String(a.id) !== String(excludeId)))
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || Number(b.id) - Number(a.id))
     .slice(0, Math.max(0, limit));
 }

@@ -57,12 +57,13 @@ describe('classes service', () => {
     expect(get).toHaveBeenNthCalledWith(2, '/classes/3');
   });
 
-  it('falls back to the institution list when the teacher endpoint is not deployed', async () => {
+  it('never falls back to the institution list, even on 404', async () => {
     const { client, get } = fakeClient();
-    get.mockRejectedValueOnce(new ApiError(404, 'Not found'));
-    await createClassesService(client).list();
-    expect(get).toHaveBeenNthCalledWith(1, '/teachers/me/classes');
-    expect(get).toHaveBeenNthCalledWith(2, '/classes');
+    const error = new ApiError(404, 'Not found');
+    get.mockRejectedValueOnce(error);
+    await expect(createClassesService(client).list()).rejects.toBe(error);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith('/teachers/me/classes');
   });
 
   it('never falls back to the whole school on any other error', async () => {
@@ -142,12 +143,21 @@ describe('timetable service', () => {
     expect(get).toHaveBeenNthCalledWith(1, '/teachers/me/timetable');
     expect(get).toHaveBeenNthCalledWith(2, '/timetable/periods');
   });
+
+  it('never falls back to the whole-school timetable', async () => {
+    const { client, get } = fakeClient();
+    const error = new ApiError(404, 'Not found');
+    get.mockRejectedValueOnce(error);
+    await expect(createTimetableService(client).list()).rejects.toBe(error);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('syllabus service', () => {
   it('sends the backend query names for the filters', async () => {
     const { client, get } = fakeClient();
     await createSyllabusService(client).list({ subject: 'Maths', className: '8', academicYear: '2026-27' });
+    expect(get).toHaveBeenCalledWith('/syllabus/curriculum', { subject: 'Maths', class: '8', academic_year: '2026-27' });
     expect(get).toHaveBeenCalledWith('/syllabus', { subject: 'Maths', class: '8', academic_year: '2026-27' });
   });
 });

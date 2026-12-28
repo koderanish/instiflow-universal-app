@@ -12,7 +12,7 @@ import { StudentAttendanceCard } from '@teacher/features/students/attendance-car
 import { formatShortDate, humanizeCode } from '@teacher/utils/format';
 import { RemarksSection } from '@teacher/features/students/remarks-section';
 import { useT } from '@teacher/i18n';
-import { enterRise } from '@teacher/motion/presets';
+import { enterRise, layoutTransition } from '@teacher/motion/presets';
 import { fonts, spacing, useStyles, type Theme } from '@teacher/theme';
 import type { StudentRecord } from '@teacher/api/services/students.service';
 
@@ -94,7 +94,7 @@ export default function StudentProfileScreen() {
             <StudentAttendanceCard studentId={studentId} />
           </Animated.View>
 
-          <Animated.View entering={enterRise(2)} layout={LinearTransition.duration(220)}>
+          <Animated.View entering={enterRise(2)} layout={layoutTransition}>
             <Text variant="title" style={styles.sectionTitle}>
               {t('students.profile.recentMarks')}
             </Text>

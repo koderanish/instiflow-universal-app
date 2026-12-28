@@ -19,6 +19,9 @@ export function normalizeClass(raw: SchoolClass): SchoolClass {
   }
   if (raw.class_teacher_section_ids !== undefined) c.class_teacher_section_ids = toIds(raw.class_teacher_section_ids);
   if (raw.subject_list !== undefined) c.subject_list = raw.subject_list.map((s) => ({ ...s, id: toId(s.id) }));
+  if (raw.sections !== undefined) {
+    c.sections = raw.sections.map((s) => ({ ...s, id: toId(s.id), student_count: Number(s.student_count ?? 0) }));
+  }
   if (raw.class_teacher_sections !== undefined) {
     c.class_teacher_sections = raw.class_teacher_sections.map((s) => ({
       ...s,

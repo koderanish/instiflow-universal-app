@@ -18,6 +18,8 @@ import { syllabusChapterKey, taughtChapters } from '@teacher/features/class-log/
 import { useClassLogs, useSaveDailyLog } from '@teacher/features/class-log/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { useSyllabus } from '@teacher/features/syllabus/hooks';
+import { useClasses } from '@teacher/features/dashboard/hooks';
+import { teachingTargets, type AssignedTarget } from '@teacher/features/classes/roles';
 import { buildDayPeriods, weekdayKey } from '@teacher/features/today/plan';
 import { useNow } from '@teacher/features/today/use-now';
 import { useT } from '@teacher/i18n';
@@ -56,6 +58,8 @@ export default function SyllabusScreen() {
   const defaultSubject = t('syllabus.defaultSubject');
 
   const syllabusQuery = useSyllabus();
+  const classesQuery = useClasses();
+  const targets = useMemo(() => teachingTargets(classesQuery.data ?? []), [classesQuery.data]);
   const units = useMemo(() => syllabusQuery.data ?? [], [syllabusQuery.data]);
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
@@ -73,7 +77,7 @@ export default function SyllabusScreen() {
     [taught]
   );
 
-  const [selectedClassKey, setSelectedClassKey] = useState<string | null>(params.class ?? null);
+  const [selectedTargetKey, setSelectedTargetKey] = useState<string | null>(null);
   const [activeSubject, setActiveSubject] = useState<string | null>(null);
   const [expandedUnits, setExpandedUnits] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
@@ -166,27 +170,36 @@ export default function SyllabusScreen() {
     );
   };
 
-  // Distinct class+section keys present in the teacher's syllabus data.
-  const classKeys = useMemo(() => {
-    const keys = new Set<string>();
-    units.forEach((unit) => {
-      if (unit.className) {
-        keys.add(`${unit.className}${unit.section ? ` · ${unit.section}` : ''}`);
-      }
-    });
-    return Array.from(keys);
-  }, [units]);
+  const norm = (value: string | null | undefined) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const paramTarget = targets.find((target) => {
+    if (!params.class) return false;
+    const wanted = norm(params.class);
+    return [target.label, `${target.className}${target.sectionName ? ` · ${target.sectionName}` : ''}`, `${target.className}${target.sectionName ? ` ${target.sectionName}` : ''}`, target.className]
+      .some((label) => norm(label) === wanted);
+  });
+  const activeTarget: AssignedTarget | null =
+    targets.find((target) => target.key === selectedTargetKey) ?? paramTarget ?? targets[0] ?? null;
+  const activeClassKey = activeTarget
+    ? `${activeTarget.className}${activeTarget.sectionName ? ` · ${activeTarget.sectionName}` : ''}`
+    : null;
 
-  const activeClassKey = selectedClassKey ?? classKeys[0] ?? null;
-
-  // Units scoped to the selected class, then grouped into subjects.
+  // Units for the selected assigned target only. Legacy/curriculum rows may
+  // omit section (class-wide syllabus) or class/subject labels; those are
+  // shown under the assigned target because the backend scopes the read.
   const classUnits = useMemo(() => {
-    if (!activeClassKey) return units;
+    if (!activeTarget) return [];
     return units.filter((unit) => {
-      const key = `${unit.className ?? ''}${unit.section ? ` · ${unit.section}` : ''}`;
-      return key === activeClassKey;
-    });
-  }, [units, activeClassKey]);
+      const classMatches = !norm(unit.className) || norm(unit.className) === norm(activeTarget.className);
+      const sectionMatches = !norm(unit.section) || !activeTarget.sectionName || norm(unit.section) === norm(activeTarget.sectionName);
+      const subjectMatches = !norm(unit.subjectName) || !activeTarget.subjectName || norm(unit.subjectName) === norm(activeTarget.subjectName);
+      return classMatches && sectionMatches && subjectMatches;
+    }).map((unit) => ({
+      ...unit,
+      className: unit.className ?? activeTarget.className,
+      section: unit.section ?? activeTarget.sectionName,
+      subjectName: unit.subjectName ?? activeTarget.subjectName,
+    }));
+  }, [units, activeTarget]);
 
   const subjects = useMemo(() => {
     const map = new Map<string, SyllabusUnit[]>();
@@ -210,7 +223,7 @@ export default function SyllabusScreen() {
     });
   }, [classUnits, defaultSubject, isTaught]);
 
-  const activeSubjectName = activeSubject ?? subjects[0]?.name ?? null;
+  const activeSubjectName = activeTarget?.subjectName ?? activeSubject ?? subjects[0]?.name ?? null;
   const currentSubject = subjects.find((subject) => subject.name === activeSubjectName) ?? null;
 
   const visibleUnits = useMemo(() => {
@@ -242,6 +255,7 @@ export default function SyllabusScreen() {
     try {
       await Promise.allSettled([
         syllabusQuery.refetch(),
+        classesQuery.refetch(),
         logsQuery.refetch(),
         timetableQuery.refetch(),
         periodsQuery.refetch(),
@@ -264,16 +278,18 @@ export default function SyllabusScreen() {
         <Text variant="caption" style={styles.fieldLabel}>
           {t('syllabus.pickClass')}
         </Text>
-        {classKeys.length > 0 ? (
+        {classesQuery.isPending ? (
+          <Text variant="caption">{t('common.loading')}</Text>
+        ) : targets.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            {classKeys.map((key) => (
+            {targets.map((target) => (
               <ChoiceChip
-                key={key}
-                label={key}
-                selected={key === activeClassKey}
+                key={target.key}
+                label={target.label}
+                selected={target.key === activeTarget?.key}
                 onPress={() => {
-                  setSelectedClassKey(key);
-                  setActiveSubject(null);
+                  setSelectedTargetKey(target.key);
+                  setActiveSubject(target.subjectName);
                 }}
               />
             ))}
@@ -282,7 +298,7 @@ export default function SyllabusScreen() {
           <Text variant="caption">{t('syllabus.noClasses')}</Text>
         )}
 
-        {subjects.length > 0 ? (
+        {subjects.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {subjects.map((subject) => (
               <ChoiceChip
@@ -299,10 +315,10 @@ export default function SyllabusScreen() {
         ) : null}
       </Reveal>
 
-      {syllabusQuery.isPending ? (
+      {syllabusQuery.isPending || classesQuery.isPending ? (
         <LoadingState />
-      ) : syllabusQuery.isError && syllabusQuery.data === undefined ? (
-        <ErrorState error={syllabusQuery.error} onRetry={() => void onRefresh()} />
+      ) : (syllabusQuery.isError && syllabusQuery.data === undefined) || (classesQuery.isError && classesQuery.data === undefined) ? (
+        <ErrorState error={syllabusQuery.error ?? classesQuery.error} onRetry={() => void onRefresh()} />
       ) : currentSubject ? (
         <>
           {/* Overview */}

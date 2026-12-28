@@ -12,7 +12,7 @@ import { UpNextCard } from '@teacher/components/today/up-next-card';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
-import { classTeacherSectionsOf } from '@teacher/features/classes/roles';
+import { assignedSummary, assignedTargets, classTeacherSectionsOf, slotInAssignedScope } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
@@ -54,7 +54,14 @@ export default function TodayScreen() {
   const ist = useMemo(() => nowIST(now), [now]);
   const istWallClock = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
   const day = weekdayKey(istWallClock);
-  const dayPeriods = useMemo(() => buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day), [timetableQuery.data, periodsQuery.data, day]);
+  const classesForScope = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const myTargets = useMemo(() => assignedTargets(classesForScope), [classesForScope]);
+  const dayPeriods = useMemo(() => {
+    const periods = buildDayPeriods(timetableQuery.data ?? [], periodsQuery.data ?? [], day);
+    // Canonical scope: timetable never widens beyond assigned targets once
+    // the classes payload is known.
+    return classesQuery.data === undefined ? periods : periods.filter((period) => slotInAssignedScope(period.slot, myTargets));
+  }, [timetableQuery.data, periodsQuery.data, day, classesQuery.data, myTargets]);
   const upNext = useMemo(() => pickUpNext(dayPeriods, istWallClock), [dayPeriods, istWallClock]);
   const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
   const classTeacherTargets = useMemo(() => {
@@ -153,7 +160,7 @@ export default function TodayScreen() {
 
   const firstName = user.full_name ? getFirstName(user.full_name) : '';
   const dateLine = t('dashboard.date', { weekday: weekdayName(locale, ist.weekday), day: ist.day, month: monthName(locale, ist.month) });
-  const classSummary = classTeacherTargets.map((item) => `${item.className} ${item.sectionName}`).join(' · ');
+  const classSummary = assignedSummary(classes).join(' · ');
   const onboardingTitle =
     canAddStudents && canAddSubjects
       ? 'Add Students & Subjects'
@@ -295,6 +302,52 @@ export default function TodayScreen() {
             ) : null}
 
             <Reveal index={4}>
+              <SectionHeader title={t('dashboard.myClasses')} countText={myTargets.length ? String(myTargets.length) : undefined} />
+              {classesQuery.isPending ? (
+                <Text variant="caption">{t('common.loading')}</Text>
+              ) : myTargets.length === 0 ? (
+                <Text variant="caption">{t('dashboard.myClassesEmpty')}</Text>
+              ) : (
+                <View style={styles.myClasses}>
+                  {myTargets.map((target) => (
+                    <PressableScale
+                      key={target.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={target.label}
+                      onPress={() => router.push(`/teacher/(app)/classes/${target.classId}`)}
+                      style={styles.myClassCard}
+                    >
+                      <View style={styles.myClassIcon}>
+                        <Ionicons name="school-outline" size={20} color={colors.accent} />
+                      </View>
+                      <View style={styles.myClassCopy}>
+                        <Text variant="label" numberOfLines={1}>{target.label}</Text>
+                        <Text variant="caption" numberOfLines={1}>
+                          {target.isClassTeacher ? 'Class teacher' : 'Subject teacher'}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                    </PressableScale>
+                  ))}
+                  <View style={styles.myClassLinks}>
+                    {canUseTeacherFeature(user, 'students') ? (
+                      <PressableScale accessibilityRole="button" onPress={() => router.push('/teacher/(app)/(tabs)/students')} style={styles.myClassLink}>
+                        <Ionicons name="people-outline" size={18} color={colors.accent} />
+                        <Text variant="label">{t('dashboard.students')}</Text>
+                      </PressableScale>
+                    ) : null}
+                    {canUseTeacherFeature(user, 'schedule') ? (
+                      <PressableScale accessibilityRole="button" onPress={() => router.push('/teacher/(app)/(tabs)/schedule')} style={styles.myClassLink}>
+                        <Ionicons name="calendar-outline" size={18} color={colors.accent} />
+                        <Text variant="label">{t('dashboard.timetable')}</Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
+                </View>
+              )}
+            </Reveal>
+
+            <Reveal index={5}>
               <QuickActions actions={actions} />
             </Reveal>
           </>
@@ -351,4 +404,10 @@ const createStyles = ({ colors, shadow }: Theme) =>
     centered: { textAlign: 'center' },
     warningBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.badBg },
     warningText: { flex: 1, color: colors.badFg },
+    myClasses: { gap: spacing.sm, marginTop: spacing.sm },
+    myClassCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg, backgroundColor: colors.card, borderRadius: radius.lg, ...shadow.card },
+    myClassIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.accentTint, alignItems: 'center', justifyContent: 'center' },
+    myClassCopy: { flex: 1, gap: 2, minWidth: 0 },
+    myClassLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    myClassLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.lg, backgroundColor: colors.card, borderRadius: radius.full, ...shadow.card },
   });

@@ -12,6 +12,8 @@ import { PushCard } from '@teacher/components/settings/push-card';
 import { Text } from '@teacher/components/ui/text';
 import { env } from '@teacher/config/env';
 import { useLeaveRequests } from '@teacher/features/leave/hooks';
+import { useClasses } from '@teacher/features/dashboard/hooks';
+import { assignedSummary } from '@teacher/features/classes/roles';
 import { countPending } from '@teacher/features/leave/model';
 import { useMyDuties } from '@teacher/features/duties/hooks';
 import { useT, type TKey } from '@teacher/i18n';
@@ -48,6 +50,8 @@ export default function ProfileScreen() {
   // Tier-1: logout awaits push-unregister + server revoke — lock the row meanwhile.
   const [loggingOut, setLoggingOut] = useState(false);
   const pendingLeave = countPending(useLeaveRequests(canUseTeacherFeature(user, 'studentLeave')).data);
+  const classesQuery = useClasses();
+  const assignmentLines = assignedSummary(classesQuery.data ?? []);
   const pendingDuties = (useMyDuties(canUseTeacherFeature(user, 'duties')).data ?? []).filter((d) => d.status === 'assigned').length;
 
   // Connected to the API: re-fetch the latest profile (GET /api/auth/me) on focus.
@@ -90,13 +94,44 @@ export default function ProfileScreen() {
           <Text style={styles.name} numberOfLines={1}>
             {user.full_name}
           </Text>
-          <Text variant="caption" numberOfLines={1}>
+          <Text variant="caption">
             {[roleLabel, department].filter(Boolean).join(' · ')}
           </Text>
+          {assignmentLines.map((line) => (
+            <Text key={line} variant="caption">{line}</Text>
+          ))}
         </View>
       </Reveal>
 
       <Reveal index={1} style={styles.group}>
+        {canUseTeacherFeature(user, 'classes') ? (
+          <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/(tabs)')}>
+            <IconTile icon="school" size={36} />
+            <Text variant="label" style={styles.rowLabel}>{t('dashboard.myClasses')}</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+          </PressableScale>
+        ) : null}
+        {canUseTeacherFeature(user, 'students') ? (
+          <>
+            <View style={styles.divider} />
+            <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/(tabs)/students')}>
+              <IconTile icon="people" size={36} />
+              <Text variant="label" style={styles.rowLabel}>{t('dashboard.students')}</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+            </PressableScale>
+          </>
+        ) : null}
+        {canUseTeacherFeature(user, 'schedule') ? (
+          <>
+            <View style={styles.divider} />
+            <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/(tabs)/schedule')}>
+              <IconTile icon="calendar" size={36} />
+              <Text variant="label" style={styles.rowLabel}>{t('dashboard.timetable')}</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+            </PressableScale>
+          </>
+        ) : null}
+        <View style={styles.divider} />
         <PressableScale
           accessibilityRole="button"
           scaleTo={0.985}
@@ -229,7 +264,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
       ...shadow.card,
     },
     profileText: { flex: 1, gap: 2 },
-    name: { ...fonts.semibold, fontSize: 20, color: colors.ink },
+    name: { ...fonts.semibold, fontSize: 20, lineHeight: 26, color: colors.ink },
     group: {
       backgroundColor: colors.card,
       borderRadius: radius.card,
@@ -250,5 +285,5 @@ const createStyles = ({ colors, shadow }: Theme) =>
       backgroundColor: colors.border,
       marginLeft: spacing.lg + 36 + spacing.md,
     },
-    footer: { textAlign: 'center' },
+    footer: { textAlign: 'center', lineHeight: 18, paddingTop: spacing.sm, paddingBottom: spacing.lg },
   });

@@ -8,6 +8,7 @@ export function useAssignments() {
   return useQuery({
     queryKey: queryKeys.assignments.all,
     queryFn: async () => (await assignmentsApi.list()) ?? [],
+    retry: 1,
   });
 }
 

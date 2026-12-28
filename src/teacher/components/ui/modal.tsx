@@ -17,21 +17,22 @@ export function Modal({ visible, onClose, title, children }: PropsWithChildren<M
   const t = useT();
   return (
     <RNModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        style={styles.scrim}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel={t('common.closeDialog')}
-      >
-        <Pressable style={styles.dialog} onPress={() => undefined}>
+      <View style={styles.scrim}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.closeDialog')}
+        />
+        <View style={styles.dialog}>
           {title ? (
             <View style={styles.header}>
               <Text variant="title">{title}</Text>
             </View>
           ) : null}
           {children}
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </RNModal>
   );
 }

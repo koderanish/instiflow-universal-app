@@ -1,38 +1,43 @@
 import type { ClassTeacherSection, SchoolClass } from '@teacher/types/models';
 
 /**
- * Role rules. A class teacher marks attendance; a subject teacher writes class logs, sets homework and enters marks;
- * one person can be both. Fields the backend does not send yet are treated as "show the class" so an older
- * backend never hides a class from its teacher.
+ * Canonical teacher assignment scope. One source — GET /teachers/me/classes —
+ * expanded once into assigned targets, and every chooser (Today summary,
+ * Attendance, Homework, Marks, Diary, Syllabus, Students/My Classes,
+ * Timetable entry) derives from these helpers so screens can never disagree
+ * about which class/section/subject is hers.
+ *
+ * Fail closed: a class counts only when the backend explicitly flags it
+ * (`teaches` / `is_class_teacher` true, a flagged section, or a listed
+ * class-teacher section). Missing role fields never promote a subject-only
+ * class into attendance, and unflagged sections are never offered.
  */
 
+/** Explicit subject-teaching flag for the class (any section). */
+export function teachesClass(c: SchoolClass): boolean {
+  if (c.teaches === false) return false;
+  if (c.teaches === true) return true;
+  return (c.sections ?? []).some((s) => s.teaches);
+}
+
 /** Classes where the teacher teaches a subject (class log, homework, marks). */
-export const teachingClasses = (classes: readonly SchoolClass[]): SchoolClass[] => classes.filter((c) => c.teaches !== false);
+export const teachingClasses = (classes: readonly SchoolClass[]): SchoolClass[] => classes.filter(teachesClass);
 
 /** Whether `c` is a class (and section) this teacher is the class teacher of. */
 export function isClassTeacherOf(c: SchoolClass): boolean {
   if (c.is_class_teacher === false) return false;
-  // The backend lists her sections explicitly: that is authoritative.
-  if (c.class_teacher_sections && c.class_teacher_sections.length > 0) return true;
-  const sectionIds = c.class_teacher_section_ids;
-  if (!sectionIds || sectionIds.length === 0) return true;
-  const assigned = c.assigned_section_ids;
-  // The row is a class or a section: it counts when its own id, or any section the teacher holds in it, is a class-teacher section.
-  return sectionIds.includes(c.id) || assigned == null || assigned.some((id) => sectionIds.includes(id));
+  if (c.is_class_teacher === true) return true;
+  if ((c.class_teacher_sections ?? []).length > 0) return true;
+  return (c.sections ?? []).some((s) => s.class_teacher);
 }
 
 /** Classes where the teacher is the class teacher (attendance). */
 export const classTeacherClasses = (classes: readonly SchoolClass[]): SchoolClass[] => classes.filter(isClassTeacherOf);
 
-/** The sections of `c` the teacher is class teacher of (empty on an older backend or when she only teaches). */
-export const classTeacherSectionsOf = (c: Pick<SchoolClass, 'class_teacher_sections'>): ClassTeacherSection[] => c.class_teacher_sections ?? [];
+/** The sections of `c` the teacher is class teacher of. */
+export const classTeacherSectionsOf = (c: Pick<SchoolClass, 'class_teacher_sections'>): ClassTeacherSection[] =>
+  c.class_teacher_sections ?? [];
 
-/**
- * Every section of the class, with role flags (she may teach / be class
- * teacher of only some). Prefers the backend `sections` list; on an older
- * backend falls back to her class-teacher sections. Display shows all —
- * permissions are enforced when she acts, not by hiding.
- */
 export interface ClassSection {
   id: number;
   name: string;
@@ -41,9 +46,18 @@ export interface ClassSection {
   teaches: boolean;
 }
 
-export function sectionsOfClass(c: Pick<SchoolClass, 'sections' | 'class_teacher_sections' | 'assigned_section_ids' | 'teaches'>): ClassSection[] {
+/**
+ * Sections of the class that are hers (teaches or class teacher), with role
+ * flags. Unassigned sections are never listed. On a payload without section
+ * detail, falls back to her class-teacher sections.
+ */
+export function sectionsOfClass(
+  c: Pick<SchoolClass, 'sections' | 'class_teacher_sections' | 'assigned_section_ids' | 'teaches' | 'is_class_teacher'>,
+): ClassSection[] {
   if (c.sections && c.sections.length > 0) {
-    return c.sections.map((s) => ({ id: s.id, name: s.name, studentCount: s.student_count, classTeacher: s.class_teacher, teaches: s.teaches }));
+    return c.sections
+      .filter((s) => s.teaches || s.class_teacher)
+      .map((s) => ({ id: s.id, name: s.name, studentCount: s.student_count, classTeacher: s.class_teacher, teaches: s.teaches }));
   }
   const assigned = c.assigned_section_ids ?? null;
   return classTeacherSectionsOf(c).map((s) => ({
@@ -51,40 +65,51 @@ export function sectionsOfClass(c: Pick<SchoolClass, 'sections' | 'class_teacher
     name: s.name,
     studentCount: s.student_count,
     classTeacher: true,
-    teaches: c.teaches === false ? false : assigned === null ? true : assigned.includes(s.id),
+    teaches: c.teaches === true && (assigned === null || assigned.includes(s.id)),
   }));
 }
 
-/** Whether she may publish this section (or, when sectionId is null, the whole class: every section with students must be hers). */
-export function canPublishSection(c: Pick<SchoolClass, 'sections' | 'class_teacher_sections' | 'is_class_teacher'>, sectionId: number | null): boolean {
-  if (sectionId !== null) return sectionsOfClass(c).some((s) => s.id === sectionId && s.classTeacher);
-  if (c.sections && c.sections.length > 0) {
-    const touched = c.sections.filter((s) => (s.class_teacher || s.teaches) && s.student_count > 0);
-    const target = touched.length > 0 ? touched : c.sections.filter((s) => s.class_teacher || s.teaches);
-    return target.length > 0 && target.every((s) => s.class_teacher);
+/** Whether she may publish this section (or, when sectionId is null, the whole class). */
+export function canPublishSection(
+  c: Pick<SchoolClass, 'sections' | 'class_teacher_sections' | 'is_class_teacher'>,
+  sectionId: number | null,
+): boolean {
+  if (sectionId !== null) {
+    return (
+      sectionsOfClass(c).some((s) => s.id === sectionId && s.classTeacher) ||
+      classTeacherSectionsOf(c).some((s) => s.id === sectionId)
+    );
   }
-  return isClassTeacherOf(c as SchoolClass);
+  if (c.sections && c.sections.length > 0) {
+    // Whole-class publish touches every section with students, hers or not.
+    const withStudents = c.sections.filter((s) => s.student_count > 0);
+    const touched = withStudents.length > 0 ? withStudents : c.sections;
+    return touched.length > 0 && touched.every((s) => s.class_teacher);
+  }
+  return isClassTeacherOf(c as SchoolClass) && classTeacherSectionsOf(c).length === 0;
 }
 
 /**
- * Section targets for Marks cards: the sections she touches (teaches or class
- * teacher), or every section when she is class teacher. Falls back to one
- * whole-class target when sections are unknown (older backend).
+ * Section targets for Marks cards: only her sections (teaches or class
+ * teacher). A class teacher of 1 A never gets a 1 B card. Falls back to one
+ * whole-class target only when the payload carries no section detail and the
+ * grant is class-wide.
  */
 export function cardSections(
-  c: Pick<SchoolClass, 'sections' | 'class_teacher_sections' | 'assigned_section_ids' | 'teaches'>,
-  classTeacher: boolean
+  c: SchoolClass,
 ): { id: number | null; name: string | null }[] {
-  const all = sectionsOfClass(c);
-  if (all.length > 0) {
-    const list = classTeacher ? all : all.filter((s) => s.teaches || s.classTeacher);
-    return list.map((s) => ({ id: s.id, name: s.name }));
+  const mine = sectionsOfClass(c);
+  if (mine.length > 0) return mine.map((s) => ({ id: s.id, name: s.name }));
+  if ((c.sections ?? []).length > 0) return [];
+  const assigned = c.assigned_section_ids ?? null;
+  if (Array.isArray(assigned) && assigned.length > 0) {
+    const names = new Map(classTeacherSectionsOf(c).map((s) => [s.id, s.name]));
+    return assigned.map((id) => ({ id, name: names.get(id) ?? null }));
   }
-  const teachesWhole = c.teaches !== false && (c.assigned_section_ids ?? null) === null;
-  return classTeacher || teachesWhole ? [{ id: null, name: null }] : [];
+  return teachesClass(c) || isClassTeacherOf(c) ? [{ id: null, name: null }] : [];
 }
 
-/** "Class 1 · B": a class-teacher class is named by her section(s), never as the whole class. */
+/** "Class 1 · A": a class-teacher class is named by her section(s), never as the whole class. */
 export function classCardTitle(c: SchoolClass): string {
   const sections = classTeacherSectionsOf(c);
   if (sections.length === 0 || !isClassTeacherOf(c)) return classLabelOf(c);
@@ -99,20 +124,24 @@ export function studentCountFor(c: SchoolClass, section: ClassTeacherSection | n
   if (section) return section.student_count;
   const sections = classTeacherSectionsOf(c);
   if (sections.length > 0 && isClassTeacherOf(c)) return sections.reduce((sum, s) => sum + s.student_count, 0);
-  if (c.teaches !== false && Array.isArray(c.assigned_section_ids)) return null;
+  if (teachesClass(c) && Array.isArray(c.assigned_section_ids)) return null;
   return c.students_count;
 }
 
 /** One place attendance is taken: a class, and the section of it when the backend tells us which. */
 export type AttendanceTarget = { classId: number; sectionId: number | null; label: string };
 
-/** Attendance targets: one per class-teacher section; an older backend gives one whole-class target per class. */
+/** Attendance targets: one per class-teacher section; whole class only for an explicit class-wide CT grant. */
 export function attendanceTargets(classes: readonly SchoolClass[]): AttendanceTarget[] {
   const out: AttendanceTarget[] = [];
   for (const c of classTeacherClasses(classes)) {
-    const sections = classTeacherSectionsOf(c);
-    if (sections.length === 0) out.push({ classId: c.id, sectionId: null, label: classLabelOf(c) });
-    else for (const s of sections) out.push({ classId: c.id, sectionId: s.id, label: `${c.name} ${s.name}`.trim() });
+    const flagged = (c.sections ?? []).filter((s) => s.class_teacher);
+    const sections = flagged.length > 0 ? flagged : classTeacherSectionsOf(c);
+    if (sections.length > 0) {
+      for (const s of sections) out.push({ classId: c.id, sectionId: s.id, label: `${c.name} ${s.name}`.trim() });
+    } else if ((c.sections ?? []).length === 0) {
+      out.push({ classId: c.id, sectionId: null, label: classLabelOf(c) });
+    }
   }
   return out;
 }
@@ -144,6 +173,93 @@ export const subjectNamesOf = (c: Pick<SchoolClass, 'subjects' | 'subject_list'>
   return names.filter((n) => n.trim().length > 0);
 };
 
+/** One canonical assigned place: class + section + subject + role. */
+export interface AssignedTarget {
+  classId: number;
+  className: string;
+  sectionId: number | null;
+  sectionName: string | null;
+  subjectId: number | null;
+  subjectName: string | null;
+  isClassTeacher: boolean;
+  teaches: boolean;
+  /** "Class 1 A · English" (subject omitted for a class-teacher-only target). */
+  label: string;
+  /** Stable chooser key. */
+  key: string;
+}
+
+const targetLabel = (className: string, sectionName: string | null, subjectName: string | null): string =>
+  [`${className}${sectionName ? ` ${sectionName}` : ''}`, subjectName].filter(Boolean).join(' · ');
+
+/**
+ * Every assigned target from the canonical classes payload. Teaching targets
+ * expand subject × taught section; a class-teacher section she does not teach
+ * in still appears once (subject null) so My Classes/Students can reach it.
+ */
+export function assignedTargets(classes: readonly SchoolClass[]): AssignedTarget[] {
+  const out: AssignedTarget[] = [];
+  const seen = new Set<string>();
+  const push = (t: Omit<AssignedTarget, 'label' | 'key'>) => {
+    const key = `${t.classId}:${t.sectionId ?? 0}:${t.subjectId ?? 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ ...t, key, label: targetLabel(t.className, t.sectionName, t.subjectName) });
+  };
+  for (const c of classes) {
+    const teaches = teachesClass(c);
+    const classTeacher = isClassTeacherOf(c);
+    if (!teaches && !classTeacher) continue;
+    const subjects = (c.subject_list ?? []).filter((s) => s.name?.trim());
+    const sections = sectionsOfClass(c);
+    const sectionList: { id: number | null; name: string | null; classTeacher: boolean; teaches: boolean }[] =
+      sections.length > 0
+        ? sections.map((s) => ({ id: s.id, name: s.name, classTeacher: s.classTeacher, teaches: s.teaches }))
+        : (c.sections ?? []).length > 0
+          ? []
+          : [{ id: null, name: null, classTeacher, teaches }];
+    for (const sec of sectionList) {
+      const secTeaches = teaches && (sec.teaches || sections.length === 0);
+      if (secTeaches) {
+        if (subjects.length > 0) {
+          for (const sub of subjects) {
+            push({
+              classId: c.id, className: c.name, sectionId: sec.id, sectionName: sec.name,
+              subjectId: sub.id, subjectName: sub.name, isClassTeacher: sec.classTeacher, teaches: true,
+            });
+          }
+        } else {
+          push({
+            classId: c.id, className: c.name, sectionId: sec.id, sectionName: sec.name,
+            subjectId: null, subjectName: subjectNamesOf(c)[0] ?? null, isClassTeacher: sec.classTeacher, teaches: true,
+          });
+        }
+      } else if (sec.classTeacher) {
+        push({
+          classId: c.id, className: c.name, sectionId: sec.id, sectionName: sec.name,
+          subjectId: null, subjectName: null, isClassTeacher: true, teaches: false,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Targets she teaches a subject in (homework, diary, syllabus, marks). */
+export const teachingTargets = (classes: readonly SchoolClass[]): AssignedTarget[] =>
+  assignedTargets(classes).filter((t) => t.teaches);
+
+/** Human summary lines for Today/Profile: "Class 1 A · English · Class teacher". */
+export function assignedSummary(classes: readonly SchoolClass[]): string[] {
+  const lines: string[] = [];
+  for (const t of assignedTargets(classes)) {
+    const role = t.isClassTeacher ? 'Class teacher' : 'Subject teacher';
+    const line = `${t.label} · ${role}`;
+    if (!lines.includes(line)) lines.push(line);
+  }
+  return lines;
+}
+
 export type RoleBadge = { key: 'classTeacher' | 'subjects'; tone: 'primary' | 'neutral'; label: string };
 
 type Translate = (key: 'classes.badge.classTeacher' | 'classes.badge.classTeacherSection' | 'classes.badge.subjects', values?: Record<string, string | number>) => string;
@@ -151,17 +267,61 @@ type Translate = (key: 'classes.badge.classTeacher' | 'classes.badge.classTeache
 /** The role badges for one class: "Class teacher" (with its section) and/or "Subject: Maths, Science". */
 export function roleBadgesFor(c: SchoolClass, t: Translate): RoleBadge[] {
   const badges: RoleBadge[] = [];
-  const explicit = c.is_class_teacher === true;
-  if (explicit && isClassTeacherOf(c)) {
+  if (isClassTeacherOf(c)) {
     const named = classTeacherSectionsOf(c).map((s) => s.name).join(', ');
-    const sectionName = named || ((c.class_teacher_section_ids?.length ?? 0) > 0 && c.section ? c.section : '');
+    const flagged = (c.sections ?? []).filter((s) => s.class_teacher).map((s) => s.name).join(', ');
+    const sectionName = named || flagged || (c.class_teacher_section_ids?.length ? c.section ?? '' : '');
     badges.push({
       key: 'classTeacher',
       tone: 'primary',
       label: sectionName ? t('classes.badge.classTeacherSection', { section: sectionName }) : t('classes.badge.classTeacher'),
     });
   }
-  const names = c.teaches === false ? [] : subjectNamesOf(c);
+  const names = teachesClass(c) ? subjectNamesOf(c) : [];
   if (names.length > 0) badges.push({ key: 'subjects', tone: 'neutral', label: t('classes.badge.subjects', { names: names.join(', ') }) });
   return badges;
+}
+
+
+const normScopeText = (value: string | null | undefined): string =>
+  String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+export interface SlotScopeRef {
+  classId?: number | string | null;
+  class_id?: number | string | null;
+  sectionId?: number | string | null;
+  section_id?: number | string | null;
+  subjectId?: number | string | null;
+  subject_id?: number | string | null;
+  classLevel?: string | null;
+  section?: string | null;
+  subject?: string | null;
+}
+
+/**
+ * True when a timetable slot is inside the canonical assigned targets.
+ * Used by Today, Diary and Timetable so a stale/other-teacher slot can never
+ * widen scope beyond /teachers/me/classes. A class-wide target (section null)
+ * covers its sections; a subject target requires that subject when the slot
+ * names one.
+ */
+export function slotInAssignedScope(slot: SlotScopeRef, targets: readonly AssignedTarget[]): boolean {
+  const slotClassId = Number(slot.classId ?? slot.class_id ?? NaN);
+  const slotSectionId = Number(slot.sectionId ?? slot.section_id ?? NaN);
+  const slotSubjectId = Number(slot.subjectId ?? slot.subject_id ?? NaN);
+  return targets.some((target) => {
+    const classMatches = Number.isFinite(slotClassId)
+      ? target.classId === slotClassId
+      : normScopeText(target.className) === normScopeText(slot.classLevel) && normScopeText(slot.classLevel) !== '';
+    if (!classMatches) return false;
+    const sectionMatches =
+      target.sectionId === null ||
+      (Number.isFinite(slotSectionId)
+        ? target.sectionId === slotSectionId
+        : !normScopeText(slot.section) || normScopeText(target.sectionName) === normScopeText(slot.section));
+    if (!sectionMatches) return false;
+    if (!target.teaches || target.subjectId === null) return true;
+    if (Number.isFinite(slotSubjectId)) return target.subjectId === slotSubjectId;
+    return !normScopeText(slot.subject) || normScopeText(target.subjectName) === normScopeText(slot.subject);
+  });
 }

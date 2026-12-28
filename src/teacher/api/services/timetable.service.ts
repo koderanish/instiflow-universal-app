@@ -1,5 +1,4 @@
 import type { ApiClient } from '../client';
-import { withNotFoundFallback } from '../fallback';
 
 /** Timetable slot from GET /api/timetable (verified wire shape). */
 export interface TimetableSlot {
@@ -34,16 +33,13 @@ export interface TimetablePeriod {
 /**
  * Timetable service — REAL InstiFlow backend contracts:
  * - GET /api/teachers/me/timetable -> TimetableSlot[] (only this teacher's slots)
- * - GET /api/timetable          -> TimetableSlot[] (all slots; fallback while the teacher endpoint is not deployed)
+ * The institution-wide /api/timetable list is never used as a fallback.
  * - GET /api/timetable/periods  -> TimetablePeriod[] (verified 200; includes breaks)
  */
 export function createTimetableService(client: ApiClient) {
   return {
     list(): Promise<TimetableSlot[]> {
-      return withNotFoundFallback(
-        () => client.get<TimetableSlot[]>('/teachers/me/timetable'),
-        () => client.get<TimetableSlot[]>('/timetable'),
-      ).then((rows) => rows ?? []);
+      return client.get<TimetableSlot[]>('/teachers/me/timetable').then((rows) => rows ?? []);
     },
 
     periods(): Promise<TimetablePeriod[]> {

@@ -2,9 +2,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { ActionBar } from '@teacher/components/form/action-bar';
+import { layoutTransition } from '@teacher/motion/presets';
 import { FieldInput } from '@teacher/components/form/field-input';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton } from '@teacher/components/ui/app-header';
@@ -18,6 +19,7 @@ import { Text } from '@teacher/components/ui/text';
 import { useAssignment, useAssignments, useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { recentForClass } from '@teacher/features/assignments/completion';
 import { useClasses } from '@teacher/features/dashboard/hooks';
+import { teachingTargets } from '@teacher/features/classes/roles';
 import { useLocale, useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
@@ -62,7 +64,7 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [classId, setClassId] = useState<number | string | null>(existing?.class_id ?? presetClassId);
+  const [targetKey, setTargetKey] = useState<string | null>(null);
   const [maxMarks, setMaxMarks] = useState(
     existing ? (existing.max_marks === null ? '' : String(Number(existing.max_marks))) : '',
   );
@@ -72,17 +74,21 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
   const [saved, setSaved] = useState<SavedKind | null>(null);
   const finish = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)')), [router]);
 
-  // Only assigned classes can be chosen: a preset/deep-linked class that is
-  // not mine falls back to my first class instead of submitting homework
-  // to a class I do not teach.
-  const activeClassId =
-    classes.find((c) => String(c.id) === String(classId))?.id ?? classes[0]?.id ?? null;
+  // Canonical assigned targets only: class + section + subject. A preset or
+  // deep-linked class outside scope falls back to the first assigned target.
+  const targets = teachingTargets(classes);
+  const activeTarget =
+    targets.find((target) => target.key === targetKey) ??
+    targets.find((target) => target.classId === (existing?.class_id ?? presetClassId) && (existing?.subject_id == null || target.subjectId === Number(existing.subject_id))) ??
+    targets[0] ??
+    null;
+  const activeClassId = activeTarget?.classId ?? null;
   const marksValue = maxMarks.trim() === '' ? null : Number(maxMarks);
 
   // Previous homework of the selected class (same cache as the list tab —
   // no extra network call). Tapping one opens its details, where marking
   // happens, so the teacher can continue from earlier work.
-  const previous = recentForClass(assignmentsQuery.data ?? [], activeClassId, editId);
+  const previous = recentForClass(assignmentsQuery.data ?? [], activeClassId, editId, 5, activeTarget?.subjectId ?? null);
 
   const formatDue = (value: string | null): string | null => {
     const day = parseDay(value);
@@ -108,6 +114,8 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
           title: title.trim(),
           description: description.trim() || null,
           class_id: activeClassId,
+          subject_id: activeTarget?.subjectId ?? null,
+          section_id: activeTarget?.sectionId ?? null,
           due_date: dueDate ? formatDay(dueDate) : null,
           max_marks: marksValue,
           ...(editId ? {} : { status }),
@@ -120,7 +128,7 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
     );
   };
 
-  const classOptions = classes.map((c) => ({ value: String(c.id), label: `${c.name}${c.section ? ` ${c.section}` : ''}` }));
+  const classOptions = targets.map((target) => ({ value: target.key, label: target.label }));
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.flex, { backgroundColor: colors.bg }]}>
@@ -135,11 +143,11 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
                 <View>
                   <Select
                     label={t('assignments.form.class')}
-                    value={activeClassId === null ? null : String(activeClassId)}
+                    value={activeTarget?.key ?? null}
                     options={classOptions}
-                    onSelect={(value) => setClassId(classes.find((c) => String(c.id) === value)?.id ?? null)}
+                    onSelect={(value) => setTargetKey(value)}
                     placeholder={classesQuery.isPending ? t('assignments.form.classLoading') : t('assignments.form.classPlaceholder')}
-                    disabled={classes.length === 0}
+                    disabled={targets.length === 0}
                   />
                   {classesQuery.isError ? (
                     <View style={styles.classErrorRow}>
@@ -148,6 +156,10 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
                       </Text>
                       <Button label={t('common.tryAgain')} variant="ghost" size="sm" onPress={() => void classesQuery.refetch()} />
                     </View>
+                  ) : !classesQuery.isPending && targets.length === 0 ? (
+                    <Text variant="caption" color="danger" style={styles.fieldError}>
+                      {t('assignments.form.noAssignedClass')}
+                    </Text>
                   ) : showErrors && errors.class ? (
                     <Text variant="caption" color="danger" style={styles.fieldError}>
                       {errors.class}
@@ -180,9 +192,23 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
               <Text variant="label" style={styles.sectionLabel}>
                 {t('assignments.form.prevHomework')}
               </Text>
-              {assignmentsQuery.isPending ? (
+              {assignmentsQuery.isPending && assignmentsQuery.fetchStatus === 'paused' ? (
+                <Card>
+                  <View style={styles.prevStateRow}>
+                    <Text variant="caption" style={styles.flex}>{t('assignments.form.prevHomeworkOffline')}</Text>
+                    <Button label={t('common.tryAgain')} variant="ghost" size="sm" onPress={() => void assignmentsQuery.refetch()} />
+                  </View>
+                </Card>
+              ) : assignmentsQuery.isPending ? (
                 <Card>
                   <Text variant="caption">{t('common.loading')}</Text>
+                </Card>
+              ) : assignmentsQuery.isError && assignmentsQuery.data === undefined ? (
+                <Card>
+                  <View style={styles.prevStateRow}>
+                    <Text variant="caption" color="danger" style={styles.flex}>{t('assignments.form.prevHomeworkError')}</Text>
+                    <Button label={t('common.tryAgain')} variant="ghost" size="sm" onPress={() => void assignmentsQuery.refetch()} />
+                  </View>
                 </Card>
               ) : previous.length === 0 ? (
                 <Card>
@@ -233,7 +259,7 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
               <Ionicons name={showMore ? 'chevron-up' : 'chevron-down'} size={16} color={colors.accentInk} />
             </PressableScale>
             {showMore ? (
-              <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(120)} layout={LinearTransition.duration(220)}>
+              <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(120)} layout={layoutTransition}>
                 <Card>
                   <View style={styles.fields}>
                     <FieldInput
@@ -289,6 +315,7 @@ const styles = StyleSheet.create({
   classErrorRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   moreToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
   sectionLabel: { ...fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 4, marginBottom: 8 },
+  prevStateRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   prevList: { gap: 4 },
   prevRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingVertical: 8 },
   prevText: { flex: 1, gap: 2 },

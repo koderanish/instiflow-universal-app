@@ -7,6 +7,8 @@ export type AssignmentInput = {
   description?: string | null;
   class_id?: number | string;
   subject_id?: number | string | null;
+  /** Assigned section, validated by the backend scope check. */
+  section_id?: number | string | null;
   due_date?: string | null;
   max_marks?: number | null;
   status?: AssignmentStatus;

@@ -31,7 +31,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace }),
 }));
 
-let mockNow = new Date(2026, 3, 13, 9, 15, 0); // Mon Apr 13, 2026 09:15 local
+let mockNow = new Date(Date.UTC(2026, 3, 13, 3, 45, 0)); // Mon Apr 13, 2026 09:15 IST
 jest.mock('@teacher/features/today/use-now', () => ({
   useNow: () => mockNow,
 }));
@@ -63,6 +63,10 @@ jest.mock('@teacher/features/attendance/hooks', () => ({
   useAttendanceTaken: () => mockTakenQuery,
 }));
 
+jest.mock('@teacher/features/duties/hooks', () => ({
+  useMyDutyWallet: () => ({ data: undefined, isRefetching: false, refetch: jest.fn() }),
+}));
+
 jest.mock('@teacher/stores/auth-store', () => ({
   useAuthStore: (selector: (s: { user: AuthUser | null }) => unknown) => selector({ user: mockUser }),
 }));
@@ -82,6 +86,10 @@ const TEACHER_USER: AuthUser = {
   institution: null,
   employee: null,
   teacher: null,
+  effective_permissions: [
+    'attendance.view', 'academics.view', 'communication.view', 'students.view',
+    'classes.view', 'timetable.view', 'assignments.view', 'results.view',
+  ],
 };
 
 const PERIODS: TimetablePeriod[] = [
@@ -110,7 +118,7 @@ const SLOTS: TimetableSlot[] = [
 ];
 
 const CLASSES: SchoolClass[] = [
-  { id: 501, name: 'Class 5', code: 'C5A', level: 'Class 5', section: 'A', status: 'active', students_count: 32 },
+  { id: 501, name: 'Class 5', code: 'C5A', level: 'Class 5', section: 'A', status: 'active', students_count: 32, teaches: true, assigned_section_ids: null, subject_list: [{ id: 1, name: 'Mathematics' }, { id: 2, name: 'Science' }] },
   { id: 502, name: 'Class 6', code: 'C6B', level: 'Class 6', section: 'B', status: 'active', students_count: 28 },
 ];
 
@@ -359,7 +367,7 @@ describe('WHITE-BOX: Timezone split-brain, ClassTimeline state, ApiClient & RBAC
       expect(getAvailableRoles({ ...TEACHER_USER, roles: ['parent'] })).toEqual(['parent']);
       expect(getAvailableRoles({ ...TEACHER_USER, roles: ['student'] })).toEqual([]);
       expect(getAvailableRoles({ ...TEACHER_USER, roles: ['parent', 'student'] })).toEqual(['parent']);
-      expect(getAvailableRoles({ ...TEACHER_USER, roles: [] })).toEqual([]);
+      expect(getAvailableRoles({ ...TEACHER_USER, roles: [], effective_permissions: [] })).toEqual([]);
       expect(getAvailableRoles(null)).toEqual([]);
     });
 
@@ -376,7 +384,7 @@ describe('WHITE-BOX: Timezone split-brain, ClassTimeline state, ApiClient & RBAC
 describe('BLACK-BOX: TodayScreen (Teacher Dashboard)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockNow = new Date(2026, 3, 13, 9, 15, 0); // Monday 09:15 (during Period 1)
+    mockNow = new Date(Date.UTC(2026, 3, 13, 3, 45, 0)); // Monday 09:15 IST (during Period 1)
     mockUser = TEACHER_USER;
     mockTimetableQuery = makeQuery({ data: SLOTS });
     mockPeriodsQuery = makeQuery({ data: PERIODS });

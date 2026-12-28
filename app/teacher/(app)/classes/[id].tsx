@@ -8,12 +8,12 @@ import { canUseTeacherFeature } from '@teacher/access';
 import { RoleBadges } from '@teacher/components/classes/role-badges';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { ActionTile, BackButton, Card, ChoiceChip, EmptyState, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
-import { classTeacherSectionsOf, isClassTeacherOf, studentCountFor } from '@teacher/features/classes/roles';
+import { assignedTargets, classTeacherSectionsOf, isClassTeacherOf, sectionsOfClass, studentCountFor, teachesClass } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useClassDetail } from '@teacher/features/classes/hooks';
 import { useStudents } from '@teacher/features/students/hooks';
 import { useT } from '@teacher/i18n';
-import { enterRise } from '@teacher/motion/presets';
+import { enterRise, layoutTransition } from '@teacher/motion/presets';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
@@ -34,24 +34,29 @@ export default function ClassDetailScreen() {
 
   const user = useAuthStore((state) => state.user);
   const classesQuery = useClasses();
-  const mine = classesQuery.data?.find((c) => c.id === classId);
+  const mineRaw = classesQuery.data?.find((c) => c.id === classId);
+  const myTargets = assignedTargets(classesQuery.data ?? []).filter((target) => target.classId === classId);
+  const mine = myTargets.length > 0 ? mineRaw : undefined;
   const assignedKnown = classesQuery.data !== undefined;
   // Assigned classes only: an unassigned class id (deep link, stale tap)
   // shows a clear message and never loads its students.
   const classQuery = useClassDetail(classId);
-  const sections = mine ? classTeacherSectionsOf(mine) : [];
+  const sections = mine
+    ? sectionsOfClass(mine).filter((sec) => sec.classTeacher).map((sec) => ({ id: sec.id, name: sec.name, student_count: sec.studentCount }))
+    : [];
   const [pickedSectionId, setPickedSectionId] = useState<number | null>(null);
   // A class teacher works on her own section only; with several, the picked one (first by default).
   const section = sections.find((x) => x.id === pickedSectionId) ?? sections[0] ?? null;
   const sectionView = section !== null;
 
-  const studentsQuery = useStudents(validId ? { classId, sectionId: section?.id } : undefined, Boolean(mine));
+  const rosterSectionId = section?.id ?? myTargets.find((target) => target.sectionId !== null)?.sectionId ?? undefined;
+  const studentsQuery = useStudents(validId ? { classId, sectionId: rosterSectionId } : undefined, Boolean(mine));
 
   const canAttend = mine ? isClassTeacherOf(mine) : false;
-  const canTeach = Boolean(mine) && mine?.teaches !== false;
+  const canTeach = Boolean(mine) && teachesClass(mine!);
   const showTeachGroup = canTeach || !sectionView;
   const data = classQuery.data;
-  const classTitle = data ? `${data.name}${data.section ? ` ${data.section}` : ''}` : t('classes.detail.title');
+  const classTitle = myTargets[0] ? `${myTargets[0].className}${myTargets[0].sectionName ? ` ${myTargets[0].sectionName}` : ''}` : data ? data.name : t('classes.detail.title');
   const title = section && !canTeach && data ? `${data.name} · ${section.name}` : classTitle;
   const studentCount = section ? (canTeach ? null : section.student_count) : mine ? studentCountFor(mine) : null;
   const back = (
@@ -85,9 +90,9 @@ export default function ClassDetailScreen() {
   }
 
   const classParam = String(classId);
-  const logClassKey = data ? `${data.name}${data.section ? ` · ${data.section}` : ''}` : classTitle;
+  const logClassKey = myTargets[0] ? `${myTargets[0].className}${myTargets[0].sectionName ? ` · ${myTargets[0].sectionName}` : ''}` : classTitle;
   const previewStudents = (studentsQuery.data ?? []).slice(0, PREVIEW_COUNT);
-  const sectionParam = section ? { sectionId: String(section.id) } : {};
+  const sectionParam = rosterSectionId ? { sectionId: String(rosterSectionId) } : {};
   const seeAll = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam, ...sectionParam } });
   const seeAllClass = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam } });
   const sectionLabel = section ? `${data?.name ?? mine?.name ?? ''} ${section.name}`.trim() : '';
@@ -188,7 +193,7 @@ export default function ClassDetailScreen() {
         </>
       ) : null}
 
-      <Animated.View entering={enterRise(7)} layout={LinearTransition.duration(220)}>
+      <Animated.View entering={enterRise(7)} layout={layoutTransition}>
         <View style={styles.sectionHeader}>
           <Text variant="title" style={styles.sectionTitle}>
             {t('classes.detail.tab.students')}

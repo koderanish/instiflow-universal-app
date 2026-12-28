@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { IconTile, type IconName, type Tone } from '@teacher/components/icon-tile';
-import { enterRise } from '@teacher/motion/presets';
+import { enterRise, layoutTransition } from '@teacher/motion/presets';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { radius, spacing, useStyles, type Theme } from '@teacher/theme';
 import { Text } from './text';
@@ -23,7 +23,7 @@ export function ActionTile({ label, icon, onPress, tone = 'neutral', index }: Ac
   return (
     <Animated.View
       entering={index === undefined ? undefined : enterRise(index)}
-      layout={LinearTransition.duration(220)}
+      layout={layoutTransition}
       style={styles.cell}
     >
       <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} scaleTo={0.96} style={styles.tile}>
