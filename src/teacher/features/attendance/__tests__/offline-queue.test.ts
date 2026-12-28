@@ -135,6 +135,29 @@ describe('offline attendance queue', () => {
     expect(mine.synced).toBe(1);
   });
 
+  it('stops mid-flush on logout/login switch instead of syncing under the new login', async () => {
+    await useAttendanceQueueStore.getState().enqueue(sampleBatch());
+    await useAttendanceQueueStore
+      .getState()
+      .enqueue(sampleBatch({ iso: '2026-12-26' }));
+
+    // First item syncs, then the session switches to Ravi before the second.
+    const submit = jest.fn().mockImplementation(async () => {
+      useAttendanceQueueStore.getState().resetSession();
+      await useAttendanceQueueStore.getState().hydrate(ravi);
+      return { success: true };
+    });
+    const result = await useAttendanceQueueStore.getState().flush(meera, submit);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(result.synced).toBe(1);
+    // Ravi sees nothing; Meera's remaining item is still stored for her.
+    expect(useAttendanceQueueStore.getState().items).toHaveLength(0);
+    await useAttendanceQueueStore.getState().hydrate(meera);
+    expect(useAttendanceQueueStore.getState().items).toHaveLength(1);
+    expect(useAttendanceQueueStore.getState().items[0]?.iso).toBe('2026-12-26');
+    expect(useAttendanceQueueStore.getState().items[0]?.status).toBe('pending');
+  });
+
   it('removes legacy unbound items instead of syncing them under the next login', async () => {
     mockStore.set('instiflow_att_q_index', JSON.stringify(['12_3_2026-12-25']));
     mockStore.set(

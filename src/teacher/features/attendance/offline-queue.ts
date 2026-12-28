@@ -262,6 +262,17 @@ export const useAttendanceQueueStore = create<AttendanceQueueState>((set, get) =
 
     try {
       for (const item of snapshot) {
+        // Logout / login switch mid-flush: the auth token now belongs to
+        // someone else, so stop here. Remaining items stay stored pending
+        // for their owner instead of syncing under the new login.
+        const sessionOwner = get().owner;
+        if (
+          !sessionOwner ||
+          sessionOwner.userId !== owner.userId ||
+          sessionOwner.institutionId !== owner.institutionId
+        ) {
+          break;
+        }
         try {
           await submit(item.records);
           syncedItems.push(item);
