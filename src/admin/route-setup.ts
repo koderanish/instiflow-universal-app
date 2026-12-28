@@ -146,15 +146,125 @@ export function driverOptions(rows: readonly AdminRecord[]): SetupOption[] {
   });
 }
 
+/**
+ * Job-key normalizer: 'Bus Attendant', ' bus_attendant ', 'BUS_ATTENDANT',
+ * 'BUS ATTENDANT' (badge), 'Bus-Attendant', 'busAttendant' all become
+ * 'bus_attendant'.
+ */
+export function normalizeJobKey(value: unknown): string {
+  return String(value ?? '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function isBusAttendantSignal(value: unknown): boolean {
+  const key = normalizeJobKey(value);
+  if (!key || key.includes('water_attendant')) return false;
+  return ['bus_attendant', 'attendant', 'bus_helper', 'conductor'].includes(key)
+    || key.includes('bus_attendant')
+    || key.includes('bus_helper');
+}
+
+const JOB_FIELDS = [
+  'designation', 'work', 'work_type', 'job', 'job_title', 'title',
+  'role', 'role_name', 'role_code', 'base_role', 'preset', 'kaam',
+  'badge', 'badge_label', 'badge_text', 'category', 'staff_type',
+] as const;
+const JOB_LIST_FIELDS = [
+  'role_codes', 'role_names', 'roles', 'badges', 'designations', 'works',
+] as const;
+
+function jobSignals(row: AdminRecord): unknown[] {
+  const values: unknown[] = [];
+  const push = (value: unknown) => {
+    if (typeof value === 'string' || typeof value === 'number') values.push(value);
+    else if (isRecord(value)) {
+      for (const key of ['name', 'code', 'role', 'label', 'id', 'title']) push(value[key]);
+    }
+  };
+  for (const key of JOB_FIELDS) push(row[key]);
+  for (const key of JOB_LIST_FIELDS) {
+    const value = row[key];
+    if (Array.isArray(value)) value.forEach(push);
+    else push(value);
+  }
+  return values;
+}
+
+/**
+ * Is this staff row a Bus Attendant who may be picked for a route?
+ * Checks EVERY field the job can hide in, never just the first
+ * non-empty one: designation 'Bus Attendant' alongside work/role
+ * 'bus_attendant' / 'BUS_ATTENDANT', a BUS ATTENDANT badge or
+ * role_codes must appear even when another field is generic
+ * ('Support Staff', 'Non-Academic'). Department 'Transport' alone is
+ * not a signal (drivers live there too). Status Active/blank counts.
+ */
+export function isBusAttendantStaff(row: AdminRecord): boolean {
+  const status = normalizeJobKey(row.status ?? row.employment_status ?? row.employee_status);
+  if (status && !['active', 'on_leave', 'onleave', 'leave'].includes(status)) return false;
+  if (row.has_attendant_role === true || row.isAttendant === true || row.is_attendant === true) {
+    return true;
+  }
+  return jobSignals(row).some(isBusAttendantSignal);
+}
+
+function attendantOption(row: AdminRecord): SetupOption | null {
+  const id = pickText(row, ['employee_id', 'employeeId', 'attendant_employee_id', 'id']);
+  if (!id) return null;
+  return { value: id, label: personName(row) || `Attendant ${id}` };
+}
+
 /** Only Bus Attendant staff can be picked; other staff never appear. */
 export function attendantOptions(rows: readonly AdminRecord[]): SetupOption[] {
+  const seen = new Set<string>();
   return rows.flatMap((row) => {
-    const designation = (pickText(row, ['designation', 'job', 'work', 'role']) ?? '').toLowerCase();
-    if (!designation.includes('attendant')) return [];
-    const id = pickText(row, ['id', 'employee_id']);
-    if (!id) return [];
-    return [{ value: id, label: personName(row) || `Attendant ${id}` }];
+    if (!isBusAttendantStaff(row)) return [];
+    const option = attendantOption(row);
+    if (!option || seen.has(option.value)) return [];
+    seen.add(option.value);
+    return [option];
   });
+}
+
+/**
+ * Attendants from GET /routes/setup-options (backend-filtered list).
+ * That payload is an aggregate { buses, drivers, attendants, ... } —
+ * the generic row extractor would return buses, so attendants are
+ * read by name here. Dedicated rows count even with no job field.
+ */
+export function setupOptionsAttendants(payload: AdminRecord): SetupOption[] {
+  const data = isRecord(payload.data) ? payload.data : payload;
+  const rows = Array.isArray(data.attendants)
+    ? data.attendants
+    : Array.isArray(data.attendantStaff)
+      ? data.attendantStaff
+      : [];
+  const seen = new Set<string>();
+  return rows.filter(isRecord).flatMap((row) => {
+    const status = normalizeJobKey(row.status);
+    if (status && !['active', 'on_leave', 'onleave', 'leave'].includes(status)) return [];
+    const option = attendantOption(row);
+    if (!option || seen.has(option.value)) return [];
+    seen.add(option.value);
+    return [option];
+  });
+}
+
+/** Union of attendant options from both sources, deduped by employee id. */
+export function mergeAttendantOptions(
+  ...lists: readonly (readonly SetupOption[])[]
+): SetupOption[] {
+  const byId = new Map<string, SetupOption>();
+  for (const list of lists) {
+    for (const option of list) {
+      if (!byId.has(option.value)) byId.set(option.value, option);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function routeOptions(rows: readonly AdminRecord[]): SetupOption[] {

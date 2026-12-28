@@ -7,12 +7,14 @@ import {
   busOptions,
   changeStudentStop,
   driverOptions,
+  mergeAttendantOptions,
   mergeStudents,
   moveStop,
   numericId,
   parseRouteDetail,
   removeStudent,
   routeOptions,
+  setupOptionsAttendants,
   vehicleRouteText,
 } from '../route-setup';
 import { buildStaffCreateBody } from '../staff-jobs';
@@ -86,6 +88,55 @@ describe('admin route setup dropdown options', () => {
       { id: 8, full_name: 'Meera Sharma', designation: 'Teacher' },
       { id: 9, full_name: 'Raju Kumar', designation: 'Driver' },
     ])).toEqual([{ value: '7', label: 'Sunita Devi' }]);
+  });
+
+  it('ramu shape: Bus Attendant in Staff appears in the dropdown', () => {
+    // Live: ramu / Bus Attendant / Transport / Active / BUS ATTENDANT
+    // badge in Staff, but Route Setup said no bus attendant found.
+    const ramu = {
+      id: 42, first_name: 'ramu', last_name: '',
+      designation: 'Bus Attendant', work: 'bus_attendant',
+      role: 'BUS_ATTENDANT', department: 'Transport', status: 'Active',
+      badge: 'BUS ATTENDANT', role_codes: ['BUS_ATTENDANT'],
+    };
+    expect(attendantOptions([ramu])).toEqual([{ value: '42', label: 'ramu' }]);
+    // Every existing variant on its own appears too.
+    for (const row of [
+      { id: 1, full_name: 'A', designation: ' Bus Attendant ', status: 'Active' },
+      { id: 2, full_name: 'B', work: 'bus_attendant', status: 'Active' },
+      { id: 3, full_name: 'C', role: 'BUS_ATTENDANT', status: 'Active' },
+      { id: 4, full_name: 'D', designation: 'Support Staff', role_codes: ['bus_attendant'], status: 'Active' },
+      { id: 5, full_name: 'E', designation: 'Non-Academic', badge: 'BUS ATTENDANT', department: 'Transport', status: 'Active' },
+      { id: 6, full_name: 'F', designation: 'Bus Attendant (Transport)', status: 'active' },
+    ]) expect(attendantOptions([row])).toHaveLength(1);
+    // Never: water attendant, driver, transport department alone, left.
+    for (const row of [
+      { id: 7, full_name: 'G', designation: 'Water Attendant', status: 'Active' },
+      { id: 8, full_name: 'H', designation: 'Driver', department: 'Transport', status: 'Active' },
+      { id: 9, full_name: 'I', department: 'Transport', status: 'Active' },
+      { id: 10, full_name: 'J', designation: 'Bus Attendant', status: 'Left' },
+    ]) expect(attendantOptions([row])).toEqual([]);
+  });
+
+  it('setup-options attendants read by name and union with staff list', () => {
+    const fromOptions = setupOptionsAttendants({
+      data: {
+        buses: [{ id: '3', name: 'Bus 3' }],
+        attendants: [
+          { employee_id: 42, name: 'ramu', designation: 'Bus Attendant', department: 'Transport', status: 'active' },
+          { employee_id: 43, name: 'Sunita Devi', status: 'active' },
+        ],
+      },
+    });
+    expect(fromOptions).toEqual([
+      { value: '42', label: 'ramu' },
+      { value: '43', label: 'Sunita Devi' },
+    ]);
+    const merged = mergeAttendantOptions(fromOptions, attendantOptions([
+      { id: 42, first_name: 'ramu', designation: 'Bus Attendant', status: 'Active' },
+      { id: 44, full_name: 'Raju Kumar', work: 'bus_attendant', status: 'Active' },
+    ]));
+    expect(merged.map((o) => o.value)).toEqual(['44', '42', '43']);
   });
 
   it('current attendant comes from assignments for this route only', () => {

@@ -19,11 +19,13 @@ import {
   busOptions,
   changeStudentStop,
   driverOptions,
+  mergeAttendantOptions,
   mergeStudents,
   moveStop,
   numericId,
   parseRouteDetail,
   removeStudent,
+  setupOptionsAttendants,
   studentChoice,
   type RouteStop,
   type RouteStudent,
@@ -96,9 +98,25 @@ export function RouteSetup({
     queryKey: ['admin', 'transport', 'drivers'],
     queryFn: () => fetchRows('/drivers', { limit: 100 }),
   });
+  // Attendants from BOTH sources, unioned: the backend-filtered
+  // setup-options list and the full staff list. Either one alone
+  // dropped real Bus Attendants live (ramu showed in Staff but not
+  // here); a failure in one source must not blank the other.
   const staff = useQuery({
     queryKey: ['admin', 'transport', 'attendants'],
-    queryFn: () => fetchRows('/employees', { limit: 200 }),
+    queryFn: async () => {
+      const [options, employees] = await Promise.allSettled([
+        fetchObject('/routes/setup-options'),
+        fetchRows('/employees', { limit: 500 }),
+      ]);
+      if (options.status === 'rejected' && employees.status === 'rejected') {
+        throw employees.reason;
+      }
+      return mergeAttendantOptions(
+        options.status === 'fulfilled' ? setupOptionsAttendants(options.value) : [],
+        employees.status === 'fulfilled' ? attendantOptions(employees.value) : [],
+      );
+    },
   });
   const assignments = useQuery({
     queryKey: ['admin', 'transport', 'attendant-assignments'],
@@ -264,10 +282,12 @@ export function RouteSetup({
         value={attendantId ?? NONE}
         placeholder="Select bus attendant"
         disabled={readOnly || busy}
-        options={[{ value: NONE, label: 'No bus attendant' }, ...attendantOptions(staff.data ?? [])]}
+        options={[{ value: NONE, label: 'No bus attendant' }, ...(staff.data ?? [])]}
         onSelect={pickAttendant}
       />
-      {staff.isSuccess && attendantOptions(staff.data).length === 0 ? (
+      {staff.isError ? (
+        <Text variant="caption" color="danger">Bus attendant list could not load. Tap route again to retry.</Text>
+      ) : staff.isSuccess && staff.data.length === 0 ? (
         <Text variant="caption">No Bus Attendant staff yet. Add one in People &gt; Staff &gt; Add staff.</Text>
       ) : null}
 
