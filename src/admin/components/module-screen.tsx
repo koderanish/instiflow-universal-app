@@ -6,6 +6,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import {
   adminErrorMessage,
   fetchObject,
+  flattenDetailLines,
   fetchRows,
   formatMoney,
   patchRecord,
@@ -241,22 +242,24 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                   detail.isPending ? (
                     <Text variant="caption">Loading profile…</Text>
                   ) : detail.isError ? (
-                    <Text variant="caption" color="danger">
-                      Profile could not load.
-                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Retry loading profile"
+                      onPress={() => void detail.refetch()}
+                    >
+                      <Text variant="caption" color="danger">
+                        Profile could not load. Tap to retry.
+                      </Text>
+                    </Pressable>
+                  ) : flattenDetailLines(detail.data).length === 0 ? (
+                    <Text variant="caption">No profile details yet.</Text>
                   ) : (
                     <View style={styles.detailBox}>
-                      {Object.entries(detail.data ?? {})
-                        .filter(
-                          ([, value]) =>
-                            typeof value === 'string' || typeof value === 'number',
-                        )
-                        .slice(0, 14)
-                        .map(([key, value]) => (
-                          <Text key={key} variant="caption">
-                            {key.replace(/_/g, ' ')}: {String(value)}
-                          </Text>
-                        ))}
+                      {flattenDetailLines(detail.data).map((line) => (
+                        <Text key={line.label} variant="caption">
+                          {line.label}: {line.value}
+                        </Text>
+                      ))}
                     </View>
                   )
                 ) : null}

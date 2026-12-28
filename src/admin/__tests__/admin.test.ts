@@ -1,4 +1,4 @@
-import { extractRows, formatMoney, pickNumber, pickText } from '../api';
+import { extractRows, flattenDetailLines, formatMoney, pickNumber, pickText } from '../api';
 import { ADMIN_GROUPS, ADMIN_MODULES, moduleByKey, modulesInGroup } from '../modules';
 
 describe('admin api helpers', () => {
@@ -16,6 +16,34 @@ describe('admin api helpers', () => {
     expect(pickNumber(row, ['balance'])).toBe(1250);
     expect(formatMoney(1250)).toBe('₹1,250');
     expect(formatMoney(null)).toBe('—');
+  });
+
+  it('flattens a nested student profile into readable lines', () => {
+    const lines = flattenDetailLines({
+      student: {
+        id: 6,
+        institution_id: 1,
+        full_name: 'Anish Kumar',
+        admission_no: 'DMPS-2026-0006',
+        class_name: 'Class 1',
+        section_name: 'A',
+        roll_number: 3,
+        guardian_name: 'Amitesh',
+        parent_phone: '9162394827',
+        fee_status_label: 'Clear',
+      },
+      guardians: [{ full_name: 'Amitesh', guardian_relation: 'Father', phone: '9162394827' }],
+      feeSummary: { fees_pending: 0, combined_dues: 0 },
+      combinedDues: 0,
+      enrollments: [{ id: 1 }],
+    });
+    const text = lines.map((line) => `${line.label}: ${line.value}`).join('\n');
+    expect(text).toContain('Full Name: Anish Kumar');
+    expect(text).toContain('Admission No: DMPS-2026-0006');
+    expect(text).toContain('Class Name: Class 1');
+    expect(text).toContain('Guardian Name: Amitesh');
+    expect(text).not.toContain('Institution Id');
+    expect(flattenDetailLines(undefined)).toEqual([]);
   });
 });
 
