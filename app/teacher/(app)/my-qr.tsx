@@ -1,14 +1,6 @@
-import { useRouter } from 'expo-router';
+import { Redirect } from 'expo-router';
 
-import { MyQrView } from '@staff/components/my-qr-view';
-
+/** Old My QR link: staff now scan the Principal QR. */
 export default function Screen() {
-  const router = useRouter();
-  return (
-    <MyQrView
-      onBack={() =>
-        router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)/profile')
-      }
-    />
-  );
+  return <Redirect href="/teacher/(app)/self-attendance" />;
 }

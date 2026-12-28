@@ -15,8 +15,8 @@ export const ADMIN_PATHS = {
   collect: '/admin/collect',
   sendUpdate: '/admin/send-update',
   preview: '/admin/preview',
-  myQr: '/admin/my-qr',
-  scanStaff: '/admin/scan-staff',
+  displayQr: '/admin/display-qr',
+  scanAttendance: '/admin/scan-attendance',
   changePassword: '/admin/change-password',
 } as const;
 
@@ -29,4 +29,4 @@ export function chatHref(id: string): Href {
 }
 
 /** Visible build stamp: a screenshot proves which bundle is live. */
-export const ADMIN_BUILD = 'admin-stable-3';
+export const ADMIN_BUILD = 'admin-stable-4';

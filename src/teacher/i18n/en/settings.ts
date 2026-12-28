@@ -2,7 +2,7 @@
 export const settings = {
   'settings.title': 'Settings',
   'settings.notifications': 'Notifications',
-  'settings.gateCheckIn': 'Gate Check-in (QR)',
+  'settings.gateCheckIn': 'Scan Attendance QR',
   'settings.myPay': 'My Pay',
   'settings.help': 'Help & Support',
   'settings.logout': 'Log out',

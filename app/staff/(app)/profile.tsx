@@ -8,7 +8,6 @@ import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
 import { useMyAttendance, useMyDuties } from '@staff/features/staff/hooks';
 import { roleLabel } from '@staff/lib/roles';
-import { hasPermission } from '@shared/auth/permissions';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
 import { fonts, useTheme } from '@staff/theme';
@@ -109,8 +108,8 @@ export default function ProfileScreen() {
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="My QR"
-          onPress={() => router.push('/staff/my-qr')}
+          accessibilityLabel="Scan Attendance QR"
+          onPress={() => router.push('/staff/attendance')}
           scaleTo={0.98}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
         >
@@ -124,40 +123,12 @@ export default function ProfileScreen() {
               justifyContent: 'center',
             }}
           >
-            <Ionicons name="qr-code" size={18} color={colors.accentInk} />
+            <Ionicons name="scan" size={18} color={colors.accentInk} />
           </View>
-          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My QR</AppText>
+          <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>Scan Attendance QR</AppText>
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
-      {hasPermission(user, 'staff_attendance.scan') ? (
-        <Card style={{ paddingVertical: 4, marginTop: 8 }}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Scan staff QR"
-            onPress={() => router.push('/staff/scan-staff')}
-            scaleTo={0.98}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
-          >
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 12,
-                backgroundColor: colors.accentTint,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Ionicons name="scan" size={18} color={colors.accentInk} />
-            </View>
-            <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>
-              Scan staff QR
-            </AppText>
-            <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-          </PressableScale>
-        </Card>
-      ) : null}
       <Card style={{ paddingVertical: 4, marginTop: 8 }}>
         <PressableScale
           accessibilityRole="button"

@@ -1,5 +1,6 @@
-import { ScanStaffView } from '@staff/components/scan-staff-view';
+import { Redirect } from 'expo-router';
 
+/** Old scan-staff link: staff now scan the Principal QR for themselves. */
 export default function Screen() {
-  return <ScanStaffView />;
+  return <Redirect href="/staff/attendance" />;
 }

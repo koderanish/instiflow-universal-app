@@ -1,5 +1,6 @@
-import { MyQrView } from '@staff/components/my-qr-view';
+import { Redirect } from 'expo-router';
 
+/** Old My QR link: staff now scan the Principal QR. */
 export default function Screen() {
-  return <MyQrView />;
+  return <Redirect href="/staff/attendance" />;
 }

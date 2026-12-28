@@ -1,12 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, View } from 'react-native';
 
+import { ApiError } from '@staff/api/client';
+import type { ScanLocation, ScanLocationStatus } from '@staff/api/services/staff.service';
 import { Screen } from '@staff/components/screen';
 import { AppText, Button, Card, ErrorBanner, IconTile, Loading, Row, SegmentedControl, TextField } from '@staff/components/ui';
-import { useMyAttendance, useScan } from '@staff/features/staff/hooks';
+import { useMyAttendance, useScanAttendanceQr } from '@staff/features/staff/hooks';
+import {
+  extractScanToken,
+  isExpiredQrError,
+  scanResultCopy,
+  type ScanQrResult,
+} from '@staff/lib/attendance-qr';
 import { formatClock, monthGrid, monthKey, monthLabel, shiftMonth } from '@staff/lib/dates';
 import { friendlyError } from '@staff/lib/errors';
 import { summarize } from '@staff/lib/summary';
@@ -15,6 +24,75 @@ import { fonts, useTheme } from '@staff/theme';
 import type { AttendanceStatus } from '@staff/types/staff';
 
 type Tab = 'scan' | 'history';
+
+/** '2026-12-29T08:05:00' or '08:05:00' -> '8:05 AM'. */
+function formatScanTime(value: string | null): string {
+  if (!value) return '';
+  const timePart = value.includes('T') ? value.split('T')[1] ?? '' : value;
+  return formatClock(timePart);
+}
+
+const LOCATION_TIMEOUT_MS = 5000;
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('location timeout')), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Device location at scan time. Denied/unavailable still submits the scan
+ * with location_status set, so the office can see why there is no location.
+ */
+async function fetchScanLocation(
+  warm: { location: ScanLocation; atMs: number } | null,
+): Promise<{ location: ScanLocation | null; locationStatus: ScanLocationStatus }> {
+  if (Platform.OS === 'web') return { location: null, locationStatus: 'unavailable' };
+  try {
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== 'granted') return { location: null, locationStatus: 'denied' };
+    try {
+      const current = await withTimeout(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        LOCATION_TIMEOUT_MS,
+      );
+      return {
+        location: {
+          latitude: current.coords.latitude,
+          longitude: current.coords.longitude,
+          accuracy: current.coords.accuracy ?? null,
+        },
+        locationStatus: 'granted',
+      };
+    } catch {
+      if (warm && Date.now() - warm.atMs < 60_000) {
+        return { location: warm.location, locationStatus: 'granted' };
+      }
+      const last = await Location.getLastKnownPositionAsync().catch(() => null);
+      if (last) {
+        return {
+          location: {
+            latitude: last.coords.latitude,
+            longitude: last.coords.longitude,
+            accuracy: last.coords.accuracy ?? null,
+          },
+          locationStatus: 'granted',
+        };
+      }
+      return { location: null, locationStatus: 'unavailable' };
+    }
+  } catch {
+    return { location: null, locationStatus: 'unavailable' };
+  }
+}
 
 function Corners() {
   const { colors } = useTheme();
@@ -29,21 +107,86 @@ function Corners() {
   );
 }
 
+type ScanOutcome =
+  | { kind: 'result'; result: ScanQrResult; locationStatus: ScanLocationStatus }
+  | { kind: 'error'; message: string; expired: boolean };
+
 function ScanPanel() {
   const attendance = useMyAttendance();
   const [permission, requestPermission] = useCameraPermissions();
   const [manual, setManual] = useState(false);
   const [code, setCode] = useState('');
-  const handled = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<ScanOutcome | null>(null);
+  const busyRef = useRef(false);
+  const warmLocation = useRef<{ location: ScanLocation; atMs: number } | null>(null);
+  const scan = useScanAttendanceQr();
+
+  // Warm up location early: the QR changes every 10 seconds, so a slow GPS
+  // fix at scan time must not make the code expire.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let alive = true;
+    void (async () => {
+      try {
+        const current = await Location.getForegroundPermissionsAsync();
+        if (current.status !== 'granted') return;
+        const position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (alive) {
+          warmLocation.current = {
+            location: {
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracy: position.coords.accuracy ?? null,
+            },
+            atMs: Date.now(),
+          };
+        }
+      } catch {
+        // Location is fetched again at scan time.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const today = attendance.data?.today;
-  const mode: 'in' | 'out' = today?.check_in && !today.check_out ? 'out' : 'in';
-  const scan = useScan(mode);
+  const doneToday = Boolean(today?.check_in && today.check_out);
 
-  const submit = (token: string) => {
-    if (handled.current || scan.isPending) return;
-    handled.current = true;
-    scan.mutate(token, { onSettled: () => (handled.current = false) });
+  const submit = async (raw: string) => {
+    const token = extractScanToken(raw);
+    if (!token || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setOutcome(null);
+    try {
+      const { location, locationStatus } = await fetchScanLocation(warmLocation.current);
+      const result = await scan.mutateAsync({ token, location, locationStatus });
+      setOutcome({ kind: 'result', result, locationStatus });
+      setCode('');
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0;
+      const message = error instanceof ApiError ? error.message : null;
+      const expired = isExpiredQrError(status, message);
+      setOutcome({
+        kind: 'error',
+        expired,
+        message: expired
+          ? 'This QR expired. Scan the new QR on the Principal screen.'
+          : friendlyError(error, 'Could not mark attendance. Please scan again.'),
+      });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const scanAgain = () => {
+    setOutcome(null);
+    setCode('');
   };
 
   if (attendance.isLoading) return <Loading />;
@@ -57,7 +200,33 @@ function ScanPanel() {
     );
   }
 
-  if (today?.check_in && today.check_out) {
+  if (outcome?.kind === 'result') {
+    const copy = scanResultCopy(outcome.result, formatScanTime);
+    const locationNote =
+      outcome.locationStatus === 'denied'
+        ? 'Location was not shared.'
+        : outcome.locationStatus === 'unavailable'
+          ? 'Location could not be read.'
+          : null;
+    return (
+      <View style={{ gap: 14 }}>
+        <Card>
+          <Row>
+            <IconTile name={copy.tone === 'good' ? 'checkmark' : 'time'} tone={copy.tone} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="heading">{copy.title}</AppText>
+              <AppText variant="caption" style={{ marginTop: 2 }}>
+                {[copy.detail, locationNote].filter(Boolean).join(' · ')}
+              </AppText>
+            </View>
+          </Row>
+        </Card>
+        <Button label="Scan again" tone="outline" onPress={scanAgain} />
+      </View>
+    );
+  }
+
+  if (doneToday && !outcome) {
     return (
       <Card>
         <Row>
@@ -65,30 +234,7 @@ function ScanPanel() {
           <View style={{ flex: 1 }}>
             <AppText variant="heading">Done for today</AppText>
             <AppText variant="caption" style={{ marginTop: 2 }}>
-              {`${formatClock(today.check_in)} to ${formatClock(today.check_out)}${today.working_hours ? ` · ${today.working_hours} h` : ''}`}
-            </AppText>
-          </View>
-        </Row>
-      </Card>
-    );
-  }
-
-  if (scan.isSuccess) {
-    const result = scan.data;
-    const text =
-      mode === 'in'
-        ? result && 'alreadyCheckedIn' in result && result.alreadyCheckedIn
-          ? 'You were already checked in'
-          : 'You are checked in'
-        : 'You are checked out';
-    return (
-      <Card>
-        <Row>
-          <IconTile name="checkmark" tone="good" />
-          <View style={{ flex: 1 }}>
-            <AppText variant="heading">{text}</AppText>
-            <AppText variant="caption" style={{ marginTop: 2 }}>
-              Your attendance is saved.
+              {`${formatScanTime(today?.check_in ?? null)} to ${formatScanTime(today?.check_out ?? null)}${today?.working_hours ? ` · ${today.working_hours} h` : ''}`}
             </AppText>
           </View>
         </Row>
@@ -99,26 +245,31 @@ function ScanPanel() {
   return (
     <View style={{ gap: 14 }}>
       <AppText muted style={{ fontSize: 15, lineHeight: 22 }}>
-        {mode === 'in'
-          ? 'Point your camera at the QR code displayed at the school gate.'
-          : 'You are checked in. Scan the gate QR again when you leave.'}
+        {today?.check_in
+          ? 'You are checked in. Scan the Principal QR again when you leave.'
+          : 'Scan the QR on the Principal screen. It changes every 10 seconds.'}
       </AppText>
-      {scan.isError ? <ErrorBanner message={friendlyError(scan.error)} /> : null}
-      {manual ? (
+      {outcome?.kind === 'error' ? <ErrorBanner message={outcome.message} /> : null}
+      {busy ? (
+        <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
+          <Loading />
+          <AppText variant="caption">Marking attendance…</AppText>
+        </Card>
+      ) : manual ? (
         <View style={{ gap: 14 }}>
           <TextField
-            label="Gate code"
+            label="Attendance code"
             value={code}
             onChangeText={setCode}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="Paste the code shown at the gate"
+            placeholder="Paste the code"
           />
           <Button
-            label={mode === 'in' ? 'Check in' : 'Check out'}
-            loading={scan.isPending}
+            label="Mark attendance"
+            loading={busy}
             disabled={code.trim().length === 0}
-            onPress={() => submit(code.trim())}
+            onPress={() => void submit(code)}
           />
         </View>
       ) : permission?.granted ? (
@@ -127,22 +278,24 @@ function ScanPanel() {
             style={{ flex: 1 }}
             facing="back"
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={scan.isPending ? undefined : ({ data }) => submit(data)}
+            onBarcodeScanned={busy ? undefined : ({ data }) => void submit(data)}
           />
           <Corners />
         </View>
       ) : (
         <Card style={{ gap: 12 }}>
           <AppText variant="heading">Camera access needed</AppText>
-          <AppText muted>The camera is only used to read the gate QR code.</AppText>
+          <AppText muted>The camera is only used to read the attendance QR.</AppText>
           <Button label="Allow camera" onPress={() => void requestPermission()} />
         </Card>
       )}
-      <Button
-        label={manual ? 'Use camera instead' : 'Enter code instead'}
-        tone="outline"
-        onPress={() => setManual((m) => !m)}
-      />
+      {!busy ? (
+        <Button
+          label={manual ? 'Use camera instead' : 'Enter code instead'}
+          tone="outline"
+          onPress={() => setManual((m) => !m)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -281,8 +434,9 @@ function HistoryPanel({ month, setMonth }: { month: string; setMonth: (m: string
 }
 
 /**
- * Shared Base Staff self-attendance experience (Gate QR check-in/out + monthly history).
- * Inherited by both Staff/Drivers (`/staff/attendance`) and Teachers (`/teacher/self-attendance`).
+ * Shared staff self-attendance: scan the Principal's dynamic QR
+ * (check-in/out + location) and monthly history. Used by Staff/Drivers
+ * (`/staff/attendance`), Teachers (`/teacher/self-attendance`) and Admin.
  */
 export function SelfAttendanceView({ showBackButton = false }: { showBackButton?: boolean }) {
   const router = useRouter();
@@ -312,7 +466,7 @@ export function SelfAttendanceView({ showBackButton = false }: { showBackButton?
           >
             <Ionicons name="chevron-back" size={20} color={colors.ink} />
           </PressableScale>
-          <AppText variant="heading">Gate Check-in</AppText>
+          <AppText variant="heading">Scan Attendance QR</AppText>
         </Row>
       ) : null}
       <SegmentedControl<Tab>
@@ -324,7 +478,7 @@ export function SelfAttendanceView({ showBackButton = false }: { showBackButton?
         onChange={setTab}
       />
       <AppText variant="display" style={{ marginTop: 8 }}>
-        {tab === 'scan' ? 'Scan gate QR' : 'Your attendance'}
+        {tab === 'scan' ? 'Scan Attendance QR' : 'Your attendance'}
       </AppText>
       {tab === 'scan' ? <ScanPanel /> : <HistoryPanel month={month} setMonth={setMonth} />}
     </Screen>

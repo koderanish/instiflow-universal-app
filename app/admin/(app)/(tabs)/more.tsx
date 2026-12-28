@@ -10,6 +10,7 @@ import { Card } from '@teacher/components/ui/card';
 import { Text } from '@teacher/components/ui/text';
 import { spacing } from '@teacher/theme';
 import { ADMIN_BUILD, ADMIN_PATHS } from '@admin/navigation';
+import { canDisplayAttendanceQr } from '@staff/lib/attendance-qr';
 
 export default function AdminMoreTab() {
   const user = useAuthStore((state) => state.user);
@@ -37,18 +38,21 @@ export default function AdminMoreTab() {
               },
             ]
           : []),
+        ...(canDisplayAttendanceQr(user)
+          ? [
+              {
+                label: 'Display Attendance QR',
+                subtitle: 'Show changing QR for staff to scan',
+                icon: 'qr-code-outline' as const,
+                href: ADMIN_PATHS.displayQr as Href,
+              },
+            ]
+          : []),
         {
-          label: 'My QR',
-          subtitle: 'Your staff QR for gate attendance',
-          icon: 'qr-code-outline',
-          href: ADMIN_PATHS.myQr as Href,
-        },
-        {
-          label: 'Scan staff QR',
-          subtitle: 'Mark staff attendance by scanning',
+          label: 'Scan Attendance QR',
+          subtitle: 'Scan Principal QR for your attendance',
           icon: 'scan-outline',
-          href: ADMIN_PATHS.scanStaff as Href,
-          permissions: ['staff_attendance.scan'],
+          href: ADMIN_PATHS.scanAttendance as Href,
         },
         {
           label: 'Change password',

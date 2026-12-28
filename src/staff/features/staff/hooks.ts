@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { dutiesApi, payApi, staffApi } from '@staff/api/services';
-import type { CheckInResult, CheckOutResult } from '@staff/api/services/staff.service';
+import type { ScanLocation, ScanLocationStatus } from '@staff/api/services/staff.service';
+import type { ScanQrResult } from '@staff/lib/attendance-qr';
 import { readTrip, subscribeTrip } from '@staff/tracking/trip';
 import type { TripState } from '@staff/tracking/rules';
 
@@ -52,10 +53,17 @@ export const useMarkStopStatus = () => {
   });
 };
 
-export const useScan = (mode: 'in' | 'out') => {
+export interface ScanAttendanceInput {
+  token: string;
+  location: ScanLocation | null;
+  locationStatus: ScanLocationStatus;
+}
+
+/** Scan the Principal's dynamic QR (check-in / check-out decided by backend). */
+export const useScanAttendanceQr = () => {
   const queryClient = useQueryClient();
-  return useMutation<CheckInResult | CheckOutResult, Error, string>({
-    mutationFn: (token: string) => (mode === 'in' ? staffApi.checkIn(token) : staffApi.checkOut(token)),
+  return useMutation<ScanQrResult, Error, ScanAttendanceInput>({
+    mutationFn: (input: ScanAttendanceInput) => staffApi.scanAttendanceQr(input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['attendance'] }),
   });
 };

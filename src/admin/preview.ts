@@ -127,7 +127,7 @@ const TEACHER_MENU: readonly PreviewMenuItem[] = [
   { key: 'syllabus', label: 'Syllabus', subtitle: 'Units, topics and progress', icon: 'book-outline', group: 'Teacher' },
   { key: 'timetable', label: 'Timetable', subtitle: 'Weekly class schedule', icon: 'calendar-outline', group: 'Teacher' },
   { key: 'notifications', label: 'Notifications', subtitle: 'School notices', icon: 'notifications-outline', group: 'Teacher' },
-  { key: 'profile', label: 'Me', subtitle: 'My leave, duties, pay and QR', icon: 'person-outline', group: 'Teacher' },
+  { key: 'profile', label: 'Me', subtitle: 'Leave, duties, pay, scan attendance QR', icon: 'person-outline', group: 'Teacher' },
 ];
 
 const DRIVER_MENU: readonly PreviewMenuItem[] = [
@@ -162,14 +162,14 @@ const DRIVER_MENU: readonly PreviewMenuItem[] = [
   {
     key: 'attendance',
     label: 'Attendance',
-    subtitle: 'Gate QR check-in and history',
+    subtitle: 'Scan Principal QR and history',
     icon: 'scan-outline',
     group: 'Driver',
   },
   {
     key: 'profile',
-    label: 'Profile / My QR',
-    subtitle: 'Pay, duties and staff QR',
+    label: 'Profile',
+    subtitle: 'Pay and duties',
     icon: 'person-outline',
     group: 'Driver',
   },
@@ -214,14 +214,14 @@ const ATTENDANT_MENU: readonly PreviewMenuItem[] = [
   {
     key: 'attendance',
     label: 'Attendance',
-    subtitle: 'Gate QR check-in and history',
+    subtitle: 'Scan Principal QR and history',
     icon: 'scan-outline',
     group: 'Bus Attendant',
   },
   {
     key: 'profile',
-    label: 'Profile / My QR',
-    subtitle: 'Pay, duties and staff QR',
+    label: 'Profile',
+    subtitle: 'Pay and duties',
     icon: 'person-outline',
     group: 'Bus Attendant',
   },
@@ -252,14 +252,14 @@ const SUPPORT_MENU: readonly PreviewMenuItem[] = [
   {
     key: 'attendance',
     label: 'Attendance',
-    subtitle: 'Gate QR check-in and history',
+    subtitle: 'Scan Principal QR and history',
     icon: 'scan-outline',
     group: 'Support Staff',
   },
   {
     key: 'profile',
-    label: 'Profile / QR',
-    subtitle: 'Pay and staff QR',
+    label: 'Profile',
+    subtitle: 'Pay and duties',
     icon: 'person-outline',
     group: 'Support Staff',
   },

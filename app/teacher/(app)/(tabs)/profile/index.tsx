@@ -31,7 +31,7 @@ interface LinkRow {
 }
 
 const LINKS: readonly LinkRow[] = [
-  { icon: 'qr-code', label: 'settings.gateCheckIn', href: '/teacher/(app)/self-attendance', feature: 'gateCheckIn' },
+  { icon: 'scan', label: 'settings.gateCheckIn', href: '/teacher/(app)/self-attendance', feature: 'scanAttendance' },
   { icon: 'notifications', label: 'settings.notifications', href: '/teacher/(app)/notifications', feature: 'notifications' },
   { icon: 'wallet', label: 'settings.myPay', href: '/teacher/(app)/pay', feature: 'pay' },
   { icon: 'help-circle', label: 'settings.help', href: '/teacher/(app)/help', feature: 'help' },
@@ -108,12 +108,6 @@ export default function ProfileScreen() {
       : []),
     ...(canUseTeacherFeature(user, 'duties')
       ? [{ key: 'duties', icon: 'clipboard' as IconName, label: 'My Duties', href: '/teacher/(app)/duties' as Href, badge: pendingDuties > 0 ? pendingDuties : undefined }]
-      : []),
-    ...(canUseTeacherFeature(user, 'myQr')
-      ? [{ key: 'myQr', icon: 'qr-code' as IconName, label: 'My QR', href: '/teacher/(app)/my-qr' as Href }]
-      : []),
-    ...(canUseTeacherFeature(user, 'scanStaff')
-      ? [{ key: 'scanStaff', icon: 'scan' as IconName, label: 'Scan staff QR', href: '/teacher/(app)/scan-staff' as Href }]
       : []),
     ...LINKS.filter((item) => canUseTeacherFeature(user, item.feature)).map((item) => ({
       key: item.label,

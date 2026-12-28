@@ -2,7 +2,7 @@ import type { ApiClient } from '../client';
 
 /**
  * Role-dashboard endpoints (bus attendant, support staff, driver extras,
- * staff QR). Some may not be live on the backend yet; callers must show
+ * staff extras). Some may not be live on the backend yet; callers must show
  * honest loading/empty/error states and never invent data.
  *
  * Assumed contracts:
@@ -16,8 +16,7 @@ import type { ApiClient } from '../client';
  * - GET  /duties/my/tasks                 -> support tasks (falls back to /duties/my in UI)
  * - PUT  /duties/my/tasks/:id/status      { status }
  * - POST /duties/reports                  { type, description, location? }
- * - GET  /staff-attendance/my-qr          -> { token } opaque employee QR token
- * - POST /staff-attendance/scan           { token } -> marked employee / duplicate
+ * Staff attendance QR lives in staff.service (display-qr / scan).
  */
 
 export type Row = Record<string, unknown>;
@@ -67,43 +66,6 @@ export interface BoardingEventInput {
   recordedAt: string;
 }
 
-export interface ScanResult {
-  name: string | null;
-  action: string | null;
-  duplicate: boolean;
-  message: string | null;
-}
-
-export function parseScanResult(payload: unknown): ScanResult {
-  const row = isRow(payload) ? (isRow(payload.data) ? payload.data : payload) : {};
-  const status = (pickText(row, ['status', 'action', 'result']) ?? '').toLowerCase();
-  return {
-    name: pickText(row, ['employee_name', 'full_name', 'name']),
-    action: pickText(row, ['action', 'status']),
-    duplicate:
-      row.duplicate === true ||
-      row.already_marked === true ||
-      row.alreadyMarked === true ||
-      status.includes('already') ||
-      status.includes('duplicate'),
-    message: pickText(row, ['message']),
-  };
-}
-
-export function parseQrToken(payload: unknown): string | null {
-  if (typeof payload === 'string' && payload.trim()) return payload.trim();
-  if (!isRow(payload)) return null;
-  const direct = pickText(payload, [
-    'token',
-    'qr_token',
-    'qrToken',
-    'employee_qr_token',
-    'qr_code',
-    'code',
-  ]);
-  if (direct) return direct;
-  return parseQrToken(payload.data);
-}
 
 export function createRoleDashboardsService(client: ApiClient) {
   return {
@@ -170,22 +132,6 @@ export function createRoleDashboardsService(client: ApiClient) {
     }): Promise<Row> {
       const payload = await client.post<unknown>('/duties/reports', input);
       return isRow(payload) ? payload : {};
-    },
-    /**
-     * Opaque employee QR token, or null when the endpoint is not live yet.
-     * Hard 10s cap (not the 30s default): the QR screen must answer with a
-     * code or a clear message, never spin.
-     */
-    async myQrToken(signal?: AbortSignal): Promise<string | null> {
-      const payload = await client.get<unknown>('/staff-attendance/my-qr', undefined, {
-        timeoutMs: 10_000,
-        signal,
-      });
-      return parseQrToken(payload);
-    },
-    async scanStaffQr(token: string): Promise<ScanResult> {
-      const payload = await client.post<unknown>('/staff-attendance/scan', { token });
-      return parseScanResult(payload);
     },
   };
 }

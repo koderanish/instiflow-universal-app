@@ -14,6 +14,7 @@ import { Text } from '@teacher/components/ui/text';
 import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { nowIST } from '@teacher/utils/date-ist';
 import { ADMIN_PATHS, moduleHref } from '@admin/navigation';
+import { canDisplayAttendanceQr, DISPLAY_QR_PERMISSIONS } from '@staff/lib/attendance-qr';
 
 function greeting(hour: number): string {
   if (hour < 12) return 'Good morning';
@@ -28,9 +29,18 @@ interface QuickAction {
   permissions: readonly string[];
   /** When set, the action opens a registry module and needs module access. */
   moduleKey?: string;
+  /** Display-QR action: Admin/Principal/permission holders only. */
+  displayQr?: boolean;
 }
 
 const QUICK_ACTIONS: readonly QuickAction[] = [
+  {
+    label: 'Display Attendance QR',
+    icon: 'qr-code-outline',
+    href: ADMIN_PATHS.displayQr as Href,
+    permissions: DISPLAY_QR_PERMISSIONS,
+    displayQr: true,
+  },
   {
     label: 'New admission',
     icon: 'person-add-outline',
@@ -172,7 +182,7 @@ export default function AdminTodayScreen() {
   );
   const quickActions = QUICK_ACTIONS.filter(
     (action) =>
-      hasAnyPermission(user, action.permissions) &&
+      (action.displayQr ? canDisplayAttendanceQr(user) : hasAnyPermission(user, action.permissions)) &&
       (!action.moduleKey || canOpenModule(user, action.moduleKey)),
   );
   const isAdmin = getAvailableRoles(user).includes('admin');

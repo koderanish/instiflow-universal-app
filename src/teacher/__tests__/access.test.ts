@@ -37,12 +37,11 @@ describe('teacher access', () => {
       },
       effective_permissions: ['attendance.markAttendance', 'attendance.viewAttendance', 'masterData.viewStudentRegistry', 'academics.viewTimetable', 'academics.viewSyllabus', 'academics.viewExams', 'academics.viewResults'],
     };
-    for (const feature of ['diary', 'messages', 'notifications', 'schedule', 'students', 'classes', 'attendance', 'homework', 'marks', 'exams', 'syllabus', 'studentLeave', 'myLeave', 'myQr'] as const) {
+    for (const feature of ['diary', 'messages', 'notifications', 'schedule', 'students', 'classes', 'attendance', 'homework', 'marks', 'exams', 'syllabus', 'studentLeave', 'myLeave', 'scanAttendance'] as const) {
       expect(canUseTeacherFeature(user, feature)).toBe(true);
     }
     // Notice sending stays opt-in for a baseline teacher.
     expect(canUseTeacherFeature(user, 'noticeSend')).toBe(false);
-    expect(canUseTeacherFeature(user, 'scanStaff')).toBe(false);
   });
 
   it('fails closed with no grants: only self-service remains', () => {
@@ -53,7 +52,7 @@ describe('teacher access', () => {
     expect(canUseTeacherFeature(user, 'diary')).toBe(false);
     expect(canUseTeacherFeature(user, 'profile')).toBe(true);
     expect(canUseTeacherFeature(user, 'myLeave')).toBe(true);
-    expect(canUseTeacherFeature(user, 'myQr')).toBe(true);
+    expect(canUseTeacherFeature(user, 'scanAttendance')).toBe(true);
   });
 
   it('fails closed when the permission payload is missing or unknown', () => {
@@ -109,12 +108,10 @@ describe('teacher access', () => {
     // Finance/staff grants alone do not open teaching screens.
     expect(canUseTeacherFeature(rich, 'students')).toBe(false);
     expect(canUseTeacherFeature(rich, 'attendance')).toBe(false);
-    expect(canUseTeacherFeature(rich, 'scanStaff')).toBe(false);
   });
 
-  it('scan staff needs its exact grant; notice sending needs an edit grant', () => {
-    expect(canUseTeacherFeature(teacher(), 'scanStaff')).toBe(false);
-    expect(canUseTeacherFeature(teacher({ effective_permissions: ['staff_attendance.scan'] }), 'scanStaff')).toBe(true);
+  it('notice sending needs an edit grant; attendance scan is self-service', () => {
+    expect(canUseTeacherFeature(teacher(), 'scanAttendance')).toBe(true);
     expect(canUseTeacherFeature(teacher(), 'noticeSend')).toBe(false);
     expect(
       canUseTeacherFeature(teacher({ effective_permissions: ['communication.edit'] }), 'noticeSend'),
@@ -128,6 +125,8 @@ describe('teacher access', () => {
     expect(teacherFeatureForSegments(['teacher', '(app)', 'change-password'])).toBeNull();
     expect(teacherFeatureForSegments(['teacher', '(app)', 'communication'])).toBe('noticeSend');
     expect(teacherFeatureForSegments(['teacher', '(app)', 'students', '[id]'])).toBe('students');
+    expect(teacherFeatureForSegments(['teacher', '(app)', 'self-attendance'])).toBe('scanAttendance');
+    expect(teacherFeatureForSegments(['teacher', '(app)', 'my-qr'])).toBe('scanAttendance');
   });
 
   describe('add student as class teacher', () => {

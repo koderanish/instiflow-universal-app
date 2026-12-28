@@ -12,7 +12,6 @@ import { Redirect, Tabs, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { hasPermission } from '@shared/auth/permissions';
 import { getAvailableRoles, STAFF_SHELL_ROLES, type AppRole } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { TabBar } from '@staff/components/tab-bar';
@@ -94,9 +93,6 @@ function StaffShell() {
   };
   const allowedForScreen = screenRoles[screen];
   if (allowedForScreen && !allowedForScreen.some((role) => shellRoles.includes(role))) {
-    return <Redirect href="/staff/(app)" />;
-  }
-  if (screen === 'scan-staff' && !hasPermission(user, 'staff_attendance.scan')) {
     return <Redirect href="/staff/(app)" />;
   }
 

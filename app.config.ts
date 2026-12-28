@@ -64,9 +64,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier,
     supportsTablet: false,
     infoPlist: {
-      NSCameraUsageDescription: 'Scan the school gate QR code to mark attendance.',
+      NSCameraUsageDescription: 'Scan the Principal attendance QR code to mark attendance.',
       NSLocationWhenInUseUsageDescription:
-        'Share the bus location with parents while a trip is running.',
+        'Share your location when you scan attendance, and share the bus location with parents while a trip is running.',
       NSLocationAlwaysAndWhenInUseUsageDescription:
         'Keep sharing the bus location with parents when the screen is off during a trip.',
       UIBackgroundModes: ['location'],
@@ -99,7 +99,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-router',
     'expo-secure-store',
-    ['expo-camera', { cameraPermission: 'Scan the school gate QR code to mark attendance.' }],
+    ['expo-camera', { cameraPermission: 'Scan the Principal attendance QR code to mark attendance.' }],
     [
       'expo-location',
       {

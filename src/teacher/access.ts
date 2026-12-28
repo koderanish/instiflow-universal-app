@@ -19,7 +19,7 @@ import {
  *   effective_permissions / effective_access. No grant, no menu entry and
  *   no route. An explicit deny always wins, even over an allow and even
  *   for an admin who is also a teacher.
- * - Self-service (own profile, own QR, own leave, own pay, own duties)
+ * - Self-service (own profile, own attendance scan, own leave, own pay, own duties)
  *   needs no school-data grant, but an explicit deny or a switched-off
  *   bought module still hides it.
  * - Bought-module gating: when the API lists enabled modules, a feature
@@ -29,7 +29,7 @@ import {
  */
 
 /** Build stamp shown in Teacher profile footer for live verification. */
-export const TEACHER_BUILD = 'teacher-stable-10';
+export const TEACHER_BUILD = 'teacher-stable-11';
 
 export type TeacherFeature =
   | 'today'
@@ -50,9 +50,7 @@ export type TeacherFeature =
   | 'duties'
   | 'pay'
   | 'notifications'
-  | 'myQr'
-  | 'gateCheckIn'
-  | 'scanStaff'
+  | 'scanAttendance'
   | 'help'
   | 'addStudent'
   | 'addSubject';
@@ -71,8 +69,7 @@ export const TEACHER_FEATURES: Record<TeacherFeature, FeatureRule> = {
   profile: { self: true, permissions: [], modules: [] },
   help: { self: true, permissions: [], modules: [] },
   myLeave: { self: true, permissions: [], modules: ['staff', 'attendance'] },
-  myQr: { self: true, permissions: [], modules: ['staff', 'attendance'] },
-  gateCheckIn: { self: true, permissions: [], modules: ['staff', 'attendance'] },
+  scanAttendance: { self: true, permissions: [], modules: ['staff', 'attendance'] },
   duties: { self: true, permissions: ['duties.view'], modules: ['staff', 'payroll'] },
   pay: { self: true, permissions: ['payroll.view'], modules: ['payroll', 'staff'] },
   notifications: {
@@ -174,10 +171,6 @@ export const TEACHER_FEATURES: Record<TeacherFeature, FeatureRule> = {
   studentLeave: {
     permissions: ['leave.view', 'leave.approve', 'leave.edit', 'attendance.approve', 'attendance.view', 'students.view'],
     modules: ['students', 'attendance', 'academics'],
-  },
-  scanStaff: {
-    permissions: ['staff_attendance.scan'],
-    modules: ['staff', 'attendance'],
   },
   // Add Subject keeps its exact backend key. Add Student visibility is
   // decided by canAddStudentAsClassTeacher below (class-teacher scope),
@@ -294,9 +287,9 @@ const SEGMENT_FEATURE: Record<string, TeacherFeature> = {
   duties: 'duties',
   pay: 'pay',
   notifications: 'notifications',
-  'my-qr': 'myQr',
-  'self-attendance': 'gateCheckIn',
-  'scan-staff': 'scanStaff',
+  'my-qr': 'scanAttendance',
+  'self-attendance': 'scanAttendance',
+  'scan-staff': 'scanAttendance',
   help: 'help',
 };
 

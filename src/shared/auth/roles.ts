@@ -195,7 +195,7 @@ function permissionsSuggest(user: AuthLike, keys: readonly string[]): boolean {
  *
  * Fail-closed rules:
  * - admin never gets the generic staff shell (Admin covers the school and
- *   must not be asked to scan the gate QR);
+ *   uses the Admin shell for attendance QR);
  * - an unknown/custom role with no recognized permissions gets nothing —
  *   there is no generic-staff fail-open;
  * - a custom role whose permissions map to school modules gets the

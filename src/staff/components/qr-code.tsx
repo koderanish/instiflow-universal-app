@@ -33,7 +33,7 @@ export function QrCode({ value, size = 220 }: { value: string; size?: number }) 
 
   return (
     <View
-      accessibilityLabel="Your staff QR code"
+      accessibilityLabel="Attendance QR code"
       style={{
         width: size,
         height: size,

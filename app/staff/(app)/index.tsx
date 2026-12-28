@@ -27,7 +27,6 @@ import { firstName, formatClock, greeting, longDate } from '@staff/lib/dates';
 import { friendlyError, isNotFound } from '@staff/lib/errors';
 import { RoleMenu, RoleMenuTitle, type RoleMenuItem } from '@staff/components/role-menu';
 import { isBusAttendant, isDriver, isSupportStaff, roleLabel } from '@staff/lib/roles';
-import { hasPermission } from '@shared/auth/permissions';
 import { supportDesignationLabel } from '@shared/auth/roles';
 import { summarize } from '@staff/lib/summary';
 import { PressableScale } from '@staff/motion/pressable-scale';
@@ -87,8 +86,8 @@ function CheckInCard() {
             {today?.check_out
               ? `Checked out at ${formatClock(today.check_out)}`
               : done
-                ? 'Scan again at the gate when you leave'
-                : 'Scan the gate QR when you arrive'}
+                ? 'Scan Principal QR again when you leave'
+                : 'Scan Principal QR when you arrive'}
           </AppText>
         </View>
       </Row>
@@ -445,7 +444,6 @@ export default function TodayScreen() {
   const driver = isDriver(user);
   const attendant = isBusAttendant(user);
   const support = isSupportStaff(user);
-  const canScanStaff = hasPermission(user, 'staff_attendance.scan');
   const now = new Date();
   const attendance = useMyAttendance();
   const route = useMyRoute(driver);
@@ -521,18 +519,12 @@ export default function TodayScreen() {
       </View>
       <CheckInCard />
       <DutiesPreviewCard />
-      {driver ? (
-        <DriverRoute />
-      ) : (
-        <>
-          <Button
-            label="Scan gate QR"
-            icon="scan"
-            onPress={() => router.push('/staff/attendance')}
-          />
-          <StaffSummary />
-        </>
-      )}
+      <Button
+        label="Scan Attendance QR"
+        icon="scan"
+        onPress={() => router.push('/staff/attendance')}
+      />
+      {driver ? <DriverRoute /> : <StaffSummary />}
       {attendant ? (
         <>
           <RoleMenuTitle>Bus attendant</RoleMenuTitle>
@@ -599,10 +591,10 @@ export default function TodayScreen() {
                   href: '/staff/support-reports',
                 },
                 {
-                  label: 'Profile / QR',
-                  subtitle: 'Pay and your staff QR',
-                  icon: 'qr-code-outline',
-                  href: '/staff/my-qr',
+                  label: 'Scan Attendance QR',
+                  subtitle: 'Scan Principal QR for attendance',
+                  icon: 'scan-outline',
+                  href: '/staff/attendance',
                 },
               ] as RoleMenuItem[]
             }
@@ -637,20 +629,6 @@ export default function TodayScreen() {
             }
           />
         </>
-      ) : null}
-      {canScanStaff ? (
-        <RoleMenu
-          items={
-            [
-              {
-                label: 'Scan staff QR',
-                subtitle: 'Mark staff attendance by scanning',
-                icon: 'scan-outline',
-                href: '/staff/scan-staff',
-              },
-            ] as RoleMenuItem[]
-          }
-        />
       ) : null}
     </Screen>
   );

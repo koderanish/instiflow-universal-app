@@ -10,6 +10,7 @@ import { I18nProvider } from '@teacher/i18n';
 import { AppProviders } from '@teacher/providers/query-provider';
 import { lightPalette, ThemeProvider, useTheme } from '@teacher/theme';
 import { ADMIN_PATHS } from '@admin/navigation';
+import { canDisplayAttendanceQr } from '@staff/lib/attendance-qr';
 
 /**
  * Admin experience: the whole school in the app, same UI family as Teacher.
@@ -25,7 +26,6 @@ const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   collect: ['finance.collect', 'finance.manage', 'finance.edit', 'finance.create'],
   'send-update': ['communication.send', 'communication.manage', 'communication.create', 'communication.edit'],
   chat: ['communication.view'],
-  'scan-staff': ['staff_attendance.scan'],
   preview: ['roles.view', 'staff.view', 'settings.view'],
 };
 export default function AdminAppLayout() {
@@ -87,6 +87,9 @@ function AdminShell() {
   // bounce taps. Module routes check themselves and show no-access.
   const leaf = segments[segments.length - 1];
   const parent = segments[segments.length - 2];
+  if ((leaf === 'display-qr' || leaf === 'my-qr') && !canDisplayAttendanceQr(user)) {
+    return <Redirect href={ADMIN_PATHS.more as Href} />;
+  }
   for (const [screen, permissions] of Object.entries(SCREEN_PERMISSIONS)) {
     const onScreen = screen === 'chat' ? parent === 'chat' : leaf === screen;
     if (screen !== 'preview' && onScreen && !hasAnyPermission(user, permissions)) {
