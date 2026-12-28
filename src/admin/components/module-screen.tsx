@@ -5,6 +5,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import {
   adminErrorMessage,
+  fetchObject,
   fetchRows,
   formatMoney,
   patchRecord,
@@ -41,11 +42,13 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ['admin', module.key, module.searchParam ? search.trim() : ''],
     queryFn: () =>
       fetchRows(module.listPath ?? '', {
+        ...(module.fixedQuery ?? {}),
         ...(module.searchParam && search.trim() ? { [module.searchParam]: search.trim() } : {}),
         limit: 100,
       }),
@@ -62,6 +65,13 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
       ),
     );
   }, [query.data, module.searchParam, search]);
+
+  const detail = useQuery({
+    queryKey: ['admin', module.key, 'detail', openId],
+    queryFn: () =>
+      fetchObject((module.detailPath ?? '').replace(':id', encodeURIComponent(openId ?? ''))),
+    enabled: !!module.detailPath && !!openId,
+  });
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ['admin', module.key] });
@@ -191,6 +201,18 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
             const actions = visibleActions(row);
             return (
               <Card key={pickText(row, ['id']) ?? `${title}-${index}`} style={styles.rowCard}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={title}
+                  onPress={() => {
+                    const id = pickText(row, ['id']);
+                    if (module.rowHref && id) {
+                      router.push(module.rowHref.replace(':id', encodeURIComponent(id)) as Href);
+                    } else if (module.detailPath && id) {
+                      setOpenId((prev) => (prev === id ? null : id));
+                    }
+                  }}
+                >
                 <View style={styles.rowTop}>
                   <View style={styles.rowText}>
                     <Text variant="label" numberOfLines={2}>
@@ -214,6 +236,30 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                     </View>
                   ) : null}
                 </View>
+                </Pressable>
+                {module.detailPath && openId !== null && openId === pickText(row, ['id']) ? (
+                  detail.isPending ? (
+                    <Text variant="caption">Loading profile…</Text>
+                  ) : detail.isError ? (
+                    <Text variant="caption" color="danger">
+                      Profile could not load.
+                    </Text>
+                  ) : (
+                    <View style={styles.detailBox}>
+                      {Object.entries(detail.data ?? {})
+                        .filter(
+                          ([, value]) =>
+                            typeof value === 'string' || typeof value === 'number',
+                        )
+                        .slice(0, 14)
+                        .map(([key, value]) => (
+                          <Text key={key} variant="caption">
+                            {key.replace(/_/g, ' ')}: {String(value)}
+                          </Text>
+                        ))}
+                    </View>
+                  )
+                ) : null}
                 {actions.length > 0 ? (
                   <View style={styles.actions}>
                     {actions.map((action) => (
@@ -263,6 +309,7 @@ const createStyles = ({ colors }: Theme) =>
       borderWidth: 1,
       borderColor: colors.border,
     },
+    detailBox: { gap: 2, marginTop: spacing.xs },
     actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
     actionButton: {
       borderRadius: 999,

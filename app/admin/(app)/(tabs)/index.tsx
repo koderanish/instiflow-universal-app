@@ -46,7 +46,7 @@ export default function AdminTodayScreen() {
   });
   const pendingLeave = useQuery({
     queryKey: ['admin', 'leave', 'pending-count'],
-    queryFn: () => fetchRows('/leave-requests', { status: 'pending', limit: 100 }),
+    queryFn: () => fetchRows('/leave-requests', { type: 'staff', status: 'pending', limit: 100 }),
   });
 
   const stats = dashboard.data ?? {};

@@ -29,6 +29,13 @@ describe('admin module registry', () => {
     }
     expect(moduleByKey('students')?.title).toBe('Students');
     expect(moduleByKey('dues')?.listPath).toBe('/finance/reports');
-    expect(moduleByKey('receipts')?.listPath).toBe('/fees/report/collection');
+    expect(moduleByKey('receipts')?.listPath).toBe('/fee-engine/receipts');
+    expect(moduleByKey('report-finance')).toBeTruthy();
+    expect(moduleByKey('vehicles')).toBeTruthy();
+    expect(moduleByKey('drivers')).toBeTruthy();
+    expect(moduleByKey('bus-live')).toBeTruthy();
+    // No Settings in Admin app; RBAC narrowing comes later.
+    expect(moduleByKey('settings')).toBeUndefined();
+    expect(moduleByKey('roles')).toBeUndefined();
   });
 });
