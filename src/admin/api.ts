@@ -149,6 +149,11 @@ export async function putRecord(
   return isRecord(payload) ? payload : {};
 }
 
+export async function deleteRecord(path: string): Promise<AdminRecord> {
+  const payload = await apiClient.delete<unknown>(path);
+  return isRecord(payload) ? payload : {};
+}
+
 export function formatMoney(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   return `₹${Math.round(value).toLocaleString('en-IN')}`;

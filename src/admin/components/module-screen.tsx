@@ -26,6 +26,8 @@ import {
   SUPPORT_STAFF_DESIGNATIONS,
 } from '@admin/staff-jobs';
 import { usePreviewStore } from '@admin/preview-store';
+import { busOptions, numericId, routeOptions, vehicleRouteText } from '@admin/route-setup';
+import { RouteSetup } from './route-setup';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -34,6 +36,7 @@ import { ErrorState } from '@teacher/components/ui/error-state';
 import { Input } from '@teacher/components/ui/input';
 import { Screen } from '@teacher/components/ui/screen';
 import { SearchInput } from '@teacher/components/ui/search-input';
+import { Select } from '@teacher/components/ui/select';
 import { SkeletonList } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
 import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
@@ -65,6 +68,8 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   const [staffJobId, setStaffJobId] = useState('teacher');
   const [supportDesignation, setSupportDesignation] = useState<string>('Helper');
   const [createLogin, setCreateLogin] = useState(true);
+  const [staffRouteId, setStaffRouteId] = useState<string | null>(null);
+  const [staffVehicleId, setStaffVehicleId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const previewActive = usePreviewStore((state) => state.preview !== null);
 
@@ -95,6 +100,19 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
     );
   }, [query.data, module.searchParam, search]);
 
+  const staffNeedsVehicleRoute =
+    module.key === 'staff' && showCreate && !!staffJobById(staffJobId).needsVehicleRoute;
+  const staffRoutes = useQuery({
+    queryKey: ['admin', 'staff', 'route-options'],
+    queryFn: () => fetchRows('/routes', { limit: 100 }),
+    enabled: staffNeedsVehicleRoute,
+  });
+  const staffBuses = useQuery({
+    queryKey: ['admin', 'staff', 'bus-options'],
+    queryFn: () => fetchRows('/vehicles', { limit: 100 }),
+    enabled: staffNeedsVehicleRoute,
+  });
+
   const detail = useQuery({
     queryKey: ['admin', module.key, 'detail', openId],
     queryFn: async () => {
@@ -113,7 +131,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
         return found;
       }
     },
-    enabled: !!module.detailPath && !!openId,
+    enabled: !!module.detailPath && !!openId && module.key !== 'transport',
     retry: 1,
   });
 
@@ -129,7 +147,13 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
           email: form.email ?? '',
           jobId: staffJobId,
           supportDesignation,
-          vehicleRoute: form.assigned_area ?? '',
+          vehicleRoute:
+            vehicleRouteText(
+              busOptions(staffBuses.data ?? []).find((o) => o.value === staffVehicleId)?.label ?? '',
+              routeOptions(staffRoutes.data ?? []).find((o) => o.value === staffRouteId)?.label ?? '',
+            ) || (form.assigned_area ?? ''),
+          routeId: numericId(staffRouteId),
+          vehicleId: numericId(staffVehicleId),
           monthlySalary: form.monthly_salary ?? '',
           createLogin,
         }));
@@ -147,6 +171,8 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
     },
     onSuccess: async () => {
       setForm({});
+      setStaffRouteId(null);
+      setStaffVehicleId(null);
       setFormError(null);
       setShowCreate(false);
       await invalidate();
@@ -244,7 +270,35 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                 </>
               ) : null}
               {staffJobById(staffJobId).needsVehicleRoute ? (
-                <Input label="Vehicle / Route" value={form.assigned_area ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, assigned_area: text }))} placeholder="e.g. Bus 3 · Route A" autoCapitalize="words" />
+                <>
+                  <Select
+                    label="Route"
+                    value={staffRouteId}
+                    placeholder="Select route"
+                    options={routeOptions(staffRoutes.data ?? [])}
+                    onSelect={setStaffRouteId}
+                  />
+                  <Select
+                    label="Bus"
+                    value={staffVehicleId}
+                    placeholder="Select bus"
+                    options={busOptions(staffBuses.data ?? [])}
+                    onSelect={setStaffVehicleId}
+                  />
+                  {staffRoutes.isError || staffBuses.isError ? (
+                    <Text variant="caption" color="danger">Route / bus list could not load. You can type below, or close and try again.</Text>
+                  ) : null}
+                  {!staffRouteId && !staffVehicleId ? (
+                    <>
+                      <Input label="Or type vehicle / route" value={form.assigned_area ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, assigned_area: text }))} placeholder="e.g. Bus 3 · Route A" autoCapitalize="words" />
+                      <Text variant="caption" color="danger">
+                        Pick Route and Bus from the list so bus attendance works. Typed text may not match a bus or route.
+                      </Text>
+                    </>
+                  ) : (
+                    <Text variant="caption">Route / bus picked from the list. This links their app to that bus.</Text>
+                  )}
+                </>
               ) : null}
               <Input label="Monthly salary" value={form.monthly_salary ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, monthly_salary: text }))} placeholder="e.g. 15000" keyboardType="numeric" />
               <Pressable accessibilityRole="checkbox" accessibilityLabel="Create login" accessibilityState={{ checked: createLogin }} onPress={() => setCreateLogin((value) => !value)} style={styles.chip}>
@@ -343,7 +397,13 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                   ) : null}
                 </View>
                 </Pressable>
-                {module.detailPath && openId !== null && openId === pickText(row, ['id']) ? (
+                {module.key === 'transport' && openId !== null && openId === pickText(row, ['id']) ? (
+                  <RouteSetup
+                    routeId={openId}
+                    readOnly={previewActive}
+                    onChanged={() => void invalidate()}
+                  />
+                ) : module.detailPath && openId !== null && openId === pickText(row, ['id']) ? (
                   detail.isPending ? (
                     <View style={styles.detailBox}>
                       {flattenDetailLines(row).map((line) => (

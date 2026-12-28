@@ -37,7 +37,7 @@ export const SUPPORT_STAFF_DESIGNATIONS = [
 ] as const;
 
 export function staffJobById(id: string): StaffJob {
-  return STAFF_JOBS.find((job) => job.id === id) ?? STAFF_JOBS[0];
+  return STAFF_JOBS.find((job) => job.id === id) ?? STAFF_JOBS[0]!;
 }
 
 export interface StaffCreateForm {
@@ -47,6 +47,9 @@ export interface StaffCreateForm {
   jobId: string;
   supportDesignation: string;
   vehicleRoute: string;
+  /** Picked from the Route / Bus dropdowns (numeric ids), when chosen. */
+  routeId?: number | null;
+  vehicleId?: number | null;
   monthlySalary: string;
   createLogin: boolean;
 }
@@ -55,8 +58,9 @@ export interface StaffCreateForm {
  * Build the POST /employees/staff body. Throws a short English message the
  * form can show as-is. Login invite is created by the backend with the
  * job's fixed role (Bus Attendant -> mobile bus_attendant, Support Staff
- * -> mobile support_staff); vehicle/route text is matched to the school's
- * bus/route and saved as the transport assignment.
+ * -> mobile support_staff); the Route / Bus dropdowns send route_id/vehicle_id, and
+ * typed vehicle/route text is matched to the school's bus/route as a
+ * fallback; either way it is saved as the transport assignment.
  */
 export function buildStaffCreateBody(form: StaffCreateForm): Record<string, unknown> {
   const fullName = form.fullName.trim();
@@ -82,8 +86,12 @@ export function buildStaffCreateBody(form: StaffCreateForm): Record<string, unkn
       ? form.supportDesignation
       : 'Helper';
   }
-  if (job.needsVehicleRoute && form.vehicleRoute.trim()) {
-    body.assigned_area = form.vehicleRoute.trim();
+  if (job.needsVehicleRoute) {
+    // Dropdown picks send exact ids; assigned_area text stays as the
+    // fallback the backend matches when no id is sent.
+    if (form.routeId) body.route_id = form.routeId;
+    if (form.vehicleId) body.vehicle_id = form.vehicleId;
+    if (form.vehicleRoute.trim()) body.assigned_area = form.vehicleRoute.trim();
   }
   const salary = Number(form.monthlySalary.trim());
   if (form.monthlySalary.trim() && Number.isFinite(salary) && salary > 0) {
