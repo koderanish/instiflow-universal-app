@@ -56,6 +56,8 @@ describe('admin module registry', () => {
       expect(module.listPath).toBeTruthy();
     }
     expect(moduleByKey('students')?.title).toBe('Students');
+    // Light endpoint, not the heavy /profile aggregate that timed out.
+    expect(moduleByKey('students')?.detailPath).toBe('/students/:id');
     expect(moduleByKey('dues')?.listPath).toBe('/finance/reports');
     expect(moduleByKey('receipts')?.listPath).toBe('/fee-engine/receipts');
     expect(moduleByKey('report-finance')).toBeTruthy();
@@ -90,5 +92,24 @@ describe('admin module registry', () => {
       'notices',
     ]);
     expect(modulesInGroup('Academics')[1]?.key).toBe('attendance');
+  });
+});
+
+describe('student profile fallback lines', () => {
+  it('builds readable lines from a plain list row when detail fetch fails', () => {
+    const lines = flattenDetailLines({
+      id: 7,
+      full_name: 'priya',
+      admission_no: 'DMPS-2026-0007',
+      class_name: 'Class 1',
+      section_name: 'A',
+      status: 'active',
+      fees_pending: '0',
+      invoice_count: 0,
+    });
+    const text = lines.map((line) => `${line.label}: ${line.value}`).join('\n');
+    expect(text).toContain('Full Name: priya');
+    expect(text).toContain('Admission No: DMPS-2026-0007');
+    expect(text).not.toContain('Invoice Count');
   });
 });

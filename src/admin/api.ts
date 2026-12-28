@@ -62,7 +62,9 @@ export async function fetchRows(
 }
 
 export async function fetchObject(path: string): Promise<AdminRecord> {
-  const payload = await apiClient.get<unknown>(path);
+  // Detail/profile reads get a longer budget than list reads: the backend
+  // cold-starts on the free tier and a 30s cap surfaced as "could not load".
+  const payload = await apiClient.get<unknown>(path, undefined, { timeoutMs: 60_000 });
   return isRecord(payload) ? payload : {};
 }
 
@@ -137,6 +139,16 @@ const DETAIL_SKIP_KEYS = new Set([
   'photo_url',
   'profile_photo',
   'degradedSections',
+  'invoice_count',
+  'has_fee_structure',
+  'has_overdue_invoice',
+  'att_present',
+  'att_absent',
+  'att_late',
+  'att_leave',
+  'att_marked_days',
+  'attendance_marked_days',
+  'fee_status',
 ]);
 
 const DETAIL_PREFERRED_KEYS = [
@@ -148,6 +160,8 @@ const DETAIL_PREFERRED_KEYS = [
   'status',
   'gender',
   'date_of_birth',
+  'dob',
+  'enrollment_no',
   'guardian_name',
   'guardian_relation',
   'parent_phone',

@@ -242,15 +242,24 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                   detail.isPending ? (
                     <Text variant="caption">Loading profile…</Text>
                   ) : detail.isError ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Retry loading profile"
-                      onPress={() => void detail.refetch()}
-                    >
-                      <Text variant="caption" color="danger">
-                        Profile could not load. Tap to retry.
-                      </Text>
-                    </Pressable>
+                    // Never a dead end: the list row already carries the basic
+                    // profile, so show that and offer a retry for full details.
+                    <View style={styles.detailBox}>
+                      {flattenDetailLines(row).map((line) => (
+                        <Text key={line.label} variant="caption">
+                          {line.label}: {line.value}
+                        </Text>
+                      ))}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Retry loading profile"
+                        onPress={() => void detail.refetch()}
+                      >
+                        <Text variant="caption" color="danger">
+                          Full profile could not load. Tap to retry.
+                        </Text>
+                      </Pressable>
+                    </View>
                   ) : flattenDetailLines(detail.data).length === 0 ? (
                     <Text variant="caption">No profile details yet.</Text>
                   ) : (

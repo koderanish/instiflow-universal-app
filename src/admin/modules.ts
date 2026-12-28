@@ -79,7 +79,11 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     permission: 'students.view',
     listPath: '/students',
     searchParam: 'search',
-    detailPath: '/students/:id/profile',
+    // Light single-record endpoint: the heavy /profile aggregate (12 sections
+    // + siblings) times out on the free backend, so the tap showed
+    // "Profile could not load". /students/:id carries class, section, roll,
+    // guardian, fees and attendance in one query.
+    detailPath: '/students/:id',
     titleKeys: nameKeys,
     subtitleKeys: ['admission_no', 'class_name', 'section_name', 'status'],
     badgeKeys: ['status'],
