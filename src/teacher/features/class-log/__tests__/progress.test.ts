@@ -1,4 +1,4 @@
-import { allTargetProgress, targetProgress, unitsForTarget } from '../progress';
+import { allTargetProgress, setupChecklist, targetProgress, unitsForTarget } from '../progress';
 import type { AssignedTarget } from '@teacher/features/classes/roles';
 import type { ClassLogEntry, SyllabusUnit } from '@teacher/types/models';
 
@@ -89,6 +89,16 @@ describe('syllabus progress per assigned target', () => {
     expect(list.map((p) => p.label)).toEqual(['Class 1 A · English', 'Class 1 B · English']);
     expect(list[0]?.percentage).toBe(50);
     expect(list[1]?.percentage).toBe(0);
+  });
+
+  it('setup checklist percent covers syllabus and students', () => {
+    const progress = allTargetProgress([target()], [unit()], []);
+    const setup = setupChecklist(progress, [
+      { label: 'Class 1 A', studentCount: 4 },
+      { label: 'Class 9 B', studentCount: 0 },
+    ]);
+    expect(setup.items.map((i) => i.done)).toEqual([true, true, false]);
+    expect(setup.percentage).toBe(67);
   });
 
   it('units match by class, section and subject names', () => {
