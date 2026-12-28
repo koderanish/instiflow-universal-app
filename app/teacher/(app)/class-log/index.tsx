@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useSubmitLock } from '@shared/hooks/use-submit-lock';
@@ -27,6 +27,7 @@ import {
   syllabusLines,
   type DayLogRow,
 } from '@teacher/features/class-log/day-log';
+import { chipScrollOffset } from '@teacher/features/class-log/chip-scroll';
 import { allTargetProgress, setupChecklist, taughtTopicKeys, unitsForTarget, type TargetProgress } from '@teacher/features/class-log/progress';
 import { useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { useSaveDailyLog, useUpdateDailyLog, useClassLogs } from '@teacher/features/class-log/hooks';
@@ -94,6 +95,9 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const [publishAsAssignment, setPublishAsAssignment] = useState(false);
   const [remarks, setRemarks] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const targetChipScrollRef = useRef<ScrollView>(null);
+  const targetChipLayouts = useRef(new Map<string, { x: number; width: number }>());
+  const targetChipViewportWidth = useRef(0);
 
   const save = useSaveDailyLog();
   const update = useUpdateDailyLog();
@@ -279,6 +283,25 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   );
   const pickedUnit = modalUnits.find((u) => u.id === pickedUnitId) ?? modalUnits[0] ?? null;
   const pickedChapter = pickedUnit?.chapters.find((c) => c.id === pickedChapterId) ?? null;
+
+  const scrollSelectedTargetChip = () => {
+    if (!adding || !addTarget) return;
+    const offset = chipScrollOffset(
+      targetChipLayouts.current.get(addTarget.key),
+      targetChipViewportWidth.current,
+    );
+    if (offset !== null) {
+      targetChipScrollRef.current?.scrollTo({ x: offset, animated: true });
+    }
+  };
+
+  useEffect(() => {
+    if (!adding) return;
+    const timer = setTimeout(scrollSelectedTargetChip, 80);
+    return () => clearTimeout(timer);
+    // scrollSelectedTargetChip reads the latest refs and selected target.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adding, addTarget?.key]);
 
   const submit = () => {
     if (busy) return;
@@ -727,12 +750,30 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
             {adding ? (
               <>
                 <Text variant="caption">{t('classlog.modal.pickClassSubject')}</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                <ScrollView
+                  ref={targetChipScrollRef}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipRow}
+                  onLayout={(event) => {
+                    targetChipViewportWidth.current = event.nativeEvent.layout.width;
+                    scrollSelectedTargetChip();
+                  }}
+                >
                   {myTeachingTargets.map((target) => (
                     <ChoiceChip
                       key={target.key}
                       label={target.label}
                       selected={target.key === addTarget?.key}
+                      onLayout={(event) => {
+                        targetChipLayouts.current.set(target.key, {
+                          x: event.nativeEvent.layout.x,
+                          width: event.nativeEvent.layout.width,
+                        });
+                        if (adding && target.key === addTarget?.key) {
+                          setTimeout(scrollSelectedTargetChip, 0);
+                        }
+                      }}
                       onPress={() => {
                         setAddTargetKey(target.key);
                         resetPicker();

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text as RNText, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
 import { buildDayPeriods, findClassForSlot, periodState, pickUpNext, weekdayKey, type DayPeriod } from '@teacher/features/today/plan';
+import { generalMarksRoute, shouldShowScheduleTimeout } from '@teacher/features/today/today-actions';
 import { useNow } from '@teacher/features/today/use-now';
 import { nowIST, todayIST } from '@teacher/utils/date-ist';
 import { monthName, useLocale, useT, weekdayName, type TKey } from '@teacher/i18n';
@@ -50,6 +51,8 @@ export default function TodayScreen() {
   const classesQuery = useClasses();
   const walletQuery = useMyDutyWallet(canUseTeacherFeature(user, 'duties'));
   const walletBalance = Number(walletQuery.data?.pending_payout ?? 0);
+  const [scheduleWaitMs, setScheduleWaitMs] = useState(0);
+  const [scheduleRetryNonce, setScheduleRetryNonce] = useState(0);
 
   const ist = useMemo(() => nowIST(now), [now]);
   const istWallClock = useMemo(() => new Date(ist.year, ist.month - 1, ist.day, ist.hour, ist.minute), [ist]);
@@ -124,7 +127,7 @@ export default function TodayScreen() {
       ? [{ key: 'attendance', label: 'dashboard.action.attendance', icon: 'checkmark-done', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/attendance', params: classParams }) : router.push('/teacher/(app)/attendance')) } as QuickAction]
       : []),
     ...(canUseTeacherFeature(user, 'marks')
-      ? [{ key: 'marks', label: 'dashboard.action.marks', icon: 'document-text', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/marks', params: classParams }) : router.push('/teacher/(app)/marks')) } as QuickAction]
+      ? [{ key: 'marks', label: 'dashboard.action.marks', icon: 'document-text', onPress: () => router.push(generalMarksRoute()) } as QuickAction]
       : []),
     ...(canUseTeacherFeature(user, 'homework')
       ? [{ key: 'homework', label: 'dashboard.action.homework', icon: 'create', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/assignments/create', params: classParams }) : router.push('/teacher/(app)/assignments/create')) } as QuickAction]
@@ -135,12 +138,28 @@ export default function TodayScreen() {
   ];
 
   const loading = timetableQuery.isPending || periodsQuery.isPending;
+  // Timetable/periods can hang behind a 30s API timeout plus retries.
+  // After a short wait, stop hiding the whole Today screen behind a
+  // skeleton: show a retry card and keep classes/quick actions usable.
+  const scheduleTimedOut = shouldShowScheduleTimeout(loading, scheduleWaitMs);
+  useEffect(() => {
+    if (!loading) {
+      setScheduleWaitMs(0);
+      return;
+    }
+    setScheduleWaitMs(0);
+    const startedAt = Date.now();
+    const timer = setInterval(() => setScheduleWaitMs(Date.now() - startedAt), 500);
+    return () => clearInterval(timer);
+  }, [loading, scheduleRetryNonce]);
   const scheduleError = timetableQuery.isError || periodsQuery.isError;
   const scheduleErrorObj = timetableQuery.error ?? periodsQuery.error;
   const passwordChangeRequired = scheduleError && toUserFacingError(scheduleErrorObj, t).action === 'change_password';
   const auxiliaryError = !scheduleError && (classesQuery.isError || takenQuery.isError);
   const refreshing = timetableQuery.isRefetching || periodsQuery.isRefetching || classesQuery.isRefetching || takenQuery.isRefetching || walletQuery.isRefetching;
   const refresh = () => {
+    setScheduleWaitMs(0);
+    setScheduleRetryNonce((value) => value + 1);
     void useAuthStore.getState().refreshProfile();
     void timetableQuery.refetch();
     void periodsQuery.refetch();
@@ -204,7 +223,7 @@ export default function TodayScreen() {
           <Text variant="caption">{dateLine}</Text>
         </Reveal>
 
-        {loading ? (
+        {loading && !scheduleTimedOut ? (
           <TodaySkeleton />
         ) : (
           <>
@@ -254,6 +273,19 @@ export default function TodayScreen() {
                   <ErrorState error={scheduleErrorObj} onRetry={refresh} />
                 </View>
               ) : scheduleError ? (
+                <View accessibilityRole="alert" style={styles.doneCard}>
+                  <View style={[styles.doneIcon, { backgroundColor: colors.badBg }]}>
+                    <Ionicons name="alert-circle-outline" size={26} color={colors.badFg} />
+                  </View>
+                  <Text variant="title">{t('dashboard.timeline.title')}</Text>
+                  <Text variant="caption" style={styles.centered}>
+                    {t('dashboard.timeline.error')}
+                  </Text>
+                  <PressableScale accessibilityRole="button" onPress={refresh} hitSlop={8} style={styles.retryButton}>
+                    <Text variant="label" color="primaryColor">{t('common.tryAgain')}</Text>
+                  </PressableScale>
+                </View>
+              ) : loading && scheduleTimedOut ? (
                 <View accessibilityRole="alert" style={styles.doneCard}>
                   <View style={[styles.doneIcon, { backgroundColor: colors.badBg }]}>
                     <Ionicons name="alert-circle-outline" size={26} color={colors.badFg} />
