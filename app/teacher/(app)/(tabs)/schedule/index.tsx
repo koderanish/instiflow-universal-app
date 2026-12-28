@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { TimetablePeriod, TimetableSlot } from '@teacher/api/services/timetable.service';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
+import { BackButton } from '@teacher/components/ui/app-header';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Skeleton } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
@@ -100,7 +101,8 @@ export default function ScheduleScreen() {
   const loading = timetableQuery.isPending || periodsQuery.isPending || classesQuery.isPending;
   const failed =
     (timetableQuery.isError && timetableQuery.data === undefined) ||
-    (periodsQuery.isError && periodsQuery.data === undefined);
+    (periodsQuery.isError && periodsQuery.data === undefined) ||
+    (classesQuery.isError && classesQuery.data === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
     setRefreshing(true);
@@ -115,6 +117,7 @@ export default function ScheduleScreen() {
     <CollapsingScreen
       title={t('schedule.title')}
       subtitle={`${monthName(locale, now.getMonth() + 1)} ${now.getFullYear()}`}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       trailing={
         <View style={styles.weekChip}>
           <Text style={styles.weekChipText}>{t('schedule.week', { week: weekOfMonth(now) })}</Text>
@@ -161,7 +164,7 @@ export default function ScheduleScreen() {
           </Text>
         </View>
       ) : failed ? (
-        <ErrorState error={timetableQuery.error ?? periodsQuery.error} onRetry={() => void refresh()} />
+        <ErrorState error={timetableQuery.error ?? periodsQuery.error ?? classesQuery.error} onRetry={() => void refresh()} />
       ) : rows.length === 0 ? (
         <Reveal index={1} style={styles.emptyCard}>
           <View style={styles.emptyIcon}>

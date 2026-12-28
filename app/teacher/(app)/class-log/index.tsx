@@ -431,6 +431,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
 
   const refetchAll = async () => {
     const tasks: Promise<unknown>[] = [
+      classesQuery.refetch(),
       timetableQuery.refetch(),
       periodsQuery.refetch(),
       todayLogsQuery.refetch(),
@@ -483,6 +484,15 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
             </Text>
           </PressableScale>
         </View>
+
+        {(classesQuery.isError && classesQuery.data === undefined) || (syllabusQuery.isError && syllabusQuery.data === undefined) ? (
+          <PressableScale accessibilityRole="alert" onPress={() => void onRefresh()} style={styles.auxError}>
+            <Ionicons name="alert-circle-outline" size={18} color={colors.badFg} />
+            <Text variant="caption" style={styles.auxErrorText}>
+              {t('errors.genericTitle')} — {t('common.tryAgain')}
+            </Text>
+          </PressableScale>
+        ) : null}
 
         {tab === 'today' ? (
           loading ? (
@@ -572,9 +582,11 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel={t('classlog.history.nextMonth')}
+                accessibilityState={{ disabled: viewYear > Number(todayISO.slice(0, 4)) || (viewYear === Number(todayISO.slice(0, 4)) && viewMonth >= Number(todayISO.slice(5, 7))) }}
+                disabled={viewYear > Number(todayISO.slice(0, 4)) || (viewYear === Number(todayISO.slice(0, 4)) && viewMonth >= Number(todayISO.slice(5, 7)))}
                 onPress={() => shiftMonth(1)}
                 hitSlop={12}
-                style={styles.monthArrow}
+                style={[styles.monthArrow, (viewYear > Number(todayISO.slice(0, 4)) || (viewYear === Number(todayISO.slice(0, 4)) && viewMonth >= Number(todayISO.slice(5, 7)))) && styles.monthArrowDisabled]}
               >
                 <Ionicons name="chevron-forward" size={20} color={colors.faint} />
               </PressableScale>
@@ -696,7 +708,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
         )}
       </CollapsingScreen>
 
-      <Modal visible={modalOpen} onClose={closeModal} title={adding ? t('classlog.addLog') : t('classlog.complete')}>
+      <Modal visible={modalOpen} onClose={closeModal} title={adding ? t('classlog.addLog') : editing ? t('classlog.edit') : t('classlog.complete')}>
         {modalInfo ? (
           <View style={styles.modalBody}>
             {adding ? (
@@ -794,19 +806,26 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
               </PressableScale>
             ) : null}
             <FieldInput label={t('classlog.modal.homework')} value={homework} onChangeText={setHomework} placeholder={t('classlog.modal.homeworkPlaceholder')} multiline minHeight={56} />
-            {!editing && homework.trim().length > 0 ? (
-              <PressableScale
-                onPress={() => setPublishAsAssignment((v) => !v)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: publishAsAssignment }}
-                accessibilityLabel="Also publish as Assignment"
-                style={styles.checkRow}
-              >
-                <View style={[styles.checkbox, publishAsAssignment && styles.checkboxDone]}>
-                  {publishAsAssignment ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
-                </View>
-                <Text variant="body">Also publish as Assignment</Text>
-              </PressableScale>
+            {!editing ? (
+              <View>
+                <PressableScale
+                  onPress={() => setPublishAsAssignment((v) => !v)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: publishAsAssignment }}
+                  accessibilityLabel={t('classlog.modal.publishHomework')}
+                  style={styles.checkRow}
+                >
+                  <View style={[styles.checkbox, publishAsAssignment && styles.checkboxDone]}>
+                    {publishAsAssignment ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
+                  </View>
+                  <Text variant="body">{t('classlog.modal.publishHomework')}</Text>
+                </PressableScale>
+                <Text variant="caption">
+                  {homework.trim().length > 0
+                    ? t('classlog.modal.publishHomeworkHint')
+                    : t('classlog.modal.publishHomeworkEmptyHint')}
+                </Text>
+              </View>
             ) : null}
             <FieldInput label={t('classlog.modal.remarks')} value={remarks} onChangeText={setRemarks} placeholder={t('classlog.modal.remarksPlaceholder')} multiline minHeight={64} />
             {formError ? (
@@ -1003,6 +1022,9 @@ const createStyles = ({ colors, shadow }: Theme) =>
     pillText: { ...fonts.semibold, fontSize: 11 },
     monthHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
     monthArrow: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+    monthArrowDisabled: { opacity: 0.35 },
+    auxError: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.badBg },
+    auxErrorText: { flex: 1, color: colors.badFg },
     todayButton: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.full, backgroundColor: colors.card, ...shadow.card },
     todayText: { ...fonts.semibold, fontSize: 12 },
     weekHead: { flexDirection: 'row' },

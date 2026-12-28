@@ -109,19 +109,19 @@ export default function AssignmentsScreen() {
   return (
     <CollapsingScreen
       title={t('assignments.title')}
-      leading={classFilter ? <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} /> : undefined}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       trailing={addButton}
       refreshing={assignmentsQuery.isRefetching}
       onRefresh={() => void assignmentsQuery.refetch()}
     >
       <View style={styles.viewRow}>
         <ChoiceChip
-          label={`${t('assignments.view.upcoming')} ${upcomingCount}`}
+          label={assignmentsQuery.data ? `${t('assignments.view.upcoming')} ${upcomingCount}` : t('assignments.view.upcoming')}
           selected={view === 'upcoming'}
           onPress={() => setView('upcoming')}
         />
         <ChoiceChip
-          label={`${t('assignments.view.history')} ${historyCount}`}
+          label={assignmentsQuery.data ? `${t('assignments.view.history')} ${historyCount}` : t('assignments.view.history')}
           selected={view === 'history'}
           onPress={() => setView('history')}
         />

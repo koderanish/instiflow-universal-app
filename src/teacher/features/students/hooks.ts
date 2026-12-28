@@ -6,7 +6,7 @@ import { queryKeys } from '@teacher/constants/query-keys';
 import { usePagedQuery } from '@teacher/lib/use-paged-query';
 
 export function useStudents(
-  params?: { classId?: number; sectionId?: number; search?: string },
+  params?: { classId?: number; sectionId?: number; search?: string; limit?: number },
   enabled = true,
 ) {
   return useQuery({

@@ -1,4 +1,9 @@
-import { canUseTeacherFeature, teacherFeatureForSegments, teacherFeaturesOf } from '../access';
+import {
+  canAddStudentAsClassTeacher,
+  canUseTeacherFeature,
+  teacherFeatureForSegments,
+  teacherFeaturesOf,
+} from '../access';
 
 const teacher = (extra: Record<string, unknown> = {}) => ({
   roles: ['teacher'],
@@ -123,5 +128,60 @@ describe('teacher access', () => {
     expect(teacherFeatureForSegments(['teacher', '(app)', 'change-password'])).toBeNull();
     expect(teacherFeatureForSegments(['teacher', '(app)', 'communication'])).toBe('noticeSend');
     expect(teacherFeatureForSegments(['teacher', '(app)', 'students', '[id]'])).toBe('students');
+  });
+
+  describe('add student as class teacher', () => {
+    // Baseline teacher: no masterdata.managestudents grant.
+    const baseline = {
+      roles: ['teacher'],
+      effective_access: {
+        permissions: ['attendance.view', 'attendance.edit', 'students.view', 'academics.view'],
+      },
+      effective_permissions: ['masterData.viewStudentRegistry', 'academics.viewTimetable'],
+    };
+
+    it('shows for her class-teacher section without the manage grant', () => {
+      expect(canUseTeacherFeature(baseline, 'addStudent')).toBe(false);
+      expect(canAddStudentAsClassTeacher(baseline, true)).toBe(true);
+    });
+
+    it('never shows for a subject-only section', () => {
+      expect(canAddStudentAsClassTeacher(baseline, false)).toBe(false);
+      const manager = teacher({ effective_permissions: ['masterdata.managestudents'] });
+      expect(canAddStudentAsClassTeacher(manager, false)).toBe(false);
+      expect(canAddStudentAsClassTeacher(manager, true)).toBe(true);
+    });
+
+    it('explicit deny still wins over class-teacher scope', () => {
+      for (const key of ['masterdata.managestudents', 'students.create', 'students.edit', 'students']) {
+        const denied = {
+          roles: ['teacher'],
+          effective_permissions: [
+            { key: 'students.view', effect: 'allow' },
+            { key, effect: 'deny' },
+          ],
+        };
+        expect(canAddStudentAsClassTeacher(denied, true)).toBe(false);
+      }
+      const deniedAccess = {
+        roles: ['teacher'],
+        effective_access: {
+          permissions: ['students.view'],
+          denied_action_keys: ['students.edit'],
+        },
+      };
+      expect(canAddStudentAsClassTeacher(deniedAccess, true)).toBe(false);
+    });
+
+    it('fails closed for non-teachers and a switched-off students module', () => {
+      expect(canAddStudentAsClassTeacher(null, true)).toBe(false);
+      expect(canAddStudentAsClassTeacher({ roles: ['parent'] }, true)).toBe(false);
+      expect(
+        canAddStudentAsClassTeacher({ ...baseline, enabled_modules: ['academics'] }, true),
+      ).toBe(false);
+      expect(
+        canAddStudentAsClassTeacher({ ...baseline, enabled_modules: ['students'] }, true),
+      ).toBe(true);
+    });
   });
 });

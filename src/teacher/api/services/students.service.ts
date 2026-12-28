@@ -14,9 +14,13 @@ export interface StudentRecord {
 
 export interface CreateStudentPayload {
   full_name: string;
-  class_id: number;
+  /** Class-teacher create is section-scoped; class_id is legacy/optional. */
+  class_id?: number;
   section_id?: number;
   gender?: 'male' | 'female' | 'other';
+  dob?: string;
+  guardian_name?: string;
+  guardian_mobile?: string;
 }
 
 export interface GuardianSearchRecord {
@@ -39,7 +43,10 @@ export interface CreateGuardianPayload {
  * Students & Guardians service — REAL InstiFlow backend contract (matches Admin Panel):
  * - GET  /api/dynamic/student/admission_no/next-number               -> { nextValue }
  * - GET  /api/students?class_id=&section_id=&search=&limit=&offset=  -> StudentRecord[]
- * - POST /api/students                                               -> StudentRecord (auto admission_no + auto roll_number)
+ * - POST /api/students                                               -> StudentRecord (auto admission_no + auto roll_number,
+ *   no fees; duplicate -> 409 DUPLICATE_STUDENT; guardian_name/guardian_mobile optional)
+ * - POST /api/students/bulk { section_id, students: [{ full_name, gender?, dob? }] } (max 100)
+ *                                                                    -> { added, skipped, failed, counts, fees_skipped: true }
  * - GET  /api/guardians?search=...                                   -> GuardianSearchRecord[]
  * - POST /api/guardians                                              -> { id } (creates & links)
  * - POST /api/guardians/:id/link-student                             -> links existing guardian
@@ -66,6 +73,13 @@ export function createStudentsService(client: ApiClient) {
 
     create(payload: CreateStudentPayload): Promise<StudentRecord | undefined> {
       return client.post<StudentRecord>('/students', payload);
+    },
+
+    createBulk(
+      sectionId: number,
+      students: Array<{ full_name: string; gender?: 'male' | 'female' | 'other'; dob?: string }>,
+    ): Promise<unknown> {
+      return client.post<unknown>('/students/bulk', { section_id: sectionId, students });
     },
 
     searchGuardians(search: string): Promise<GuardianSearchRecord[]> {

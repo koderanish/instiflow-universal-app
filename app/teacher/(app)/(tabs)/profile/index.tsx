@@ -12,8 +12,7 @@ import { PushCard } from '@teacher/components/settings/push-card';
 import { Text } from '@teacher/components/ui/text';
 import { env } from '@teacher/config/env';
 import { useLeaveRequests } from '@teacher/features/leave/hooks';
-import { useClasses } from '@teacher/features/dashboard/hooks';
-import { assignedSummary } from '@teacher/features/classes/roles';
+import { DEFAULT_BRANDING, useSchool } from '@teacher/branding';
 import { countPending } from '@teacher/features/leave/model';
 import { useMyDuties } from '@teacher/features/duties/hooks';
 import { useT, type TKey } from '@teacher/i18n';
@@ -36,6 +35,7 @@ const LINKS: readonly LinkRow[] = [
   { icon: 'notifications', label: 'settings.notifications', href: '/teacher/(app)/notifications', feature: 'notifications' },
   { icon: 'wallet', label: 'settings.myPay', href: '/teacher/(app)/pay', feature: 'pay' },
   { icon: 'help-circle', label: 'settings.help', href: '/teacher/(app)/help', feature: 'help' },
+  { icon: 'key', label: 'errors.passwordChangeCta', href: '/teacher/(app)/change-password', feature: 'profile' },
 ];
 
 /** Me: who you are, how the app looks and speaks, help, and sign out. One short list, nothing nested. */
@@ -50,8 +50,7 @@ export default function ProfileScreen() {
   // Tier-1: logout awaits push-unregister + server revoke — lock the row meanwhile.
   const [loggingOut, setLoggingOut] = useState(false);
   const pendingLeave = countPending(useLeaveRequests(canUseTeacherFeature(user, 'studentLeave')).data);
-  const classesQuery = useClasses();
-  const assignmentLines = assignedSummary(classesQuery.data ?? []);
+  const school = useSchool();
   const pendingDuties = (useMyDuties(canUseTeacherFeature(user, 'duties')).data ?? []).filter((d) => d.status === 'assigned').length;
 
   // Connected to the API: re-fetch the latest profile (GET /api/auth/me) on focus.
@@ -85,7 +84,44 @@ export default function ProfileScreen() {
     ? t('profile.role.teacher')
     : (user.roles[0]?.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) ??
       t('profile.role.teacher'));
-  const department = user.employee?.department ?? null;
+  // Header is name + role + school only. Assignments live in My Classes,
+  // Diary and Today — listing them here made a stretched, unreadable card.
+  const schoolName = school.name !== DEFAULT_BRANDING.name ? school.name : null;
+
+  // One row list: dividers only between visible rows, and every row is
+  // gated by its feature (a hidden module never leaves a dead row).
+  const menuRows: { key: string; icon: IconName; label: string; href: Href; badge?: number }[] = [
+    ...(canUseTeacherFeature(user, 'students')
+      ? [{ key: 'students', icon: 'people' as IconName, label: t('dashboard.students'), href: '/teacher/(app)/(tabs)/students' as Href }]
+      : []),
+    ...(canUseTeacherFeature(user, 'schedule')
+      ? [{ key: 'schedule', icon: 'calendar' as IconName, label: t('dashboard.timetable'), href: '/teacher/(app)/(tabs)/schedule' as Href }]
+      : []),
+    ...(canUseTeacherFeature(user, 'myLeave')
+      ? [{
+          key: 'leave',
+          icon: 'document-text' as IconName,
+          label: t('leave.myTitle'),
+          href: '/teacher/(app)/leave' as Href,
+          badge: canUseTeacherFeature(user, 'studentLeave') && pendingLeave > 0 ? pendingLeave : undefined,
+        }]
+      : []),
+    ...(canUseTeacherFeature(user, 'duties')
+      ? [{ key: 'duties', icon: 'clipboard' as IconName, label: 'My Duties', href: '/teacher/(app)/duties' as Href, badge: pendingDuties > 0 ? pendingDuties : undefined }]
+      : []),
+    ...(canUseTeacherFeature(user, 'myQr')
+      ? [{ key: 'myQr', icon: 'qr-code' as IconName, label: 'My QR', href: '/teacher/(app)/my-qr' as Href }]
+      : []),
+    ...(canUseTeacherFeature(user, 'scanStaff')
+      ? [{ key: 'scanStaff', icon: 'scan' as IconName, label: 'Scan staff QR', href: '/teacher/(app)/scan-staff' as Href }]
+      : []),
+    ...LINKS.filter((item) => canUseTeacherFeature(user, item.feature)).map((item) => ({
+      key: item.label,
+      icon: item.icon,
+      label: t(item.label),
+      href: item.href,
+    })),
+  ];
 
   return (
     <CollapsingScreen title={t('profile.title')}>
@@ -94,129 +130,37 @@ export default function ProfileScreen() {
           <Text style={styles.name} numberOfLines={1}>
             {user.full_name}
           </Text>
-          <Text variant="caption">
-            {[roleLabel, department].filter(Boolean).join(' · ')}
-          </Text>
-          {assignmentLines.map((line) => (
-            <Text key={line} variant="caption">{line}</Text>
-          ))}
+          <Text variant="caption">{roleLabel}</Text>
+          {schoolName ? (
+            <Text variant="caption" numberOfLines={2}>
+              {schoolName}
+            </Text>
+          ) : null}
         </View>
       </Reveal>
 
-      <Reveal index={1} style={styles.group}>
-        {canUseTeacherFeature(user, 'classes') ? (
-          <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/(tabs)')}>
-            <IconTile icon="school" size={36} />
-            <Text variant="label" style={styles.rowLabel}>{t('dashboard.myClasses')}</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-          </PressableScale>
-        ) : null}
-        {canUseTeacherFeature(user, 'students') ? (
-          <>
-            <View style={styles.divider} />
-            <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/(tabs)/students')}>
-              <IconTile icon="people" size={36} />
-              <Text variant="label" style={styles.rowLabel}>{t('dashboard.students')}</Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-            </PressableScale>
-          </>
-        ) : null}
-        {canUseTeacherFeature(user, 'schedule') ? (
-          <>
-            <View style={styles.divider} />
-            <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.row} onPress={() => router.push('/teacher/(app)/(tabs)/schedule')}>
-              <IconTile icon="calendar" size={36} />
-              <Text variant="label" style={styles.rowLabel}>{t('dashboard.timetable')}</Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-            </PressableScale>
-          </>
-        ) : null}
-        <View style={styles.divider} />
-        <PressableScale
-          accessibilityRole="button"
-          scaleTo={0.985}
-          style={styles.row}
-          onPress={() => router.push('/teacher/(app)/leave')}
-        >
-          <IconTile icon="document-text" size={36} />
-          <Text variant="label" style={styles.rowLabel}>
-            {t('leave.myTitle')}
-          </Text>
-          {canUseTeacherFeature(user, 'studentLeave') && pendingLeave > 0 ? (
-            <Badge label={String(pendingLeave)} tone="warning" />
-          ) : null}
-          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-        </PressableScale>
-        {canUseTeacherFeature(user, 'duties') ? (
-          <>
-            <View style={styles.divider} />
-            <PressableScale
-              accessibilityRole="button"
-              scaleTo={0.985}
-              style={styles.row}
-              onPress={() => router.push('/teacher/(app)/duties')}
-            >
-          <IconTile icon="clipboard" size={36} />
-          <Text variant="label" style={styles.rowLabel}>
-            My Duties
-          </Text>
-              {pendingDuties > 0 ? <Badge label={String(pendingDuties)} tone="warning" /> : null}
-              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-            </PressableScale>
-          </>
-        ) : null}
-        {canUseTeacherFeature(user, 'myQr') ? (
-          <>
-            <View style={styles.divider} />
-            <PressableScale
-              accessibilityRole="button"
-              scaleTo={0.985}
-              style={styles.row}
-              onPress={() => router.push('/teacher/(app)/my-qr' as Href)}
-            >
-          <IconTile icon="qr-code" size={36} />
-              <Text variant="label" style={styles.rowLabel}>
-                My QR
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-            </PressableScale>
-          </>
-        ) : null}
-        {canUseTeacherFeature(user, 'scanStaff') ? (
-          <>
-            <View style={styles.divider} />
-            <PressableScale
-              accessibilityRole="button"
-              scaleTo={0.985}
-              style={styles.row}
-              onPress={() => router.push('/teacher/(app)/scan-staff' as Href)}
-            >
-              <IconTile icon="scan" size={36} />
-              <Text variant="label" style={styles.rowLabel}>
-                Scan staff QR
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-            </PressableScale>
-          </>
-        ) : null}
-        {LINKS.filter((item) => canUseTeacherFeature(user, item.feature)).map((item) => (
-          <Fragment key={item.label}>
-            <View style={styles.divider} />
-            <PressableScale
-              accessibilityRole="button"
-              scaleTo={0.985}
-              style={styles.row}
-              onPress={() => router.push(item.href)}
-            >
-              <IconTile icon={item.icon} size={36} />
-              <Text variant="label" style={styles.rowLabel}>
-                {t(item.label)}
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-            </PressableScale>
-          </Fragment>
-        ))}
-      </Reveal>
+      {menuRows.length > 0 ? (
+        <Reveal index={1} style={styles.group}>
+          {menuRows.map((row, index) => (
+            <Fragment key={row.key}>
+              {index > 0 ? <View style={styles.divider} /> : null}
+              <PressableScale
+                accessibilityRole="button"
+                scaleTo={0.985}
+                style={styles.row}
+                onPress={() => router.push(row.href)}
+              >
+                <IconTile icon={row.icon} size={36} />
+                <Text variant="label" style={styles.rowLabel}>
+                  {row.label}
+                </Text>
+                {row.badge ? <Badge label={String(row.badge)} tone="warning" /> : null}
+                <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+              </PressableScale>
+            </Fragment>
+          ))}
+        </Reveal>
+      ) : null}
 
       <Reveal index={2}>
         <PushCard userId={user.id} />

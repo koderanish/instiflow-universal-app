@@ -26,5 +26,6 @@ export const classesHi: Record<keyof typeof classes, string> = {
   'classes.detail.mySection': 'मेरा सेक्शन: {section}',
   'classes.detail.teaching': 'पढ़ाना',
   'classes.detail.homework': 'होमवर्क',
+  'classes.detail.module.syllabus': 'पाठ्यक्रम',
   'classes.detail.seeAll': 'सभी देखें',
 };

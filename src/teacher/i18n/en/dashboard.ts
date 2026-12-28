@@ -21,7 +21,7 @@ export const dashboard = {
   'dashboard.timeline.title': "Today's classes",
   'dashboard.timeline.count_one': '{count} period',
   'dashboard.timeline.count_other': '{count} periods',
-  'dashboard.timeline.error': 'Could not load your timetable. Pull down to try again.',
+  'dashboard.timeline.error': 'Could not load your timetable.',
 
   'dashboard.todo.title': 'To do',
   'dashboard.todo.seeAll': 'See all',

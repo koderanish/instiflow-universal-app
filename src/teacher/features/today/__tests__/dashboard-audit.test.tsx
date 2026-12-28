@@ -188,12 +188,19 @@ describe('UNIT: Teacher Dashboard plan & branding rules', () => {
       expect(buildDayPeriods(lowercaseSlots, PERIODS, 'Monday')).toHaveLength(2);
     });
 
-    it('[FIXED #26b] rejects inverted (end <= start) and zero-duration periods', () => {
+    it('[FIXED #26b] keeps inverted/zero periods visible with a sane span', () => {
+      // Deliberate (see plan.test Period 6): bad legacy times must not hide
+      // a class the teacher has to take; the span is repaired instead.
       const badPeriods: TimetablePeriod[] = [
         { id: 'p1', name: 'Inverted', startTime: '10:00', endTime: '09:00', isBreak: false },
         { id: 'p2', name: 'Zero', startTime: '09:00', endTime: '09:00', isBreak: false },
       ];
-      expect(buildDayPeriods(SLOTS, badPeriods, 'Monday')).toHaveLength(0);
+      const day = buildDayPeriods(SLOTS, badPeriods, 'Monday');
+      expect(day).toHaveLength(2);
+      for (const period of day) {
+        expect(period.end).toBeGreaterThan(period.start);
+        expect(parseMinutes(period.endTime)).toBeGreaterThan(parseMinutes(period.startTime) ?? 0);
+      }
     });
 
     it('[FIXED #26c] coerces Postgres BIGINT numeric-vs-string periodId and classId lookups', () => {

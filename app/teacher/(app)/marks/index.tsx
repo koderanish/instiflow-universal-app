@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
@@ -73,6 +73,9 @@ export default function MarksScreen() {
   const styles = useStyles(createStyles);
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ classId?: string; examId?: string }>();
+  const classFilter = params.classId ? Number(params.classId) : null;
+  const examFilter = params.examId ? Number(params.examId) : null;
   const examsQuery = useExams();
   const classesQuery = useClasses();
   const [tab, setTab] = useState<Tab>('pending');
@@ -97,21 +100,24 @@ export default function MarksScreen() {
   const combos = useMemo(() => {
     const list: { examId: number; classId: number; sectionId: number | null }[] = [];
     for (const exam of exams) {
+      if (examFilter !== null && Number.isInteger(examFilter) && exam.id !== examFilter) continue;
       for (const c of classes) {
+        if (classFilter !== null && Number.isInteger(classFilter) && c.id !== classFilter) continue;
         for (const s of cardSections(c)) {
           list.push({ examId: exam.id, classId: c.id, sectionId: s.id });
         }
       }
     }
     return list;
-  }, [exams, classes]);
+  }, [exams, classes, classFilter, examFilter]);
 
   const sheets = useQueries({
     queries: combos.map((combo) => ({
       queryKey: [...queryKeys.marks.sheet(combo.examId, combo.classId, combo.sectionId ?? 0), 'cards'],
       queryFn: () =>
         resultsApi.marksSheet({ examId: combo.examId, classId: combo.classId, sectionId: combo.sectionId ?? undefined }),
-      staleTime: 30_000,
+      // Counts must reflect a save made seconds ago on the sheet screen.
+      staleTime: 0,
     })),
   });
 
@@ -192,8 +198,8 @@ export default function MarksScreen() {
         unresolved.push({ classId: combo.classId, sectionId: combo.sectionId });
       }
     });
-    return noExamTargets(classesQuery.data ?? [], covered, unresolved);
-  }, [loading, failed, groups, combos, sheets, classesQuery.data]);
+    return noExamTargets((classesQuery.data ?? []).filter((c) => classFilter === null || !Number.isInteger(classFilter) || c.id === classFilter), covered, unresolved);
+  }, [loading, failed, groups, combos, sheets, classesQuery.data, classFilter]);
   const visibleNoExam = noExamVisibleInTab(tab) ? noExam : [];
 
   const counts = useMemo(() => {
@@ -217,6 +223,19 @@ export default function MarksScreen() {
         }))
         .filter((g) => g.cards.length > 0),
     [groups, tab],
+  );
+
+  // Coming back from the sheet (or anywhere) refreshes card counts without
+  // a manual pull. First focus is the mount fetch, so it is skipped.
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.marks.all });
+    }, [queryClient]),
   );
 
   const openSheet = (card: SubjectCard) => {
@@ -264,10 +283,11 @@ export default function MarksScreen() {
         title={t('marks.title')}
         subtitle={t('marks.subtitleV2')}
         leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
-        refreshing={examsQuery.isRefetching || classesQuery.isRefetching}
+        refreshing={examsQuery.isRefetching || classesQuery.isRefetching || sheets.some((s) => s.isRefetching)}
         onRefresh={() => {
           void examsQuery.refetch();
           void classesQuery.refetch();
+          void queryClient.invalidateQueries({ queryKey: queryKeys.marks.all });
         }}
       >
         {!failed ? (
@@ -294,6 +314,18 @@ export default function MarksScreen() {
           </View>
         ) : null}
 
+        {!loading && !failed && sheets.some((s) => s.isError && !s.data) ? (
+          <PressableScale
+            accessibilityRole="alert"
+            onPress={() => void queryClient.invalidateQueries({ queryKey: queryKeys.marks.all })}
+            style={styles.sheetError}
+          >
+            <Text variant="caption" style={styles.sheetErrorText}>
+              {t('errors.genericTitle')} — {t('common.tryAgain')}
+            </Text>
+          </PressableScale>
+        ) : null}
+
         {loading ? (
           <View style={styles.list} accessibilityLabel={t('common.loading')}>
             <Skeleton height={132} />
@@ -301,7 +333,7 @@ export default function MarksScreen() {
           </View>
         ) : failed ? (
           <Card>
-            <ErrorState error={examsQuery.error ?? classesQuery.error} onRetry={() => void examsQuery.refetch()} />
+            <ErrorState error={examsQuery.error ?? classesQuery.error} onRetry={() => { void examsQuery.refetch(); void classesQuery.refetch(); }} />
           </Card>
         ) : visibleGroups.length === 0 && visibleNoExam.length === 0 ? (
           <Card>
@@ -461,4 +493,6 @@ const createStyles = ({ colors, shadow }: Theme) =>
     confirmActions: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end' },
     publishError: { ...fonts.semibold, color: colors.badFg },
     barSpacer: { paddingHorizontal: spacing.xl },
+    sheetError: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.badBg },
+    sheetErrorText: { color: colors.badFg },
   });

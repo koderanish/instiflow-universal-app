@@ -1,5 +1,5 @@
 import type { SchoolClass } from '@teacher/types/models';
-import { assignedSummary, assignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
+import { assignedSummary, assignedTargets, groupAssignedTargets, attendanceTargets, canPublishSection, cardSections, classCardTitle, classLabelOf, classTeacherClasses, classTeacherSectionsOf, pickAttendanceTarget, sectionsOfClass, studentCountFor, isClassTeacherOf, roleBadgesFor, subjectNamesOf, teachingClasses, teachingTargets } from '../roles';
 
 const cls = (id: number, extra: Partial<SchoolClass> = {}): SchoolClass => ({
   id, name: `Class ${id}`, section: 'A', code: null, level: null, students_count: null, status: null, ...extra,
@@ -207,6 +207,37 @@ describe('assignedTargets (canonical scope)', () => {
     expect(cardSections(meera[0]!).map((s) => s.id)).toEqual([11]);
   });
   it('summarises assignments for Today/Profile', () => {
-    expect(assignedSummary(meera)).toEqual(['Class 1 A · English · Class teacher']);
+    expect(assignedSummary(meera)).toEqual(['Class 1 A · Class teacher · English']);
+  });
+  it('groups My Classes by class+section, subjects inside (5 assignments -> 3 cards)', () => {
+    const classes = [
+      cls(1, {
+        name: 'Class 1', section: null, teaches: true, is_class_teacher: true,
+        subject_list: [{ id: 5, name: 'English' }, { id: 6, name: 'Mathematics' }],
+        assigned_section_ids: [11, 12],
+        class_teacher_sections: [sec(11, 'A', 4)],
+        sections: [
+          { id: 11, name: 'A', student_count: 4, class_teacher: true, teaches: true },
+          { id: 12, name: 'B', student_count: 3, class_teacher: false, teaches: true },
+        ],
+      }),
+      cls(9, {
+        name: 'Class 9', section: null, teaches: true, is_class_teacher: true,
+        subject_list: [{ id: 7, name: 'Social Science' }],
+        assigned_section_ids: [92],
+        class_teacher_sections: [sec(92, 'B', 6)],
+        sections: [{ id: 92, name: 'B', student_count: 6, class_teacher: true, teaches: true }],
+      }),
+    ];
+    const targets = assignedTargets(classes);
+    expect(targets).toHaveLength(5);
+    const groups = groupAssignedTargets(targets);
+    expect(groups.map((g) => `${g.label} · ${g.subtitle}`)).toEqual([
+      'Class 1 A · Class teacher · English, Mathematics',
+      'Class 1 B · Subject teacher · English, Mathematics',
+      'Class 9 B · Class teacher · Social Science',
+    ]);
+    // Subject-specific flows keep every target inside its group.
+    expect(groups[0]?.targets.map((t) => t.subjectName)).toEqual(['English', 'Mathematics']);
   });
 });

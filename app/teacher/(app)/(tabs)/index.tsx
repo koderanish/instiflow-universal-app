@@ -12,7 +12,7 @@ import { UpNextCard } from '@teacher/components/today/up-next-card';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Text } from '@teacher/components/ui/text';
 import { useAttendanceTaken } from '@teacher/features/attendance/hooks';
-import { assignedSummary, assignedTargets, classTeacherSectionsOf } from '@teacher/features/classes/roles';
+import { assignedSummary, assignedTargets, classTeacherSectionsOf, groupAssignedTargets } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useMyDutyWallet } from '@teacher/features/duties/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
@@ -24,7 +24,7 @@ import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
-import { canUseTeacherFeature } from '@teacher/access';
+import { canAddStudentAsClassTeacher, canUseTeacherFeature } from '@teacher/access';
 import { toUserFacingError } from '@teacher/utils/errors';
 import { getFirstName } from '@teacher/utils/format';
 
@@ -56,6 +56,7 @@ export default function TodayScreen() {
   const day = weekdayKey(istWallClock);
   const classesForScope = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
   const myTargets = useMemo(() => assignedTargets(classesForScope), [classesForScope]);
+  const myClassGroups = useMemo(() => groupAssignedTargets(myTargets), [myTargets]);
   // Canonical slots: scope is applied before dedupe inside buildDayPeriods,
   // the same rule Diary and Timetable use. Undefined targets = classes not
   // loaded yet; once known, scope fails closed.
@@ -76,7 +77,8 @@ export default function TodayScreen() {
   }, [classes]);
   const hasStudentPerm = canUseTeacherFeature(user, 'addStudent');
   const hasSubjectPerm = canUseTeacherFeature(user, 'addSubject');
-  const canAddStudents = hasStudentPerm && classTeacherTargets.length > 0;
+  // Class-teacher scope is the grant for adding own students (see access.ts).
+  const canAddStudents = canAddStudentAsClassTeacher(user, classTeacherTargets.length > 0);
   const canAddSubjects = hasSubjectPerm && classTeacherTargets.length > 0;
   const showClassDataEntry = canAddStudents || canAddSubjects;
   const needsClassTeacherAssignment = !classesQuery.isPending && (hasStudentPerm || hasSubjectPerm) && classTeacherTargets.length === 0;
@@ -191,7 +193,7 @@ export default function TodayScreen() {
           >
             <Ionicons name="wallet-outline" size={16} color={colors.accent} />
             <Text variant="caption" style={styles.walletText} tabular>
-              ₹{walletBalance.toLocaleString('en-IN')}
+              {walletQuery.data ? `₹${walletBalance.toLocaleString('en-IN')}` : '₹—'}
             </Text>
           </PressableScale>
           ) : null}
@@ -247,7 +249,7 @@ export default function TodayScreen() {
                       Class Data Entry Enabled
                     </Text>
                     <Text variant="caption">
-                      Assign this teacher as Class Teacher for a section in Admin Portal to start adding students.
+                      Ask your school admin to make you class teacher of a section.
                     </Text>
                   </View>
                 </View>
@@ -268,6 +270,9 @@ export default function TodayScreen() {
                   <Text variant="caption" style={styles.centered}>
                     {t('dashboard.timeline.error')}
                   </Text>
+                  <PressableScale accessibilityRole="button" onPress={refresh} hitSlop={8} style={styles.retryButton}>
+                    <Text variant="label" color="primaryColor">{t('common.tryAgain')}</Text>
+                  </PressableScale>
                 </View>
               ) : upNext ? (
                 <UpNextCard upNext={upNext} taken={upNextTaken} onTakeAttendance={canUseTeacherFeature(user, 'attendance') ? () => openAttendance(upNext.period) : undefined} />
@@ -303,28 +308,38 @@ export default function TodayScreen() {
             ) : null}
 
             <Reveal index={4}>
-              <SectionHeader title={t('dashboard.myClasses')} countText={myTargets.length ? String(myTargets.length) : undefined} />
+              <SectionHeader title={t('dashboard.myClasses')} countText={myClassGroups.length ? String(myClassGroups.length) : undefined} />
               {classesQuery.isPending ? (
                 <Text variant="caption">{t('common.loading')}</Text>
+              ) : classesQuery.isError && myTargets.length === 0 ? (
+                <Text variant="caption">{t('errors.genericTitle')} — {t('common.tryAgain')}</Text>
               ) : myTargets.length === 0 ? (
                 <Text variant="caption">{t('dashboard.myClassesEmpty')}</Text>
               ) : (
                 <View style={styles.myClasses}>
-                  {myTargets.map((target) => (
+                  {myClassGroups.map((group) => (
                     <PressableScale
-                      key={target.key}
+                      key={group.key}
                       accessibilityRole="button"
-                      accessibilityLabel={target.label}
-                      onPress={() => router.push(`/teacher/(app)/classes/${target.classId}`)}
+                      accessibilityLabel={`${group.label}, ${group.subtitle}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/teacher/(app)/classes/[id]',
+                          params: {
+                            id: String(group.classId),
+                            ...(group.sectionId !== null ? { sectionId: String(group.sectionId) } : {}),
+                          },
+                        } as never)
+                      }
                       style={styles.myClassCard}
                     >
                       <View style={styles.myClassIcon}>
                         <Ionicons name="school-outline" size={20} color={colors.accent} />
                       </View>
                       <View style={styles.myClassCopy}>
-                        <Text variant="label" numberOfLines={1}>{target.label}</Text>
-                        <Text variant="caption" numberOfLines={1}>
-                          {target.isClassTeacher ? 'Class teacher' : 'Subject teacher'}
+                        <Text variant="label" numberOfLines={1}>{group.label}</Text>
+                        <Text variant="caption" numberOfLines={2}>
+                          {group.subtitle}
                         </Text>
                       </View>
                       <Ionicons name="chevron-forward" size={18} color={colors.faint} />
@@ -361,7 +376,7 @@ export default function TodayScreen() {
 const createStyles = ({ colors, shadow }: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.bg },
-    content: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.huge, gap: spacing.xxl },
+    content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.huge, gap: spacing.xxl },
     header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
     schoolName: { flex: 1 },
     walletPill: {
@@ -403,6 +418,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
     doneCard: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxxl, paddingHorizontal: spacing.xl, backgroundColor: colors.card, borderRadius: radius.hero, ...shadow.card },
     doneIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.goodBg, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
     centered: { textAlign: 'center' },
+    retryButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.lg },
     warningBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.badBg },
     warningText: { flex: 1, color: colors.badFg },
     myClasses: { gap: spacing.sm, marginTop: spacing.sm },

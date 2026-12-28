@@ -29,7 +29,7 @@ import {
  */
 
 /** Build stamp shown in Teacher profile footer for live verification. */
-export const TEACHER_BUILD = 'teacher-stable-6';
+export const TEACHER_BUILD = 'teacher-stable-7';
 
 export type TeacherFeature =
   | 'today'
@@ -179,8 +179,9 @@ export const TEACHER_FEATURES: Record<TeacherFeature, FeatureRule> = {
     permissions: ['staff_attendance.scan'],
     modules: ['staff', 'attendance'],
   },
-  // Class-teacher data entry keeps its exact backend keys: broadening these
-  // would show buttons the server then rejects.
+  // Add Subject keeps its exact backend key. Add Student visibility is
+  // decided by canAddStudentAsClassTeacher below (class-teacher scope),
+  // not by this grant alone; the rule stays for module/deny checks.
   addStudent: {
     permissions: ['masterdata.managestudents'],
     modules: ['students', 'students_academic'],
@@ -230,6 +231,39 @@ export function canUseTeacherFeature(
   if (rule.self) return true;
   const set = permissionSetOf(user);
   return rule.permissions.some((key) => permissionSetAllows(set, key));
+}
+
+/**
+ * Keys whose explicit deny must hide Add Student even for a class teacher.
+ * The baseline teacher holds none of these as grants — being class teacher
+ * of the section is the grant (product decision), and the backend enforces
+ * that section scope on create. An admin who explicitly denied student
+ * management still wins.
+ */
+const ADD_STUDENT_DENY_KEYS = [
+  'masterdata.managestudents',
+  'students.create',
+  'students.edit',
+  'students.manage',
+] as const;
+
+/**
+ * May this teacher add students to a section she is class teacher of?
+ * `isClassTeacherSection` is the caller's scope check for the section on
+ * screen (or any class-teacher section, on the dashboard): subject-only
+ * sections never show Add Student. No permission grant is required beyond
+ * that scope, but an explicit deny or a switched-off students module
+ * still hides it (fail closed).
+ */
+export function canAddStudentAsClassTeacher(
+  user: AuthLike | null | undefined,
+  isClassTeacherSection: boolean,
+): boolean {
+  if (!isTeacherAccount(user) || !user || !isClassTeacherSection) return false;
+  const rule = TEACHER_FEATURES.addStudent;
+  if (!moduleAllowed(user, rule)) return false;
+  const set = permissionSetOf(user);
+  return !ADD_STUDENT_DENY_KEYS.some((key) => denyMatches(set.deny, key));
 }
 
 /** Every Teacher feature this account may use, for menu building. */

@@ -86,7 +86,7 @@ export default function AttendanceHistoryScreen() {
           accessibilityState={{ disabled: atLatest }}
           disabled={atLatest}
           hitSlop={8}
-          style={styles.arrow}
+          style={[styles.arrow, atLatest && styles.arrowDisabled]}
           onPress={() => setMonth((m) => shiftMonth(m, 1))}
         >
           <Ionicons name="chevron-forward" size={22} color={colors.ink} />
@@ -138,5 +138,6 @@ const createStyles = () =>
     monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.lg },
     monthLabel: { fontSize: 18 },
     arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    arrowDisabled: { opacity: 0.35 },
     list: { gap: 10 },
   });

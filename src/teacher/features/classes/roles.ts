@@ -269,15 +269,66 @@ export function assignedTargets(classes: readonly SchoolClass[]): AssignedTarget
 export const teachingTargets = (classes: readonly SchoolClass[]): AssignedTarget[] =>
   assignedTargets(classes).filter((t) => t.teaches);
 
-/** Human summary lines for Today/Profile: "Class 1 A · English · Class teacher". */
-export function assignedSummary(classes: readonly SchoolClass[]): string[] {
-  const lines: string[] = [];
-  for (const t of assignedTargets(classes)) {
-    const role = t.isClassTeacher ? 'Class teacher' : 'Subject teacher';
-    const line = `${t.label} · ${role}`;
-    if (!lines.includes(line)) lines.push(line);
+export interface AssignedClassGroup {
+  key: string;
+  classId: number;
+  className: string;
+  sectionId: number | null;
+  sectionName: string | null;
+  /** "Class 1 A" */
+  label: string;
+  isClassTeacher: boolean;
+  /** Subjects taught in this class/section, in assignment order. */
+  subjects: string[];
+  /** "Class teacher · English, Mathematics" */
+  subtitle: string;
+  targets: AssignedTarget[];
+}
+
+/**
+ * My Classes grouping: one card per class+section, subjects listed inside.
+ * A teacher with English + Mathematics in 1 A and 1 B sees two cards, not
+ * four — the count is classes/sections, never subject assignments.
+ */
+export function groupAssignedTargets(targets: readonly AssignedTarget[]): AssignedClassGroup[] {
+  const groups: AssignedClassGroup[] = [];
+  const byKey = new Map<string, AssignedClassGroup>();
+  for (const target of targets) {
+    const key = `${target.classId}:${target.sectionId ?? 0}`;
+    let group = byKey.get(key);
+    if (!group) {
+      group = {
+        key,
+        classId: target.classId,
+        className: target.className,
+        sectionId: target.sectionId,
+        sectionName: target.sectionName,
+        label: `${target.className}${target.sectionName ? ` ${target.sectionName}` : ''}`,
+        isClassTeacher: false,
+        subjects: [],
+        subtitle: '',
+        targets: [],
+      };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.targets.push(target);
+    if (target.isClassTeacher) group.isClassTeacher = true;
+    const subject = target.subjectName?.trim();
+    if (subject && !group.subjects.some((s) => s.toLowerCase() === subject.toLowerCase())) {
+      group.subjects.push(subject);
+    }
   }
-  return lines;
+  for (const group of groups) {
+    const role = group.isClassTeacher ? 'Class teacher' : 'Subject teacher';
+    group.subtitle = group.subjects.length > 0 ? `${role} · ${group.subjects.join(', ')}` : role;
+  }
+  return groups;
+}
+
+/** Human summary lines for Today/Profile: "Class 1 A · Class teacher · English, Mathematics". */
+export function assignedSummary(classes: readonly SchoolClass[]): string[] {
+  return groupAssignedTargets(assignedTargets(classes)).map((g) => `${g.label} · ${g.subtitle}`);
 }
 
 export type RoleBadge = { key: 'classTeacher' | 'subjects'; tone: 'primary' | 'neutral'; label: string };

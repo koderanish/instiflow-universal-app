@@ -1,5 +1,5 @@
 export const assignments = {
-  'assignments.title': 'Assignments',
+  'assignments.title': 'Homework',
   'assignments.search': 'Search assignments',
   'assignments.searchPlaceholder': 'Title, class or subject',
   'assignments.create': 'Create assignment',

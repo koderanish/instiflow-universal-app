@@ -86,6 +86,14 @@ export default function AssignmentDetailsScreen() {
               </View>
               <Text style={styles.metaText}>{due ? t('assignments.due', { date: due }) : t('assignments.noDue')}</Text>
             </View>
+            {assignment.status === 'draft' || assignment.status === 'closed' ? (
+              <View style={styles.metaRow}>
+                <View style={[styles.metaIcon, { backgroundColor: colors.divider }]}>
+                  <Ionicons name="information-circle" size={18} color={colors.muted} />
+                </View>
+                <Text style={styles.metaText}>{t(assignment.status === 'draft' ? 'assignments.status.draft' : 'assignments.status.closed')}</Text>
+              </View>
+            ) : null}
             {maxMarks !== null && maxMarks !== undefined ? (
               <View style={styles.metaRow}>
                 <View style={[styles.metaIcon, { backgroundColor: colors.divider }]}>

@@ -48,6 +48,15 @@ function ScanPanel() {
 
   if (attendance.isLoading) return <Loading />;
 
+  if (attendance.isError && !attendance.data) {
+    return (
+      <View style={{ gap: 14 }}>
+        <ErrorBanner message={friendlyError(attendance.error)} />
+        <Button label="Try again" tone="outline" onPress={() => void attendance.refetch()} />
+      </View>
+    );
+  }
+
   if (today?.check_in && today.check_out) {
     return (
       <Card>
@@ -151,6 +160,7 @@ function HistoryPanel({ month, setMonth }: { month: string; setMonth: (m: string
     on_leave: colors.faint,
   };
   const s = summarize(attendance.data?.days ?? []);
+  const atCurrentMonth = month >= monthKey(today);
   const cells = monthGrid(month);
   const tiles = [
     { label: 'Present', n: s.present, bg: colors.goodBg, fg: colors.goodFg },
@@ -182,8 +192,11 @@ function HistoryPanel({ month, setMonth }: { month: string; setMonth: (m: string
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Next month"
+            accessibilityState={{ disabled: atCurrentMonth }}
+            disabled={atCurrentMonth}
             onPress={() => setMonth(shiftMonth(month, 1))}
             style={{
+              opacity: atCurrentMonth ? 0.35 : 1,
               width: 44,
               height: 44,
               borderRadius: 22,
@@ -256,7 +269,13 @@ function HistoryPanel({ month, setMonth }: { month: string; setMonth: (m: string
           </View>
         ))}
       </Row>
-      {attendance.isError ? <ErrorBanner message={friendlyError(attendance.error)} /> : null}
+      {attendance.isLoading ? <Loading /> : null}
+      {attendance.isError ? (
+        <View style={{ gap: 10 }}>
+          <ErrorBanner message={friendlyError(attendance.error)} />
+          <Button label="Try again" tone="outline" onPress={() => void attendance.refetch()} />
+        </View>
+      ) : null}
     </View>
   );
 }

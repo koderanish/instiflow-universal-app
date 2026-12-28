@@ -104,6 +104,7 @@ export default function AttendanceScreen() {
       <View style={styles.filters}>
         <AttendanceFilters
           classLabel={classLabel}
+          canPickClass={options.length > 1}
           onOpenClass={() => setSheetOpen(true)}
           dateLabel={dateLabel(iso, todayISO, locale, t)}
           onPrevDay={() => setIso((cur) => shiftISODate(cur, -1))}
@@ -179,7 +180,7 @@ function RollCall({ classId, sectionId, classLabel, iso, canPickClass, onMarkAno
   const institutionId = user?.institution_id ?? null;
   const queueOwner = queueOwnerOf(user);
 
-  const rosterQuery = useStudents({ classId, sectionId: sectionId ?? undefined });
+  const rosterQuery = useStudents({ classId, sectionId: sectionId ?? undefined, limit: 500 });
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data]);
   const ids = useMemo(() => roster.map((s) => s.id), [roster]);
 

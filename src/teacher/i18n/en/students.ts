@@ -7,7 +7,7 @@ export const students = {
   'students.noneTitle': 'No students found',
   'students.noMatch': 'No results matching "{query}". Try a different name.',
   'students.loadMore': 'Load more',
-  'students.none': 'No students are enrolled in your school yet.',
+  'students.none': 'No students in this class yet.',
   'students.clearFilter': 'Clear filter',
   'students.noAdmission': 'No admission no.',
   'students.pickClassTitle': 'Choose your class',

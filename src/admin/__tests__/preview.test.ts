@@ -67,6 +67,27 @@ describe('role preview menus', () => {
     expect(byLevels.map((i) => i.label)).not.toContain('Fee Dues');
   });
 
+  it('teacher preview matches the teacher app and shows no admin entries', () => {
+    const labels = previewMenuFor({ kind: 'teacher', label: 'Teacher' }).map((i) => i.label);
+    expect(labels).toEqual([
+      'Today',
+      'Diary',
+      'Messages',
+      'My Classes',
+      'Students',
+      'Attendance',
+      'Homework',
+      'Marks',
+      'Syllabus',
+      'Timetable',
+      'Notifications',
+      'Me',
+    ]);
+    for (const forbidden of ['Fee Dues', 'Finance Report', 'Staff', 'Admission', 'Reports']) {
+      expect(labels).not.toContain(forbidden);
+    }
+  });
+
   it('preview never allows writes', () => {
     expect(previewAllowsWrite({ kind: 'teacher', label: 'Teacher' })).toBe(false);
     expect(previewAllowsWrite(null)).toBe(true);

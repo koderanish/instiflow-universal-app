@@ -9,5 +9,6 @@ export const pay = {
   'pay.share': 'Share payslip',
   'pay.shareTitle': 'Salary slip',
   'pay.breakdown': 'Breakdown',
+  'pay.noBreakdown': 'No breakdown for this slip.',
   'pay.workSummary': '{paid} paid of {total} working days',
 } as const;

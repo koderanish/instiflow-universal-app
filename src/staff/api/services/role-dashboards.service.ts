@@ -171,9 +171,16 @@ export function createRoleDashboardsService(client: ApiClient) {
       const payload = await client.post<unknown>('/duties/reports', input);
       return isRow(payload) ? payload : {};
     },
-    /** Opaque employee QR token, or null when the endpoint is not live yet. */
-    async myQrToken(): Promise<string | null> {
-      const payload = await client.get<unknown>('/staff-attendance/my-qr');
+    /**
+     * Opaque employee QR token, or null when the endpoint is not live yet.
+     * Hard 10s cap (not the 30s default): the QR screen must answer with a
+     * code or a clear message, never spin.
+     */
+    async myQrToken(signal?: AbortSignal): Promise<string | null> {
+      const payload = await client.get<unknown>('/staff-attendance/my-qr', undefined, {
+        timeoutMs: 10_000,
+        signal,
+      });
       return parseQrToken(payload);
     },
     async scanStaffQr(token: string): Promise<ScanResult> {

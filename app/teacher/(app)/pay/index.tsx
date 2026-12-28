@@ -38,7 +38,6 @@ function slipText(slip: MyPayslip, title: string, paidLabel: string): string {
     `Status: ${paidLabel}`,
     ...lines,
     `Net: ₹${Number(slip.netPay ?? 0).toLocaleString('en-IN')}`,
-    `Paid: ${paidLabel}`,
   ].join('\n');
 }
 
@@ -131,7 +130,7 @@ export default function PayScreen() {
                         </View>
                       ))}
                       {(bd?.lines ?? []).length === 0 ? (
-                        <Text variant="caption">{t('pay.emptyHint')}</Text>
+                        <Text variant="caption">{t('pay.noBreakdown')}</Text>
                       ) : null}
                       <View style={styles.rowFoot}>
                         <Button label={t('pay.share')} variant="secondary" onPress={() => void share(slip)} />

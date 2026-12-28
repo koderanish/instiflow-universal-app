@@ -8,7 +8,7 @@ import { canUseTeacherFeature } from '@teacher/access';
 import { RoleBadges } from '@teacher/components/classes/role-badges';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { ActionTile, BackButton, Card, ChoiceChip, EmptyState, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
-import { assignedTargets, classTeacherSectionsOf, isClassTeacherOf, sectionsOfClass, studentCountFor, teachesClass } from '@teacher/features/classes/roles';
+import { assignedTargets, classTeacherSectionsOf, groupAssignedTargets, isClassTeacherOf, sectionsOfClass, studentCountFor, teachesClass } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useClassDetail } from '@teacher/features/classes/hooks';
 import { useStudents } from '@teacher/features/students/hooks';
@@ -28,7 +28,8 @@ export default function ClassDetailScreen() {
   const t = useT();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; sectionId?: string }>();
+  const wantedSectionId = params.sectionId ? Number(params.sectionId) : null;
   const classId = Number(params.id);
   const validId = Number.isInteger(classId);
 
@@ -45,18 +46,28 @@ export default function ClassDetailScreen() {
     ? sectionsOfClass(mine).filter((sec) => sec.classTeacher).map((sec) => ({ id: sec.id, name: sec.name, student_count: sec.studentCount }))
     : [];
   const [pickedSectionId, setPickedSectionId] = useState<number | null>(null);
-  // A class teacher works on her own section only; with several, the picked one (first by default).
-  const section = sections.find((x) => x.id === pickedSectionId) ?? sections[0] ?? null;
+  // The section tapped on My Classes (1 B must not open as 1 A); a class
+  // teacher with several sections can still switch with the chips below.
+  const groups = groupAssignedTargets(myTargets);
+  const group =
+    groups.find((g) => wantedSectionId !== null && Number.isInteger(wantedSectionId) && g.sectionId === wantedSectionId) ??
+    groups[0] ??
+    null;
+  const section =
+    sections.find((x) => x.id === pickedSectionId) ??
+    sections.find((x) => x.id === group?.sectionId) ??
+    sections[0] ??
+    null;
   const sectionView = section !== null;
 
-  const rosterSectionId = section?.id ?? myTargets.find((target) => target.sectionId !== null)?.sectionId ?? undefined;
+  const rosterSectionId = section?.id ?? group?.sectionId ?? undefined;
   const studentsQuery = useStudents(validId ? { classId, sectionId: rosterSectionId } : undefined, Boolean(mine));
 
   const canAttend = mine ? isClassTeacherOf(mine) : false;
   const canTeach = Boolean(mine) && teachesClass(mine!);
   const showTeachGroup = canTeach || !sectionView;
   const data = classQuery.data;
-  const classTitle = myTargets[0] ? `${myTargets[0].className}${myTargets[0].sectionName ? ` ${myTargets[0].sectionName}` : ''}` : data ? data.name : t('classes.detail.title');
+  const classTitle = group ? group.label : data ? data.name : t('classes.detail.title');
   const title = section && !canTeach && data ? `${data.name} · ${section.name}` : classTitle;
   const studentCount = section ? (canTeach ? null : section.student_count) : mine ? studentCountFor(mine) : null;
   const back = (
@@ -90,7 +101,7 @@ export default function ClassDetailScreen() {
   }
 
   const classParam = String(classId);
-  const logClassKey = myTargets[0] ? `${myTargets[0].className}${myTargets[0].sectionName ? ` · ${myTargets[0].sectionName}` : ''}` : classTitle;
+  const logClassKey = group ? `${group.className}${group.sectionName ? ` · ${group.sectionName}` : ''}` : classTitle;
   const previewStudents = (studentsQuery.data ?? []).slice(0, PREVIEW_COUNT);
   const sectionParam = rosterSectionId ? { sectionId: String(rosterSectionId) } : {};
   const seeAll = () => router.push({ pathname: '/teacher/(app)/(tabs)/students', params: { classId: classParam, ...sectionParam } });
@@ -115,6 +126,9 @@ export default function ClassDetailScreen() {
       ) : null}
 
       {mine ? <RoleBadges schoolClass={mine} /> : null}
+      {group && group.subjects.length > 0 ? (
+        <Text variant="caption">{group.subtitle}</Text>
+      ) : null}
 
       {section ? (
         <Card>
@@ -186,8 +200,16 @@ export default function ClassDetailScreen() {
                 onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam } })}
               />
             ) : null}
-            {canUseTeacherFeature(user, 'students') ? (
-              <ActionTile index={6} icon="people" label={t('classes.detail.tab.students')} onPress={seeAllClass} />
+            {canTeach && canUseTeacherFeature(user, 'syllabus') ? (
+              <ActionTile
+                index={6}
+                icon="library"
+                label={t('classes.detail.module.syllabus')}
+                onPress={() => router.push({ pathname: '/teacher/(app)/syllabus', params: { class: logClassKey } })}
+              />
+            ) : null}
+            {canUseTeacherFeature(user, 'students') && !(sectionView && canAttend && canUseTeacherFeature(user, 'attendance')) ? (
+              <ActionTile index={7} icon="people" label={t('classes.detail.tab.students')} onPress={seeAllClass} />
             ) : null}
           </View>
         </>

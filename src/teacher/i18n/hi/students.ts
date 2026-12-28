@@ -8,7 +8,7 @@ export const studentsHi: Record<keyof typeof students, string> = {
   'students.noneTitle': 'कोई विद्यार्थी नहीं मिला',
   'students.noMatch': '"{query}" से मेल खाता कोई परिणाम नहीं। कोई और नाम आज़माएँ।',
   'students.loadMore': 'और लोड करें',
-  'students.none': 'आपके स्कूल में अभी कोई विद्यार्थी नामांकित नहीं है।',
+  'students.none': 'इस कक्षा में अभी कोई विद्यार्थी नहीं है।',
   'students.clearFilter': 'फ़िल्टर हटाएँ',
   'students.noAdmission': 'प्रवेश संख्या नहीं',
   'students.pickClassTitle': 'अपनी कक्षा चुनें',

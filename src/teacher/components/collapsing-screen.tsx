@@ -28,6 +28,9 @@ export function CollapsingScreen({ title, subtitle, leading, trailing, refreshin
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   const [userPulling, setUserPulling] = useState(false);
+  // Measured so the compact title never slides under wide trailing actions.
+  const [leadingWidth, setLeadingWidth] = useState(48);
+  const [trailingWidth, setTrailingWidth] = useState(48);
 
   useEffect(() => {
     if (!refreshing) setUserPulling(false);
@@ -56,13 +59,13 @@ export function CollapsingScreen({ title, subtitle, leading, trailing, refreshin
   return (
     <SafeAreaView edges={['top']} style={styles.screen}>
       <View style={styles.bar}>
-        <View style={styles.side}>{leading}</View>
-        <Animated.View pointerEvents="none" style={[styles.compactWrap, compactTitle]}>
+        <View style={styles.side} onLayout={(e) => setLeadingWidth(e.nativeEvent.layout.width)}>{leading}</View>
+        <Animated.View pointerEvents="none" style={[styles.compactWrap, { left: leadingWidth + 16, right: trailingWidth + 16 }, compactTitle]}>
           <Text numberOfLines={1} accessibilityRole="header" style={styles.compactTitle}>
             {title}
           </Text>
         </Animated.View>
-        <View style={[styles.side, styles.sideEnd]}>{trailing}</View>
+        <View style={[styles.side, styles.sideEnd]} onLayout={(e) => setTrailingWidth(e.nativeEvent.layout.width)}>{trailing}</View>
         <Animated.View pointerEvents="none" style={[styles.barBorder, barBorder]} />
       </View>
       <Animated.ScrollView
@@ -101,10 +104,10 @@ const createStyles = ({ colors }: Theme) =>
     bar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, backgroundColor: colors.bg },
     side: { minWidth: 48, justifyContent: 'center' },
     sideEnd: { alignItems: 'flex-end', marginLeft: 'auto' },
-    compactWrap: { position: 'absolute', left: 64, right: 64, alignItems: 'center' },
+    compactWrap: { position: 'absolute', alignItems: 'center' },
     compactTitle: { ...fonts.semibold, fontSize: 17, color: colors.ink },
     barBorder: { position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-    page: { paddingHorizontal: 20, paddingBottom: 40, gap: 20 },
+    page: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 40, gap: 20 },
     large: { paddingTop: 4, gap: 2 },
     largeTitle: { ...fonts.semibold, fontSize: 30, lineHeight: 34, letterSpacing: -0.75, color: colors.ink },
     subtitle: { ...fonts.body, fontSize: 14, color: colors.muted },

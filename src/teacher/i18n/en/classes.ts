@@ -25,5 +25,6 @@ export const classes = {
   'classes.detail.mySection': 'My section: {section}',
   'classes.detail.teaching': 'Teaching',
   'classes.detail.homework': 'Homework',
+  'classes.detail.module.syllabus': 'Syllabus',
   'classes.detail.seeAll': 'See all',
 } as const;

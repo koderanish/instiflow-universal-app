@@ -39,6 +39,14 @@ export const queryKeys = {
   },
   marks: {
     sheet: (examId: number, classId: number, sectionId?: number | null) => ['marks', 'sheet', examId, classId, sectionId ?? 0] as const,
+    /**
+     * Prefix covering every section sheet (and the Marks cards variant,
+     * which appends 'cards') for one exam+class. Invalidating
+     * sheet(exam, class) alone only matched section 0, so a saved section
+     * sheet stayed stale on reopen.
+     */
+    forExamClass: (examId: number, classId: number) => ['marks', 'sheet', examId, classId] as const,
+    all: ['marks', 'sheet'] as const,
   },
   leave: {
     all: ['leave'] as const,

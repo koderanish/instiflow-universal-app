@@ -70,7 +70,7 @@ export default function TeacherChangePasswordScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
       <CollapsingScreen
         title={t('errors.passwordChangeCta')}
-        subtitle={t('errors.passwordChangeBody')}
+        subtitle={forced ? t('errors.passwordChangeBody') : undefined}
         leading={
           forced ? undefined : (
             <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />

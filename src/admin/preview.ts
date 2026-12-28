@@ -116,55 +116,18 @@ export const PREVIEW_TARGETS: readonly PreviewTarget[] = [
 ];
 
 const TEACHER_MENU: readonly PreviewMenuItem[] = [
-  {
-    key: 'today',
-    label: 'Today',
-    subtitle: 'Classes, attendance and notices',
-    icon: 'home-outline',
-    group: 'Teacher',
-  },
-  {
-    key: 'attendance',
-    label: 'Attendance',
-    subtitle: 'Mark class attendance',
-    icon: 'checkmark-done-outline',
-    group: 'Teacher',
-  },
-  {
-    key: 'classes',
-    label: 'My Classes',
-    subtitle: 'Students and subjects',
-    icon: 'people-outline',
-    group: 'Teacher',
-  },
-  {
-    key: 'assignments',
-    label: 'Assignments',
-    subtitle: 'Homework and submissions',
-    icon: 'document-text-outline',
-    group: 'Teacher',
-  },
-  {
-    key: 'diary',
-    label: 'Daily Log',
-    subtitle: 'What was taught, what is left',
-    icon: 'journal-outline',
-    group: 'Teacher',
-  },
-  {
-    key: 'messages',
-    label: 'Messages',
-    subtitle: 'Class and parent chats',
-    icon: 'chatbubbles-outline',
-    group: 'Teacher',
-  },
-  {
-    key: 'profile',
-    label: 'Profile / My QR',
-    subtitle: 'Pay, leave and staff QR',
-    icon: 'person-outline',
-    group: 'Teacher',
-  },
+  { key: 'today', label: 'Today', subtitle: 'Classes, attendance and notices', icon: 'home-outline', group: 'Teacher' },
+  { key: 'diary', label: 'Diary', subtitle: 'Daily class log and syllabus progress', icon: 'journal-outline', group: 'Teacher' },
+  { key: 'messages', label: 'Messages', subtitle: 'Parent chats and notices', icon: 'chatbubbles-outline', group: 'Teacher' },
+  { key: 'classes', label: 'My Classes', subtitle: 'Assigned classes and sections', icon: 'people-outline', group: 'Teacher' },
+  { key: 'students', label: 'Students', subtitle: 'Students in assigned classes', icon: 'people-outline', group: 'Teacher' },
+  { key: 'attendance', label: 'Attendance', subtitle: 'Mark class attendance', icon: 'checkmark-done-outline', group: 'Teacher' },
+  { key: 'homework', label: 'Homework', subtitle: 'Homework and submissions', icon: 'document-text-outline', group: 'Teacher' },
+  { key: 'marks', label: 'Marks', subtitle: 'Enter and publish marks', icon: 'ribbon-outline', group: 'Teacher' },
+  { key: 'syllabus', label: 'Syllabus', subtitle: 'Units, topics and progress', icon: 'book-outline', group: 'Teacher' },
+  { key: 'timetable', label: 'Timetable', subtitle: 'Weekly class schedule', icon: 'calendar-outline', group: 'Teacher' },
+  { key: 'notifications', label: 'Notifications', subtitle: 'School notices', icon: 'notifications-outline', group: 'Teacher' },
+  { key: 'profile', label: 'Me', subtitle: 'My leave, duties, pay and QR', icon: 'person-outline', group: 'Teacher' },
 ];
 
 const DRIVER_MENU: readonly PreviewMenuItem[] = [

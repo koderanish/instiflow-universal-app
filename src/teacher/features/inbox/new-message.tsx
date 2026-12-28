@@ -80,7 +80,10 @@ export function NewMessageModal({ visible, onClose, onSent }: NewMessageModalPro
         {candidatesQuery.isPending ? (
           <Text variant="caption">{t('inbox.loading')}</Text>
         ) : candidatesQuery.isError ? (
-          <Text variant="caption">{t('inbox.new.failed')}</Text>
+          <View style={styles.errorRow}>
+            <Text variant="caption">{t('inbox.new.failed')}</Text>
+            <Button label={t('common.tryAgain')} variant="secondary" size="sm" onPress={() => void candidatesQuery.refetch()} />
+          </View>
         ) : candidates.length === 0 ? (
           <Text variant="caption">{search.trim() === '' ? t('inbox.new.noCandidates') : t('inbox.new.noResults')}</Text>
         ) : (
@@ -127,4 +130,5 @@ const createStyles = ({ colors, shadow }: Theme) =>
     },
     rowSelected: { borderWidth: 1, borderColor: colors.accent },
     rowTexts: { gap: 2 },
+    errorRow: { gap: spacing.sm, alignItems: 'flex-start' },
   });

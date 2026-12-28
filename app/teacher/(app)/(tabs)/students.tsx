@@ -31,7 +31,15 @@ import { studentsContextLabel } from '@teacher/features/students/context';
 import { useT } from '@teacher/i18n';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, type Theme } from '@teacher/theme';
-import { canUseTeacherFeature } from '@teacher/access';
+import { canAddStudentAsClassTeacher, canUseTeacherFeature } from '@teacher/access';
+import { FieldInput } from '@teacher/components/form/field-input';
+import {
+  normalizeBulkEndpointResult,
+  normalizeStudentName,
+  parseBulkStudents,
+  planBulkStudents,
+  type BulkCreateOutcome,
+} from '@teacher/features/students/bulk-paste';
 import { humanizeCode } from '@teacher/utils/format';
 
 type Section = { letter: string; students: StudentRecord[] };
@@ -113,8 +121,21 @@ export default function StudentsScreen() {
     return [...map.entries()].map(([id, name]) => ({ id, name }));
   }, [classTeacherTargets]);
 
-  const canAddStudents = canUseTeacherFeature(user, 'addStudent') && classTeacherTargets.length > 0;
-  const canAddSubjects = canUseTeacherFeature(user, 'addSubject') && classTeacherClasses.length > 0;
+  // Add Student is class-teacher scope only: viewing a subject-only section
+  // (e.g. Class 1B) never shows it, even when she is class teacher elsewhere.
+  // The chooser is likewise limited to the class/section on screen.
+  const classFilterId = classFilter?.classId;
+  const scopedTargets = useMemo(
+    () =>
+      classTeacherTargets.filter(
+        (item) =>
+          (classFilterId === undefined || item.classId === classFilterId) &&
+          (sectionFilter === undefined || item.sectionId === sectionFilter),
+      ),
+    [classTeacherTargets, classFilterId, sectionFilter],
+  );
+  const canAddStudents = canAddStudentAsClassTeacher(user, scopedTargets.length > 0);
+  const canAddSubjects = canUseTeacherFeature(user, 'addSubject') && classFilter !== undefined && classTeacherClasses.some((c) => c.id === classFilter.classId);
 
   // Step 1 (Student Admission & Enrollment) + Step 2 (Guardian Register / Link Existing) — mirrors Admin Panel
   const [showAddStudent, setShowAddStudent] = useState(false);
@@ -128,6 +149,16 @@ export default function StudentsScreen() {
   const [studentError, setStudentError] = useState<string | null>(null);
   const [studentBanner, setStudentBanner] = useState<string | null>(null);
 
+  // Paste-list mode inside the same sheet: preview first, then save one by one.
+  const [addMode, setAddMode] = useState<'single' | 'bulk'>('single');
+  const [bulkText, setBulkText] = useState('');
+  const [bulkRosterNames, setBulkRosterNames] = useState<string[] | null>(null);
+  const [bulkRosterIds, setBulkRosterIds] = useState<number[]>([]);
+  const [bulkRosterError, setBulkRosterError] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<string | null>(null);
+  const [bulkOutcomes, setBulkOutcomes] = useState<BulkCreateOutcome[] | null>(null);
+
   // Step 2: Guardian Setup (Register New vs Link Existing)
   const [guardianMode, setGuardianMode] = useState<'register' | 'link'>('register');
   const [guardianName, setGuardianName] = useState('');
@@ -137,6 +168,7 @@ export default function StudentsScreen() {
   const [guardianSearch, setGuardianSearch] = useState('');
   const [guardianResults, setGuardianResults] = useState<GuardianSearchRecord[]>([]);
   const [guardianSearching, setGuardianSearching] = useState(false);
+  const [guardianSearchError, setGuardianSearchError] = useState(false);
   const [guardianBusy, setGuardianBusy] = useState(false);
   const [linkedGuardians, setLinkedGuardians] = useState<LinkedGuardianChip[]>([]);
 
@@ -150,21 +182,13 @@ export default function StudentsScreen() {
   const [subjectBanner, setSubjectBanner] = useState<string | null>(null);
 
   const activeTarget = useMemo(() => {
-    if (!classTeacherTargets.length) return null;
+    if (!scopedTargets.length) return null;
     if (selectedTargetKey) {
-      const hit = classTeacherTargets.find((x) => `${x.classId}:${x.sectionId}` === selectedTargetKey);
+      const hit = scopedTargets.find((x) => `${x.classId}:${x.sectionId}` === selectedTargetKey);
       if (hit) return hit;
     }
-    if (sectionFilter) {
-      const hit = classTeacherTargets.find((x) => x.sectionId === sectionFilter);
-      if (hit) return hit;
-    }
-    if (classFilter) {
-      const hit = classTeacherTargets.find((x) => x.classId === classFilter.classId);
-      if (hit) return hit;
-    }
-    return classTeacherTargets[0];
-  }, [classTeacherTargets, selectedTargetKey, sectionFilter, classFilter]);
+    return scopedTargets[0];
+  }, [scopedTargets, selectedTargetKey]);
 
   const activeSubjectClass = useMemo(() => {
     if (!classTeacherClasses.length) return null;
@@ -186,6 +210,7 @@ export default function StudentsScreen() {
     if (q.length < 2) {
       setGuardianResults([]);
       setGuardianSearching(false);
+      setGuardianSearchError(false);
       return;
     }
     let cancelled = false;
@@ -194,10 +219,16 @@ export default function StudentsScreen() {
       studentsApi
         .searchGuardians(q)
         .then((rows) => {
-          if (!cancelled) setGuardianResults(rows);
+          if (!cancelled) {
+            setGuardianResults(rows);
+            setGuardianSearchError(false);
+          }
         })
         .catch(() => {
-          if (!cancelled) setGuardianResults([]);
+          if (!cancelled) {
+            setGuardianResults([]);
+            setGuardianSearchError(true);
+          }
         })
         .finally(() => {
           if (!cancelled) setGuardianSearching(false);
@@ -208,6 +239,37 @@ export default function StudentsScreen() {
       clearTimeout(timer);
     };
   }, [showAddStudent, wizardStep, guardianMode, guardianSearch]);
+
+  // Bulk dedupe needs the whole target-section roster, not the loaded list
+  // pages. Save stays blocked until it loads, so duplicates cannot slip in.
+  const activeTargetClassId = activeTarget?.classId;
+  const activeTargetSectionId = activeTarget?.sectionId;
+  useEffect(() => {
+    if (!showAddStudent || addMode !== 'bulk' || activeTargetClassId === undefined || activeTargetSectionId === undefined) return;
+    let cancelled = false;
+    setBulkRosterNames(null);
+    setBulkRosterIds([]);
+    setBulkRosterError(null);
+    studentsApi
+      .list({ classId: activeTargetClassId, sectionId: activeTargetSectionId, limit: 500 })
+      .then((rows) => {
+        if (!cancelled) {
+          setBulkRosterNames(rows.map((row) => row.full_name));
+          setBulkRosterIds(rows.map((row) => row.id));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBulkRosterError('Could not load the class list. Check connection and reopen.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showAddStudent, addMode, activeTargetClassId, activeTargetSectionId]);
+
+  const bulkPlan = useMemo(
+    () => planBulkStudents(parseBulkStudents(bulkText), bulkRosterNames ?? []),
+    [bulkText, bulkRosterNames],
+  );
 
   const loadNextAdmissionPreview = () => {
     studentsApi
@@ -231,12 +293,130 @@ export default function StudentsScreen() {
     setLinkedGuardians([]);
     setStudentError(null);
     setStudentBanner(null);
+    setBulkText('');
+    setBulkOutcomes(null);
+    setBulkProgress(null);
     loadNextAdmissionPreview();
   };
 
   const openAddStudent = () => {
     resetStudentWizard();
+    setAddMode('single');
     setShowAddStudent(true);
+  };
+
+  const handleBulkSave = async () => {
+    if (!activeTarget || bulkBusy || bulkRosterNames === null || bulkPlan.ready.length === 0) return;
+    const ready = bulkPlan.ready;
+    setBulkBusy(true);
+    setBulkOutcomes(null);
+    setStudentError(null);
+    setBulkProgress(`Adding ${ready.length} students…`);
+    try {
+      // One bulk call (max 100, no fees). Preview dedupe already ran; the
+      // server still reports its own added/skipped/failed per student.
+      const result = normalizeBulkEndpointResult(
+        await studentsApi.createBulk(
+          activeTarget.sectionId,
+          ready.map((row) => ({ full_name: row.name })),
+        ),
+      );
+      const byName = (entries: { name: string; reason: string | null }[]) => {
+        const map = new Map<string, string | null>();
+        for (const entry of entries) map.set(normalizeStudentName(entry.name), entry.reason);
+        return map;
+      };
+      const skippedByName = byName(result.skipped);
+      const failedByName = byName(result.failed);
+      const addedNames = result.addedNames
+        ? new Set(result.addedNames.map(normalizeStudentName))
+        : null;
+      const reconciles =
+        result.addedCount + result.skipped.length + result.failed.length === ready.length;
+
+      // Fresh roster: ids of the newly added, for parent linking below.
+      let freshRows: StudentRecord[] = [];
+      try {
+        freshRows = await studentsApi.list({
+          classId: activeTarget.classId,
+          sectionId: activeTarget.sectionId,
+          limit: 500,
+        });
+      } catch {
+        freshRows = [];
+      }
+      const knownIds = new Set(bulkRosterIds);
+      const newIdByName = new Map<string, number[]>();
+      for (const row of freshRows) {
+        if (knownIds.has(row.id)) continue;
+        const key = normalizeStudentName(row.full_name);
+        newIdByName.set(key, [...(newIdByName.get(key) ?? []), row.id]);
+      }
+
+      const outcomes: BulkCreateOutcome[] = [];
+      for (const row of ready) {
+        const key = normalizeStudentName(row.name);
+        const base: BulkCreateOutcome = {
+          row,
+          studentId: null,
+          guardianLinked: false,
+          guardianPending: false,
+          error: null,
+          skippedReason: null,
+        };
+        if (failedByName.has(key)) {
+          outcomes.push({ ...base, error: failedByName.get(key) ?? 'Could not add this student.' });
+          continue;
+        }
+        if (skippedByName.has(key)) {
+          outcomes.push({ ...base, skippedReason: skippedByName.get(key) ?? 'Already in class' });
+          continue;
+        }
+        const wasAdded = addedNames ? addedNames.has(key) : reconciles;
+        if (!wasAdded) {
+          outcomes.push({ ...base, error: 'Not confirmed by server. Check the class list.' });
+          continue;
+        }
+        const studentId = newIdByName.get(key)?.shift() ?? null;
+        const outcome: BulkCreateOutcome = { ...base, studentId };
+        if (row.mobile) {
+          // Sibling reuse: link the existing parent for this mobile. No
+          // match means guardian is added later from the student — we never
+          // invent a parent account without a guardian name.
+          try {
+            const guardians = await studentsApi.searchGuardians(row.mobile);
+            const hit = guardians.find((g) =>
+              (g.mobile ?? '').replace(/\D/g, '').endsWith(row.mobile as string),
+            );
+            if (hit && studentId !== null) {
+              await studentsApi.linkGuardianStudent(hit.id, {
+                student_id: studentId,
+                relation: 'Guardian',
+              });
+              outcome.guardianLinked = true;
+            } else {
+              outcome.guardianPending = true;
+            }
+          } catch {
+            outcome.guardianPending = true;
+          }
+        }
+        outcomes.push(outcome);
+      }
+      setBulkOutcomes(outcomes);
+      setBulkProgress(null);
+      if (freshRows.length > 0) {
+        setBulkRosterNames(freshRows.map((row) => row.full_name));
+        setBulkRosterIds(freshRows.map((row) => row.id));
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
+      await studentsQuery.refetch();
+    } catch (err: any) {
+      setBulkProgress(null);
+      setStudentError('Could not add students. Please try again.');
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   const openAddSubject = () => {
@@ -258,7 +438,6 @@ export default function StudentsScreen() {
     try {
       const created = await studentsApi.create({
         full_name: name,
-        class_id: activeTarget.classId,
         section_id: activeTarget.sectionId,
         gender,
       });
@@ -281,7 +460,7 @@ export default function StudentsScreen() {
         setShowAddStudent(false);
       }
     } catch (err: any) {
-      setStudentError(err?.message || 'Could not add student. Please try again.');
+      setStudentError('Could not add student. Please try again.');
     } finally {
       setStudentBusy(false);
     }
@@ -316,7 +495,7 @@ export default function StudentsScreen() {
       setStudentBanner(`Registered & linked ${name} (${guardianRelation}) to ${createdStudent.name}.`);
       await studentsQuery.refetch();
     } catch (err: any) {
-      setStudentError(err?.message || 'Could not register guardian. If this parent already exists, use "Link Existing".');
+      setStudentError('Could not register guardian. If this parent already exists, use "Link Existing".');
     } finally {
       setGuardianBusy(false);
     }
@@ -336,7 +515,7 @@ export default function StudentsScreen() {
       setStudentBanner(`Linked ${g.name} (${guardianRelation}) to ${createdStudent.name}.`);
       await studentsQuery.refetch();
     } catch (err: any) {
-      setStudentError(err?.message || 'Could not link guardian.');
+      setStudentError('Could not link guardian. Please try again.');
     } finally {
       setGuardianBusy(false);
     }
@@ -367,7 +546,7 @@ export default function StudentsScreen() {
         setShowAddSubject(false);
       }
     } catch (err: any) {
-      setSubjectError(err?.message || 'Could not add subject. It may already exist in this class.');
+      setSubjectError('Could not add subject. It may already exist in this class.');
     } finally {
       setSubjectBusy(false);
     }
@@ -458,11 +637,6 @@ export default function StudentsScreen() {
       refreshing={studentsQuery.isRefetching}
       onRefresh={() => void studentsQuery.refetch()}
     >
-      {contextLabel ? (
-        <Text variant="title">
-          {contextLabel}
-        </Text>
-      ) : null}
       <SearchInput value={search} onChangeText={setSearch} placeholder={t('students.searchPlaceholder')} />
 
       {canAddStudents || canAddSubjects ? (
@@ -531,8 +705,8 @@ export default function StudentsScreen() {
       {/* 2-Step Add Student & Guardian Linking Sheet (matches Admin Panel flow) */}
       <BottomSheet
         visible={showAddStudent}
-        onClose={() => !studentBusy && !guardianBusy && setShowAddStudent(false)}
-        title={wizardStep === 'student' ? 'Step 1 of 2 · Add Student' : 'Step 2 of 2 · Link Guardian'}
+        onClose={() => !studentBusy && !guardianBusy && !bulkBusy && setShowAddStudent(false)}
+        title={wizardStep !== 'student' ? 'Step 2 of 2 · Link Guardian' : addMode === 'bulk' ? 'Add Students · Paste List' : 'Step 1 of 2 · Add Student'}
       >
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.sheetBody}>
@@ -550,7 +724,7 @@ export default function StudentsScreen() {
             {wizardStep === 'student' ? (
               <>
                 {activeTarget ? (
-                  classTeacherTargets.length === 1 ? (
+                  scopedTargets.length === 1 ? (
                     <View style={styles.lockedClassPill}>
                       <Text variant="caption" style={styles.lockedClassText}>
                         Class: {activeTarget.className} · Section {activeTarget.sectionName}
@@ -560,7 +734,7 @@ export default function StudentsScreen() {
                     <View style={styles.chipSection}>
                       <Text variant="label">Select Section</Text>
                       <View style={styles.chipRow}>
-                        {classTeacherTargets.map((item) => {
+                        {scopedTargets.map((item) => {
                           const key = `${item.classId}:${item.sectionId}`;
                           return (
                             <ChoiceChip
@@ -576,6 +750,129 @@ export default function StudentsScreen() {
                   )
                 ) : null}
 
+                <View style={styles.chipRow}>
+                  <ChoiceChip
+                    label="One Student"
+                    selected={addMode === 'single'}
+                    onPress={() => setAddMode('single')}
+                  />
+                  <ChoiceChip
+                    label="Paste List"
+                    selected={addMode === 'bulk'}
+                    onPress={() => setAddMode('bulk')}
+                  />
+                </View>
+
+                {addMode === 'bulk' ? (
+                  <>
+                    <FieldInput
+                      label="Student names, one per line"
+                      value={bulkText}
+                      onChangeText={(text) => {
+                        setBulkText(text);
+                        setBulkOutcomes(null);
+                      }}
+                      placeholder={'Aarav Sharma, 9876543210\nPriya Verma'}
+                      multiline
+                      minHeight={140}
+                    />
+                    <Text variant="caption">
+                      Parent mobile is optional. If that parent already exists, the student is
+                      linked to them.
+                    </Text>
+                    {bulkRosterError ? (
+                      <View style={styles.errorBanner}>
+                        <Text variant="caption" style={styles.errorText}>{bulkRosterError}</Text>
+                      </View>
+                    ) : bulkRosterNames === null ? (
+                      <Text variant="caption">Loading class list…</Text>
+                    ) : bulkPlan.rows.length > 0 ? (
+                      <>
+                        <Text variant="label">
+                          {bulkPlan.ready.length} to add · {bulkPlan.skipped.length} skipped
+                        </Text>
+                        <View style={styles.guardianList}>
+                          {bulkPlan.rows.map((row, index) => (
+                            <View key={`${row.raw}-${index}`} style={styles.guardianRow}>
+                              <View style={styles.guardianInfo}>
+                                <Text variant="label" numberOfLines={1}>
+                                  {row.name || row.raw}
+                                </Text>
+                                <Text variant="caption" numberOfLines={1}>
+                                  {row.mobile ? `Parent: ${row.mobile}` : 'No parent mobile'}
+                                </Text>
+                              </View>
+                              <Badge
+                                label={
+                                  row.status === 'ready'
+                                    ? 'New'
+                                    : row.status === 'duplicate'
+                                      ? 'Repeated'
+                                      : row.status === 'already-in-class'
+                                        ? 'In class'
+                                        : row.status === 'over-limit'
+                                          ? 'Over limit'
+                                          : row.issue === 'bad-mobile'
+                                            ? 'Check mobile'
+                                            : 'Check name'
+                                }
+                                tone={row.status === 'ready' ? 'success' : 'neutral'}
+                              />
+                            </View>
+                          ))}
+                        </View>
+                      </>
+                    ) : null}
+                    {bulkProgress ? <Text variant="caption">{bulkProgress}</Text> : null}
+                    {bulkOutcomes ? (
+                      <View style={styles.linkedBox}>
+                        <Text variant="label">
+                          Added{' '}
+                          {bulkOutcomes.filter((o) => o.error === null && !o.skippedReason).length}{' '}
+                          · Failed {bulkOutcomes.filter((o) => o.error !== null).length} · Skipped{' '}
+                          {bulkPlan.skipped.length +
+                            bulkOutcomes.filter((o) => o.skippedReason).length}
+                        </Text>
+                        {bulkOutcomes.map((outcome, index) => (
+                          <Text key={`${outcome.row.name}-${index}`} variant="caption">
+                            {outcome.error
+                              ? `✗ ${outcome.row.name} — ${outcome.error}`
+                              : outcome.skippedReason
+                                ? `– ${outcome.row.name} — ${outcome.skippedReason}`
+                                : `✓ ${outcome.row.name}${
+                                  outcome.guardianLinked
+                                    ? ' · parent linked'
+                                    : outcome.guardianPending
+                                      ? ' · add guardian later'
+                                      : ''
+                                }`}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
+                    <View style={styles.sheetActions}>
+                      <Button
+                        label={
+                          bulkPlan.ready.length > 0
+                            ? `Add ${bulkPlan.ready.length} Student${bulkPlan.ready.length === 1 ? '' : 's'}`
+                            : 'Add Students'
+                        }
+                        loading={bulkBusy}
+                        disabled={bulkBusy || bulkRosterNames === null || bulkPlan.ready.length === 0}
+                        onPress={() => void handleBulkSave()}
+                      />
+                      {bulkOutcomes ? (
+                        <Button
+                          label="Done"
+                          variant="secondary"
+                          disabled={bulkBusy}
+                          onPress={() => setShowAddStudent(false)}
+                        />
+                      ) : null}
+                    </View>
+                  </>
+                ) : (
+                  <>
                 <View style={styles.lockedClassPill}>
                   <Text variant="caption" style={styles.lockedClassText}>
                     Admission No: {nextAdmissionPreview || 'Auto-assigned'} · Roll No: Auto-assigned
@@ -611,6 +908,8 @@ export default function StudentsScreen() {
                     onPress={() => void handleCreateStudentStep()}
                   />
                 </View>
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -698,6 +997,8 @@ export default function StudentsScreen() {
                     />
                     {guardianSearching ? (
                       <Text variant="caption">Searching guardians…</Text>
+                    ) : guardianSearchError ? (
+                      <Text variant="caption">Could not search guardians. Check connection and try again.</Text>
                     ) : guardianSearch.trim().length >= 2 && guardianResults.length === 0 ? (
                       <Text variant="caption">No matching guardians found. Switch to "Register New Guardian".</Text>
                     ) : (

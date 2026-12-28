@@ -9,6 +9,11 @@ export function useMarksSheet(examId: number | null, classId: number | null, sec
     queryKey: queryKeys.marks.sheet(examId ?? 0, classId ?? 0, sectionId ?? 0),
     queryFn: () => resultsApi.marksSheet({ examId: examId as number, classId: classId as number, sectionId: sectionId ?? undefined }),
     enabled: examId !== null && classId !== null,
+    // Reopening a sheet right after saving must show saved values/counts,
+    // never the 30s-stale cache. Cached data still paints instantly while
+    // the refetch runs.
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 
@@ -17,7 +22,9 @@ export function useSaveMarks(examId: number, classId: number) {
   return useMutation({
     mutationFn: (marks: MarkPayload[]) => resultsApi.saveMarks({ examId, classId, marks }),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: queryKeys.marks.sheet(examId, classId) });
+      // Prefix key: covers the section sheet just saved and the Marks
+      // cards counts for every section of this exam+class.
+      await client.invalidateQueries({ queryKey: queryKeys.marks.forExamClass(examId, classId) });
       await client.invalidateQueries({ queryKey: ['results'] });
     },
   });
@@ -33,7 +40,7 @@ export function usePublishResults(examId: number, classId: number, sectionId?: n
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['results'] });
-      await client.invalidateQueries({ queryKey: queryKeys.marks.sheet(examId, classId, sectionId ?? 0) });
+      await client.invalidateQueries({ queryKey: queryKeys.marks.forExamClass(examId, classId) });
     },
   });
 }

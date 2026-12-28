@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -129,6 +129,17 @@ function EnterMarksContent({ onSaved }: { onSaved: (count: number) => void }) {
       : undefined;
 
   const sheetQuery = useMarksSheet(activeExamId, activeClassId, activeSectionId);
+  const refetchSheet = sheetQuery.refetch;
+  const firstSheetFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstSheetFocus.current) {
+        firstSheetFocus.current = false;
+        return;
+      }
+      void refetchSheet();
+    }, [refetchSheet]),
+  );
 
   if (examsQuery.isPending || classesQuery.isPending || (activeExamId !== null && activeClassId !== null && sheetQuery.isPending)) {
     return (
@@ -256,6 +267,9 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
               onChangeText={setSearch}
             />
           </View>
+          {shownStudents.length === 0 ? (
+            <Text variant="caption" style={styles.note}>{t('students.noMatch', { query: search })}</Text>
+          ) : null}
           {shownStudents.map((student, studentIndex) => {
             const mark = student.marks.find((m) => m.examScheduleId === focused.examScheduleId);
             const value = !mark || (!mark.absent && mark.marksObtained === null) ? '—' : mark.absent ? 'AB' : `${mark.marksObtained} / ${focused.maxMarks}`;
@@ -380,6 +394,9 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
         />
       </View>
       <View style={styles.list}>
+        {shownStudents.length === 0 ? (
+          <Text variant="caption" style={styles.note}>{t('students.noMatch', { query: search })}</Text>
+        ) : null}
         {shownStudents.map((student, studentIndex) => (
           <Reveal key={student.studentId} index={studentIndex}>
             <View style={styles.studentCard}>

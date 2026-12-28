@@ -80,7 +80,7 @@ export default function TeacherDutiesScreen() {
     try {
       await accept.mutateAsync(id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not accept duty.');
+      setActionError('Could not accept duty. Please try again.');
     } finally {
       setAcceptingId(null);
     }
@@ -106,7 +106,7 @@ export default function TeacherDutiesScreen() {
               DUTY WALLET
             </Text>
             <Text style={styles.walletHero} tabular>
-              {inr(wallet?.pending_payout ?? 0)}
+              {wallet ? inr(wallet.pending_payout ?? 0) : '₹—'}
             </Text>
             <Text variant="caption">Pending payroll payout</Text>
           </View>
@@ -117,7 +117,7 @@ export default function TeacherDutiesScreen() {
         <View style={styles.walletTiles}>
           <View style={[styles.walletTile, { backgroundColor: colors.goodBg }]}>
             <Text style={[styles.walletTileVal, { color: colors.goodFg }]} tabular>
-              {inr(wallet?.paid ?? 0)}
+              {wallet ? inr(wallet.paid ?? 0) : '₹—'}
             </Text>
             <Text variant="caption" style={{ color: colors.goodFg }}>
               Paid
@@ -125,7 +125,7 @@ export default function TeacherDutiesScreen() {
           </View>
           <View style={[styles.walletTile, { backgroundColor: colors.warnBg }]}>
             <Text style={[styles.walletTileVal, { color: colors.warnFg }]} tabular>
-              {inr(wallet?.upcoming ?? 0)}
+              {wallet ? inr(wallet.upcoming ?? 0) : '₹—'}
             </Text>
             <Text variant="caption" style={{ color: colors.warnFg }}>
               Upcoming
@@ -133,12 +133,20 @@ export default function TeacherDutiesScreen() {
           </View>
           <View style={[styles.walletTile, { backgroundColor: colors.bg }]}>
             <Text style={[styles.walletTileVal, { color: colors.ink }]} tabular>
-              {inr(wallet?.earned ?? 0)}
+              {wallet ? inr(wallet.earned ?? 0) : '₹—'}
             </Text>
             <Text variant="caption">Earned</Text>
           </View>
         </View>
       </View>
+
+      {walletQuery.isError && !wallet ? (
+        <PressableScale accessibilityRole="alert" onPress={() => void walletQuery.refetch()} style={styles.walletError}>
+          <Text variant="caption" style={{ color: colors.badFg }}>
+            Could not load duty wallet — Try again
+          </Text>
+        </PressableScale>
+      ) : null}
 
       <View style={styles.filterRow}>
         {([
@@ -277,6 +285,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
     walletTile: { flex: 1, borderRadius: 14, paddingHorizontal: spacing.sm + 2, paddingVertical: spacing.sm },
     walletTileVal: { ...fonts.semibold, fontSize: 15, lineHeight: 20 },
     filterRow: { flexDirection: 'row', gap: spacing.sm },
+    walletError: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.badBg },
     filterPill: { paddingHorizontal: spacing.md + 2, paddingVertical: spacing.xs + 3, borderRadius: 999 },
     list: { gap: spacing.md },
     rowCard: { padding: spacing.md + 2, backgroundColor: colors.card, borderRadius: radius.card, gap: spacing.xs + 2, ...shadow.card },

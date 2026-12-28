@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
-import { BackButton, Badge, Card, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
+import { BackButton, Badge, Card, EmptyState, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
 import { resultsApi, studentsApi } from '@teacher/api/services';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { StudentAttendanceCard } from '@teacher/features/students/attendance-card';
@@ -139,7 +139,11 @@ export default function StudentProfileScreen() {
             </Card>
           </Animated.View>
         </>
-      ) : null}
+      ) : (
+        <Card>
+          <EmptyState icon="person-outline" title={t('students.profile.title')} message={t('errors.notFoundBody')} actionLabel={t('common.tryAgain')} onAction={() => void load()} />
+        </Card>
+      )}
     </CollapsingScreen>
   );
 }
@@ -149,7 +153,7 @@ function InfoRow({ label, value, last = false }: { label: string; value: string;
   return (
     <View style={[styles.infoRow, last && styles.infoRowLast]}>
       <Text variant="caption">{label}</Text>
-      <Text variant="label">{value}</Text>
+      <Text variant="label" numberOfLines={2} style={styles.infoValue}>{value}</Text>
     </View>
   );
 }
@@ -172,4 +176,5 @@ const createStyles = ({ colors }: Theme) =>
       borderBottomColor: colors.divider,
     },
     infoRowLast: { borderBottomWidth: 0 },
+    infoValue: { flexShrink: 1, textAlign: 'right' },
   });

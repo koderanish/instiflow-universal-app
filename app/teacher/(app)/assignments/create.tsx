@@ -13,6 +13,8 @@ import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
 import { DatePicker } from '@teacher/components/ui/date-picker';
 import { Input } from '@teacher/components/ui/input';
+import { ErrorState } from '@teacher/components/ui/error-state';
+import { LoadingState } from '@teacher/components/ui/loading-state';
 import { Select } from '@teacher/components/ui/select';
 import { SuccessOverlay } from '@teacher/components/ui/success-overlay';
 import { Text } from '@teacher/components/ui/text';
@@ -46,6 +48,26 @@ export default function CreateAssignmentScreen() {
   const editId = typeof params.id === 'string' ? params.id : undefined;
   const presetClassId = params.classId ? Number(params.classId) : null;
   const existing = useAssignment(editId);
+  const router = useRouter();
+  const t = useT();
+  // Editing must never start from a blank form: if the saved record has not
+  // loaded (or failed), saving would overwrite it with empty fields.
+  if (editId && !existing.data) {
+    return (
+      <CollapsingScreen
+        title={t('assignments.form.editTitle')}
+        leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
+      >
+        {existing.isError ? (
+          <Card>
+            <ErrorState error={existing.error} onRetry={() => void existing.refetch()} />
+          </Card>
+        ) : (
+          <LoadingState />
+        )}
+      </CollapsingScreen>
+    );
+  }
   // The form remounts once the saved record arrives, so its fields start from the saved values.
   return <AssignmentForm key={existing.data ? `edit-${editId}` : 'new'} editId={editId} existing={existing.data} presetClassId={Number.isInteger(presetClassId) ? presetClassId : null} />;
 }

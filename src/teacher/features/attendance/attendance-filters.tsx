@@ -8,6 +8,7 @@ import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teache
 
 export type AttendanceFiltersProps = {
   classLabel: string | null;
+  canPickClass?: boolean;
   onOpenClass: () => void;
   dateLabel: string;
   onPrevDay: () => void;
@@ -16,15 +17,16 @@ export type AttendanceFiltersProps = {
 };
 
 /** One compact row: the class chip (opens a picker) and the day with previous and next arrows. */
-export function AttendanceFilters({ classLabel, onOpenClass, dateLabel, onPrevDay, onNextDay, nextDisabled }: AttendanceFiltersProps) {
+export function AttendanceFilters({ classLabel, canPickClass = true, onOpenClass, dateLabel, onPrevDay, onNextDay, nextDisabled }: AttendanceFiltersProps) {
   const t = useT();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   return (
     <View style={styles.row}>
       <PressableScale
-        onPress={onOpenClass}
-        accessibilityRole="button"
+        onPress={canPickClass ? onOpenClass : undefined}
+        disabled={!canPickClass}
+        accessibilityRole={canPickClass ? 'button' : undefined}
         accessibilityLabel={t('attendance.classChipA11y', { class: classLabel ?? t('attendance.chooseClass') })}
         style={styles.classChip}
       >
@@ -32,7 +34,7 @@ export function AttendanceFilters({ classLabel, onOpenClass, dateLabel, onPrevDa
         <Text numberOfLines={1} style={styles.classText}>
           {classLabel ?? t('attendance.chooseClass')}
         </Text>
-        <Ionicons name="chevron-down" size={16} color={colors.accentInk} />
+        {canPickClass ? <Ionicons name="chevron-down" size={16} color={colors.accentInk} /> : null}
       </PressableScale>
 
       <View style={styles.dateGroup}>

@@ -335,7 +335,7 @@ export default function SyllabusScreen() {
         });
         return { ...unit, chapters };
       })
-      .filter((unit) => (query ? unit.chapters.length > 0 : true));
+      .filter((unit) => (query || filter !== 'all' ? unit.chapters.length > 0 : true));
   }, [currentSubject, search, filter, isTaught]);
 
   const filterLabel: Record<FilterMode, string> = {
@@ -482,7 +482,8 @@ export default function SyllabusScreen() {
           {/* Units and chapters */}
           <View style={styles.unitList}>
             {visibleUnits.map((unit, index) => {
-              const stats = unitStats(unit, (c) => isTaught(unit, c));
+              const fullUnit = currentSubject.units.find((u) => u.id === unit.id) ?? unit;
+              const stats = unitStats(fullUnit, (c) => isTaught(fullUnit, c));
               const isExpanded = expandedUnits[unit.id] ?? true;
               return (
                 <Reveal key={unit.id} index={Math.min(index + 2, 8)}>
@@ -628,9 +629,9 @@ export default function SyllabusScreen() {
               : writing?.kind === 'copy'
                 ? t('syllabus.copy')
                 : writing?.kind === 'renameTopic'
-                  ? t('syllabus.topicTitle')
+                  ? t('syllabus.renameTopic')
                   : writing?.kind === 'renameUnit'
-                    ? t('syllabus.unitTitle')
+                    ? t('syllabus.renameUnit')
                     : t('syllabus.addUnit')
         }
       >
@@ -683,7 +684,19 @@ export default function SyllabusScreen() {
             <View style={styles.sheetActions}>
               <Button label={t('classlog.modal.cancel')} variant="secondary" onPress={() => setWriting(null)} disabled={writeSyllabus.isPending} />
               <Button
-                label={writeSyllabus.isPending ? t('classlog.modal.saving') : t('classlog.modal.save')}
+                label={
+                  writeSyllabus.isPending
+                    ? t('classlog.modal.saving')
+                    : writing.kind === 'addUnit'
+                      ? t('syllabus.saveUnit')
+                      : writing.kind === 'addTopic'
+                        ? t('syllabus.saveTopic')
+                        : writing.kind === 'pasteTopics'
+                          ? t('syllabus.saveTopics')
+                          : writing.kind === 'copy'
+                            ? t('syllabus.copy')
+                            : t('syllabus.save')
+                }
                 onPress={submitWrite}
                 loading={writeSyllabus.isPending}
                 disabled={writeSyllabus.isPending || (writing.kind === 'pasteTopics' ? pasteTitles.length === 0 : writing.kind === 'copy' ? copySources.length === 0 : writeTitle.trim().length === 0)}

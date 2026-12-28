@@ -1,7 +1,7 @@
 import type { assignments } from '../en/assignments';
 
 export const assignmentsHi: Record<keyof typeof assignments, string> = {
-  'assignments.title': 'असाइनमेंट',
+  'assignments.title': 'होमवर्क',
   'assignments.search': 'असाइनमेंट खोजें',
   'assignments.searchPlaceholder': 'शीर्षक, कक्षा या विषय',
   'assignments.create': 'असाइनमेंट बनाएँ',

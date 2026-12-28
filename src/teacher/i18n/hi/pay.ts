@@ -10,5 +10,6 @@ export const payHi: Record<keyof typeof pay, string> = {
   'pay.share': 'पर्ची साझा करें',
   'pay.shareTitle': 'सैलरी पर्ची',
   'pay.breakdown': 'विवरण',
+  'pay.noBreakdown': 'इस स्लिप का विवरण नहीं है।',
   'pay.workSummary': '{total} में से {paid} दिन उपस्थित',
 } as const;

@@ -137,11 +137,17 @@ export function buildDayPeriods(
       const slotEnd = parseMinutes(slot.endTime);
       end = slotEnd !== null && slotEnd > start ? slotEnd : start + 40;
     }
+    const formatMinutes = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     result.push({
       id: String(period.id),
       name: period.name,
-      startTime: parseMinutes(period.startTime) !== null ? period.startTime : (slot.startTime ?? period.startTime),
-      endTime: parseMinutes(period.endTime) !== null && (parseMinutes(period.endTime) ?? 0) > start ? period.endTime : (slot.endTime ?? period.endTime),
+      startTime: parseMinutes(period.startTime) !== null ? period.startTime : parseMinutes(slot.startTime) !== null ? (slot.startTime as string) : formatMinutes(start),
+      endTime:
+        parseMinutes(period.endTime) !== null && (parseMinutes(period.endTime) ?? 0) > start
+          ? period.endTime
+          : parseMinutes(slot.endTime) !== null && (parseMinutes(slot.endTime) ?? 0) > start
+            ? (slot.endTime as string)
+            : formatMinutes(end),
       start,
       end,
       slot,
