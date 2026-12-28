@@ -4,7 +4,7 @@ import { useRouter, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { fetchObject, fetchRows, formatCount, formatMoney, pickNumber } from '@admin/api';
-import { ADMIN_MODULES, type IoniconName } from '@admin/modules';
+import type { IoniconName } from '@admin/modules';
 import { useAuthStore } from '@shared/stores/auth-store';
 import { Card } from '@teacher/components/ui/card';
 import { Screen } from '@teacher/components/ui/screen';
@@ -88,7 +88,7 @@ export default function AdminTodayScreen() {
       label: 'Present today',
       value: formatCount(presentToday),
       icon: 'checkmark-circle-outline',
-      href: '/admin/(app)/module/classes' as Href,
+      href: '/admin/(app)/module/attendance' as Href,
     },
     {
       label: 'Fees collected',
@@ -176,25 +176,22 @@ export default function AdminTodayScreen() {
       </View>
 
       <Text variant="title" style={styles.sectionTitle}>
-        All modules
+        Everything else
       </Text>
       <Card style={styles.moduleCard}>
-        {ADMIN_MODULES.map((module, index) => (
-          <Pressable
-            key={module.key}
-            accessibilityRole="button"
-            accessibilityLabel={module.title}
-            onPress={() => router.push(`/admin/(app)/module/${module.key}` as Href)}
-            style={[styles.moduleRow, index > 0 && styles.moduleRowBorder]}
-          >
-            <Ionicons name={module.icon} size={20} color={colors.accentInk} />
-            <View style={styles.moduleText}>
-              <Text variant="label">{module.title}</Text>
-              <Text variant="caption">{module.subtitle}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-          </Pressable>
-        ))}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="All modules"
+          onPress={() => router.push('/admin/(app)/(tabs)/more' as Href)}
+          style={styles.moduleRow}
+        >
+          <Ionicons name="grid-outline" size={20} color={colors.accentInk} />
+          <View style={styles.moduleText}>
+            <Text variant="label">All modules</Text>
+            <Text variant="caption">Academics, staff, transport, chat, reports</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </Pressable>
       </Card>
     </Screen>
   );
@@ -223,6 +220,5 @@ const createStyles = ({ colors }: Theme) =>
       gap: spacing.md,
       paddingVertical: spacing.md,
     },
-    moduleRowBorder: { borderTopWidth: 1, borderTopColor: colors.divider },
     moduleText: { flex: 1, gap: 1 },
   });

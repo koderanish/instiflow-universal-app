@@ -1,5 +1,5 @@
 import { extractRows, formatMoney, pickNumber, pickText } from '../api';
-import { ADMIN_MODULES, moduleByKey } from '../modules';
+import { ADMIN_GROUPS, ADMIN_MODULES, moduleByKey, modulesInGroup } from '../modules';
 
 describe('admin api helpers', () => {
   it('extracts rows from bare arrays and nested envelopes', () => {
@@ -37,5 +37,30 @@ describe('admin module registry', () => {
     // No Settings in Admin app; RBAC narrowing comes later.
     expect(moduleByKey('settings')).toBeUndefined();
     expect(moduleByKey('roles')).toBeUndefined();
+  });
+
+  it('keeps one clean menu order: groups in sequence, no mixed Operations bucket', () => {
+    expect(ADMIN_GROUPS).toEqual([
+      'School',
+      'Academics',
+      'People',
+      'Finance',
+      'Transport',
+      'Communication',
+      'Reports',
+    ]);
+    const groupOrder = ADMIN_MODULES.map((module) => ADMIN_GROUPS.indexOf(module.group));
+    expect(groupOrder).toEqual([...groupOrder].sort((a, b) => a - b));
+    expect(modulesInGroup('Transport').map((module) => module.key)).toEqual([
+      'transport',
+      'vehicles',
+      'drivers',
+      'bus-live',
+    ]);
+    expect(modulesInGroup('Communication').map((module) => module.key)).toEqual([
+      'chat',
+      'notices',
+    ]);
+    expect(modulesInGroup('Academics')[1]?.key).toBe('attendance');
   });
 });

@@ -4,7 +4,10 @@ import type { Ionicons } from '@expo/vector-icons';
 export type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 /**
- * Admin module registry — the full school, one entry per module.
+ * Admin module registry — the full school, one entry per module, in menu
+ * order: School, Academics, People, Finance, Transport, Communication,
+ * Reports. The More tab is the only full menu; Today shows numbers and
+ * quick work only, so nothing is listed twice.
  *
  * Admin sees everything. Each entry carries the permission key that will
  * gate it when RBAC narrowing lands for other roles (accountant, clerk,
@@ -41,7 +44,7 @@ export interface AdminModule {
   title: string;
   subtitle: string;
   icon: IoniconName;
-  group: 'School' | 'Academics' | 'People' | 'Finance' | 'Operations' | 'Reports';
+  group: 'School' | 'Academics' | 'People' | 'Finance' | 'Transport' | 'Communication' | 'Reports';
   /** Permission key for the future RBAC filter. Admin always passes. */
   permission: string;
   /** GET list endpoint. Omit for hub-only entries that route elsewhere. */
@@ -116,6 +119,19 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     emptyText: 'No classes yet.',
   },
   {
+    key: 'attendance',
+    title: 'Attendance',
+    subtitle: 'Student attendance records',
+    icon: 'checkmark-done-outline',
+    group: 'Academics',
+    permission: 'attendance.view',
+    listPath: '/attendance',
+    titleKeys: ['student_name', 'full_name', 'name'],
+    subtitleKeys: ['attendance_date', 'date', 'class_name', 'status'],
+    badgeKeys: ['status'],
+    emptyText: 'No attendance records yet.',
+  },
+  {
     key: 'subjects',
     title: 'Subjects',
     subtitle: 'Subjects by class',
@@ -148,6 +164,29 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     emptyText: 'No timetable slots yet.',
   },
   {
+    key: 'daily-log',
+    title: 'Daily Log',
+    subtitle: 'What was taught, what is left',
+    icon: 'journal-outline',
+    group: 'Academics',
+    permission: 'academics.view',
+    listPath: '/class-logs',
+    createPath: '/class-logs',
+    createLabel: 'Add daily log',
+    createFields: [
+      { key: 'log_date', label: 'Date (YYYY-MM-DD)', required: true, placeholder: '2026-12-28' },
+      { key: 'class_name', label: 'Class', required: true, placeholder: 'Class 1' },
+      { key: 'section', label: 'Section', placeholder: 'A' },
+      { key: 'subject', label: 'Subject', required: true, placeholder: 'Mathematics' },
+      { key: 'topic', label: 'What was taught', placeholder: 'Addition' },
+      { key: 'remaining_topics', label: 'What is left', placeholder: 'Subtraction' },
+      { key: 'homework', label: 'Homework', placeholder: 'Page 12, Q1-5' },
+    ],
+    titleKeys: ['subject_name', 'class_name', 'topics_covered', 'title'],
+    subtitleKeys: ['log_date', 'date', 'teacher_name', 'remaining_topics'],
+    emptyText: 'No daily logs yet.',
+  },
+  {
     key: 'exams',
     title: 'Exams',
     subtitle: 'Exam schedule and status',
@@ -172,29 +211,6 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     subtitleKeys: ['class_name', 'percentage', 'grade', 'status'],
     badgeKeys: ['status'],
     emptyText: 'No results yet.',
-  },
-  {
-    key: 'daily-log',
-    title: 'Daily Log',
-    subtitle: 'What was taught, what is left',
-    icon: 'journal-outline',
-    group: 'Academics',
-    permission: 'academics.view',
-    listPath: '/class-logs',
-    createPath: '/class-logs',
-    createLabel: 'Add daily log',
-    createFields: [
-      { key: 'log_date', label: 'Date (YYYY-MM-DD)', required: true, placeholder: '2026-12-28' },
-      { key: 'class_name', label: 'Class', required: true, placeholder: 'Class 1' },
-      { key: 'section', label: 'Section', placeholder: 'A' },
-      { key: 'subject', label: 'Subject', required: true, placeholder: 'Mathematics' },
-      { key: 'topic', label: 'What was taught', placeholder: 'Addition' },
-      { key: 'remaining_topics', label: 'What is left', placeholder: 'Subtraction' },
-      { key: 'homework', label: 'Homework', placeholder: 'Page 12, Q1-5' },
-    ],
-    titleKeys: ['subject_name', 'class_name', 'topics_covered', 'title'],
-    subtitleKeys: ['log_date', 'date', 'teacher_name', 'remaining_topics'],
-    emptyText: 'No daily logs yet.',
   },
   {
     key: 'staff',
@@ -306,7 +322,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     title: 'Routes',
     subtitle: 'Bus routes, driver and seats',
     icon: 'bus-outline',
-    group: 'Operations',
+    group: 'Transport',
     permission: 'transport.view',
     listPath: '/routes',
     titleKeys: ['name', 'route_name', 'vehicle_number'],
@@ -315,50 +331,11 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     emptyText: 'No routes yet.',
   },
   {
-    key: 'chat',
-    title: 'Chat',
-    subtitle: 'Groups and parent chats',
-    icon: 'chatbubbles-outline',
-    group: 'Operations',
-    permission: 'communication.view',
-    listPath: '/conversations',
-    rowHref: '/admin/(app)/chat/:id',
-    titleKeys: ['name', 'title', 'participant_name'],
-    subtitleKeys: ['last_message', 'parent_name', 'member_count'],
-    emptyText: 'No chats yet.',
-  },
-  {
-    key: 'notices',
-    title: 'Notices',
-    subtitle: 'School notices and updates',
-    icon: 'megaphone-outline',
-    group: 'Operations',
-    permission: 'communication.view',
-    listPath: '/notices',
-    titleKeys: ['title', 'name'],
-    subtitleKeys: ['audience', 'created_at', 'status'],
-    badgeKeys: ['status'],
-    emptyText: 'No notices yet.',
-  },
-  {
-    key: 'attendance',
-    title: 'Attendance',
-    subtitle: 'Student attendance records',
-    icon: 'checkmark-done-outline',
-    group: 'Academics',
-    permission: 'attendance.view',
-    listPath: '/attendance',
-    titleKeys: ['student_name', 'full_name', 'name'],
-    subtitleKeys: ['attendance_date', 'date', 'class_name', 'status'],
-    badgeKeys: ['status'],
-    emptyText: 'No attendance records yet.',
-  },
-  {
     key: 'vehicles',
     title: 'Buses',
     subtitle: 'Vehicles, papers and seats',
     icon: 'bus-outline',
-    group: 'Operations',
+    group: 'Transport',
     permission: 'transport.view',
     listPath: '/vehicles',
     searchParam: 'search',
@@ -372,7 +349,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     title: 'Drivers',
     subtitle: 'Drivers, licence and bus',
     icon: 'person-outline',
-    group: 'Operations',
+    group: 'Transport',
     permission: 'transport.view',
     listPath: '/drivers',
     searchParam: 'search',
@@ -386,12 +363,38 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     title: 'Bus Live',
     subtitle: 'Last bus location update',
     icon: 'location-outline',
-    group: 'Operations',
+    group: 'Transport',
     permission: 'transport.view',
     listPath: '/transport/report',
     titleKeys: ['route', 'routeId'],
     subtitleKeys: ['lastLocationAt', 'ageSeconds'],
     emptyText: 'No bus location yet.',
+  },
+  {
+    key: 'chat',
+    title: 'Chat',
+    subtitle: 'Groups and parent chats',
+    icon: 'chatbubbles-outline',
+    group: 'Communication',
+    permission: 'communication.view',
+    listPath: '/conversations',
+    rowHref: '/admin/(app)/chat/:id',
+    titleKeys: ['name', 'title', 'participant_name'],
+    subtitleKeys: ['last_message', 'parent_name', 'member_count'],
+    emptyText: 'No chats yet.',
+  },
+  {
+    key: 'notices',
+    title: 'Notices',
+    subtitle: 'School notices and updates',
+    icon: 'megaphone-outline',
+    group: 'Communication',
+    permission: 'communication.view',
+    listPath: '/notices',
+    titleKeys: ['title', 'name'],
+    subtitleKeys: ['audience', 'created_at', 'status'],
+    badgeKeys: ['status'],
+    emptyText: 'No notices yet.',
   },
   {
     key: 'report-students',
@@ -455,6 +458,12 @@ export const ADMIN_GROUPS: readonly AdminModule['group'][] = [
   'Academics',
   'People',
   'Finance',
-  'Operations',
+  'Transport',
+  'Communication',
   'Reports',
 ];
+
+/** Modules of one group, in registry order. */
+export function modulesInGroup(group: AdminModule['group']): readonly AdminModule[] {
+  return ADMIN_MODULES.filter((entry) => entry.group === group);
+}

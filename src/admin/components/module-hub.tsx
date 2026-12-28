@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { ADMIN_GROUPS, ADMIN_MODULES, type AdminModule } from '@admin/modules';
+import { ADMIN_GROUPS, modulesInGroup, type AdminModule } from '@admin/modules';
 import { Card } from '@teacher/components/ui/card';
 import { Screen } from '@teacher/components/ui/screen';
 import { Text } from '@teacher/components/ui/text';
@@ -15,7 +15,7 @@ export interface HubLink {
   href: Href;
 }
 
-/** Grouped module menu. RBAC later filters ADMIN_MODULES by permission here. */
+/** Grouped module menu — the one full menu. RBAC later filters by permission here. */
 export function ModuleHub({
   title,
   subtitle,
@@ -63,7 +63,7 @@ export function ModuleHub({
       ) : null}
 
       {visibleGroups.map((group) => {
-        const modules = ADMIN_MODULES.filter((module) => module.group === group);
+        const modules = modulesInGroup(group);
         if (modules.length === 0) return null;
         return (
           <View key={group}>

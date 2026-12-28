@@ -16,20 +16,8 @@ export default function AdminMoreTab() {
   return (
     <ModuleHub
       title="More"
-      subtitle="Every module of the school."
+      subtitle="School, academics, people, finance, transport, chat, reports."
       links={[
-        {
-          label: 'New admission',
-          subtitle: 'Parent mobile, child, class, fees, admit',
-          icon: 'person-add-outline',
-          href: '/admin/(app)/admission' as Href,
-        },
-        {
-          label: 'Send update',
-          subtitle: 'Notice to parents or staff',
-          icon: 'megaphone-outline',
-          href: '/admin/(app)/send-update' as Href,
-        },
         {
           label: 'Change password',
           subtitle: 'Update your sign-in password',
