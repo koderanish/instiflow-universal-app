@@ -9,33 +9,42 @@ export const APP_ROLES: readonly AppRole[] = ['admin', 'teacher', 'parent', 'sta
 /** Backend role codes that enter the full Admin experience. */
 export const ADMIN_ROLE_CODES: readonly string[] = ['admin', 'super_admin'];
 
+function normalizedRoleCodes(user: AuthUser | null): string[] {
+  if (!user) return [];
+  return user.roles.map((role) => role.trim().toLowerCase()).filter(Boolean);
+}
+
 export function hasAdminRole(user: AuthUser | null): boolean {
-  return !!user && user.roles.some((role) => ADMIN_ROLE_CODES.includes(role));
+  return normalizedRoleCodes(user).some((role) => ADMIN_ROLE_CODES.includes(role));
 }
 
 /** Roles that decide which experience an account can enter after signing in. */
 export function getAvailableRoles(user: AuthUser | null): AppRole[] {
   if (!user) return [];
+  const roleCodes = normalizedRoleCodes(user);
   const roles: AppRole[] = [];
 
   // Admin is the full school experience. It replaces the generic staff shell
   // for admin accounts; RBAC narrowing for other roles builds on this later.
-  if (hasAdminRole(user)) roles.push('admin');
-  if (user.roles.includes('teacher')) roles.push('teacher');
-  if (user.roles.includes('parent')) roles.push('parent');
+  const admin = hasAdminRole(user);
+  if (admin) roles.push('admin');
+  if (roleCodes.includes('teacher')) roles.push('teacher');
+  if (roleCodes.includes('parent')) roles.push('parent');
 
   // Staff includes drivers, office staff, librarians and institution-defined roles. Teachers and
   // parents only get the staff experience when they also hold a non-teaching staff role.
-  // Admins do not also get the generic staff shell — Admin already covers it.
-  const hasNonTeachingRole = user.roles.some(
+  // An admin never gets the generic staff shell, even when the same account also
+  // carries a staff/custom role: Admin already covers the whole school, and the
+  // staff shell would wrongly ask the admin to scan the gate QR for attendance.
+  const hasNonTeachingRole = roleCodes.some(
     (role) =>
       role !== 'parent' &&
       role !== 'student' &&
       role !== 'teacher' &&
       !ADMIN_ROLE_CODES.includes(role),
   );
-  const blockedFromStaff = user.roles.every((role) => role === 'parent' || role === 'student');
-  if (hasNonTeachingRole && !blockedFromStaff) roles.push('staff');
+  const blockedFromStaff = roleCodes.every((role) => role === 'parent' || role === 'student');
+  if (!admin && hasNonTeachingRole && !blockedFromStaff) roles.push('staff');
 
   return roles;
 }

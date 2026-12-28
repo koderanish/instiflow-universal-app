@@ -19,6 +19,16 @@ describe('getAvailableRoles', () => {
     expect(getAvailableRoles(account(['admin']))).toEqual(['admin']);
     expect(getAvailableRoles(account(['super_admin']))).toEqual(['admin']);
     expect(getAvailableRoles(account(['admin', 'teacher']))).toEqual(['admin', 'teacher']);
+    // Extra staff/custom roles on the same account must not reopen the generic
+    // staff shell (gate-QR self-attendance) for an admin.
+    expect(getAvailableRoles(account(['admin', 'support_agent']))).toEqual(['admin']);
+    expect(getAvailableRoles(account(['admin', 'clerk']))).toEqual(['admin']);
+    expect(getAvailableRoles(account(['super_admin', 'driver']))).toEqual(['admin']);
+    expect(getAvailableRoles(account(['admin', 'teacher', 'support_agent']))).toEqual([
+      'admin',
+      'teacher',
+    ]);
+    expect(getAvailableRoles(account([' Admin ', 'custom_hr']))).toEqual(['admin']);
   });
 
   it('offers the teacher experience to teacher-only accounts and not staff', () => {
