@@ -1,31 +1,40 @@
 import { fetchRows, pickNumber, pickText, type AdminRecord } from './api';
 
 /**
- * Sections for a class, with fallbacks. Primary: /classes/:id/sections.
- * If that answers empty (stale cache, class_id stored on the section row
- * under another key, older backend), read the school section list and
- * filter by class id locally. A class with students in Section A/B must
- * never show "No sections found" in Admission.
+ * Sections for a class in ONE call: read the school section list once
+ * and filter by class id locally. Admission prefetches this on mount
+ * (parallel with classes), so the first class tap is instant instead
+ * of a cold sequential chain. Only if the list answers empty do we
+ * try the nested class endpoint. Never name-match sections.
  */
+export async function fetchAllSections(
+  fetcher: typeof fetchRows = fetchRows,
+): Promise<AdminRecord[]> {
+  const all = await fetcher('/sections', { limit: 500 }, undefined, 60_000);
+  return all.filter((row) => pickText(row, ['id', 'section_id']));
+}
+
+export function sectionsForClass(all: readonly AdminRecord[], classId: string): AdminRecord[] {
+  return all.filter((row) => {
+    const rowClass =
+      pickNumber(row, ['class_id', 'classId']) ?? pickText(row, ['class_id', 'classId']);
+    return rowClass !== null && String(rowClass) === String(classId);
+  });
+}
+
 export async function fetchClassSections(
   classId: string,
   fetcher: typeof fetchRows = fetchRows,
 ): Promise<AdminRecord[]> {
-  const direct = await fetcher(
+  const mine = sectionsForClass(await fetchAllSections(fetcher), classId);
+  if (mine.length > 0) return mine;
+  const nested = await fetcher(
     `/classes/${encodeURIComponent(classId)}/sections`,
-    { limit: 100 },
+    undefined,
     undefined,
     60_000,
   );
-  const usable = direct.filter((row) => pickText(row, ['id', 'section_id']));
-  if (usable.length > 0) return usable;
-
-  const all = await fetcher('/sections', { class_id: classId, limit: 100 }, undefined, 60_000);
-  return all.filter((row) => {
-    if (!pickText(row, ['id', 'section_id'])) return false;
-    const rowClass = pickNumber(row, ['class_id', 'classId']) ?? pickText(row, ['class_id', 'classId']);
-    return rowClass === null || String(rowClass) === String(classId);
-  });
+  return nested.filter((row) => pickText(row, ['id', 'section_id']));
 }
 
 /** Section id from either id shape. */

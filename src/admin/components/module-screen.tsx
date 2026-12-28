@@ -17,6 +17,7 @@ import {
   type AdminRecord,
 } from '@admin/api';
 import type { AdminAction, AdminModule } from '@admin/modules';
+import { humanizeValue, rowTitle } from '@admin/format';
 import { ADMIN_PATHS } from '@admin/navigation';
 import { usePreviewStore } from '@admin/preview-store';
 import { AppHeader } from '@teacher/components/ui/app-header';
@@ -69,6 +70,7 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
           limit: 100,
         },
         module.rowsKey,
+        module.group === 'Finance' ? 60_000 : undefined,
       ),
     enabled: !!module.listPath,
   });
@@ -86,9 +88,24 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
 
   const detail = useQuery({
     queryKey: ['admin', module.key, 'detail', openId],
-    queryFn: () =>
-      fetchObject((module.detailPath ?? '').replace(':id', encodeURIComponent(openId ?? ''))),
+    queryFn: async () => {
+      try {
+        return await fetchObject(
+          (module.detailPath ?? '').replace(':id', encodeURIComponent(openId ?? '')),
+        );
+      } catch {
+        // Detail and list return the same row shape; if the detail read
+        // fails (cold backend), re-read through the proven list endpoint
+        // so Retry actually clears instead of looping on the same error.
+        if (!module.listPath) throw new Error('Could not load. Please try again.');
+        const list = await fetchRows(module.listPath, { limit: 100 }, module.rowsKey, 60_000);
+        const found = list.find((entry) => pickText(entry, ['id']) === openId);
+        if (!found) throw new Error('Could not load. Please try again.');
+        return found;
+      }
+    },
     enabled: !!module.detailPath && !!openId,
+    retry: 1,
   });
 
   const invalidate = () =>
@@ -211,12 +228,16 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
           <EmptyState title={module.title} message={module.emptyText} icon={module.icon} />
         ) : (
           rows.map((row, index) => {
-            const title = pickText(row, module.titleKeys) ?? `${module.title} record`;
+            const title = rowTitle(row, module.titleKeys, `${module.title} record`);
             const subtitleParts = module.subtitleKeys
-              .map((key) => pickText(row, [key]))
+              .map((key) => {
+                const value = pickText(row, [key]);
+                return value ? humanizeValue(value) : null;
+              })
               .filter((value, i, arr): value is string => !!value && arr.indexOf(value) === i)
               .slice(0, 3);
-            const badge = module.badgeKeys ? pickText(row, module.badgeKeys) : null;
+            const badgeRaw = module.badgeKeys ? pickText(row, module.badgeKeys) : null;
+            const badge = badgeRaw ? humanizeValue(badgeRaw) : null;
             const amount = module.amountKeys ? pickNumber(row, module.amountKeys) : null;
             const actions = visibleActions(row);
             return (
@@ -266,7 +287,14 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                 </Pressable>
                 {module.detailPath && openId !== null && openId === pickText(row, ['id']) ? (
                   detail.isPending ? (
-                    <Text variant="caption">Loading profile…</Text>
+                    <View style={styles.detailBox}>
+                      {flattenDetailLines(row).map((line) => (
+                        <Text key={line.label} variant="caption">
+                          {line.label}: {line.value}
+                        </Text>
+                      ))}
+                      <Text variant="caption">Loading more details…</Text>
+                    </View>
                   ) : detail.isError ? (
                     // Never a dead end: the list row already carries the basic
                     // profile, so show that and offer a retry for full details.
@@ -281,8 +309,8 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                         accessibilityLabel="Retry loading profile"
                         onPress={() => void detail.refetch()}
                       >
-                        <Text variant="caption" color="danger">
-                          Showing saved details. Tap to retry full profile.
+                        <Text variant="caption">
+                          Tap to load more details.
                         </Text>
                       </Pressable>
                     </View>

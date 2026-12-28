@@ -13,7 +13,8 @@ import {
   postRecord,
   type AdminRecord,
 } from '@admin/api';
-import { fetchClassSections, sectionIdOf } from '@admin/sections';
+import { fetchAllSections, fetchClassSections, sectionIdOf, sectionsForClass } from '@admin/sections';
+import { useAuthStore } from '@shared/stores/auth-store';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
@@ -32,6 +33,7 @@ export default function AdminAdmissionScreen() {
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
   const queryClient = useQueryClient();
+  const userId = useAuthStore((state) => state.user?.id ?? 'anon');
 
   const [mobile, setMobile] = useState('');
   const [parentName, setParentName] = useState('');
@@ -47,18 +49,27 @@ export default function AdminAdmissionScreen() {
   const [done, setDone] = useState<AdminRecord | null>(null);
 
   const classes = useQuery({
-    queryKey: ['admin', 'admission', 'classes'],
+    queryKey: ['admin', 'admission', 'classes', userId],
     queryFn: () => fetchRows('/classes', { limit: 100 }, undefined, 60_000),
     // One quick retry, then a clear error with a Try again button —
     // never an endless "Loading classes…" on a slow backend.
     retry: 1,
     staleTime: 60_000,
   });
-  const sections = useQuery({
-    queryKey: ['admin', 'admission', 'sections', classId],
-    queryFn: () => fetchClassSections(classId ?? ''),
-    enabled: !!classId,
+  // Prefetch every section on mount, parallel with classes, so the
+  // first class tap shows sections instantly from cache.
+  const allSections = useQuery({
+    queryKey: ['admin', 'admission', 'all-sections', userId],
+    queryFn: () => fetchAllSections(),
     retry: 1,
+    staleTime: 5 * 60_000,
+  });
+  const sections = useQuery({
+    queryKey: ['admin', 'admission', 'sections', userId, classId],
+    queryFn: () => fetchClassSections(classId ?? ''),
+    enabled: !!classId && allSections.isSuccess && sectionsForClass(allSections.data ?? [], classId).length === 0,
+    retry: 1,
+    staleTime: 5 * 60_000,
   });
   const feePreview = useQuery({
     queryKey: ['admin', 'admission', 'fee-preview', classId, sectionId, mobile, dob],
@@ -73,6 +84,8 @@ export default function AdminAdmissionScreen() {
   });
 
   const sectionRows = useMemo(() => {
+    const cached = classId ? sectionsForClass(allSections.data ?? [], classId) : [];
+    if (cached.length > 0) return cached;
     const fromApi = sections.data ?? [];
     if (fromApi.length > 0) return fromApi;
     const selected = (classes.data ?? []).find((row) => pickText(row, ['id']) === classId);
@@ -83,7 +96,7 @@ export default function AdminAdmissionScreen() {
             row !== null && typeof row === 'object' && !Array.isArray(row),
         )
       : [];
-  }, [sections.data, classes.data, classId]);
+  }, [allSections.data, sections.data, classes.data, classId]);
 
   // One section only: select it, no extra tap needed.
   useEffect(() => {
@@ -294,7 +307,12 @@ export default function AdminAdmissionScreen() {
           </>
         ) : null}
         <View style={styles.chips}>
-          {(classes.data ?? []).map((row) => {
+          {[...(classes.data ?? [])]
+            .sort(
+              (a, b) =>
+                (pickNumber(b, ['sections_count']) ?? 0) - (pickNumber(a, ['sections_count']) ?? 0),
+            )
+            .map((row) => {
             const id = pickText(row, ['id']);
             if (!id) return null;
             return (
@@ -311,13 +329,22 @@ export default function AdminAdmissionScreen() {
                   { backgroundColor: classId === id ? colors.accentTint : colors.card },
                 ]}
               >
-                <Text variant="label">{pickText(row, ['name', 'class_name']) ?? `Class ${id}`}</Text>
+                <Text variant="label">
+                  {pickText(row, ['name', 'class_name']) ?? `Class ${id}`}
+                  {(classes.data ?? []).filter(
+                    (other) =>
+                      pickText(other, ['name', 'class_name']) ===
+                      pickText(row, ['name', 'class_name']),
+                  ).length > 1
+                    ? ` · ${pickNumber(row, ['sections_count']) ?? 0} sections`
+                    : ''}
+                </Text>
               </Pressable>
             );
-          })}
+            })}
         </View>
         {classId ? (
-          sections.isPending && sectionRows.length === 0 ? (
+          (allSections.isPending || sections.isPending) && sectionRows.length === 0 ? (
             <Text variant="caption">Loading sections…</Text>
           ) : sections.isError && sectionRows.length === 0 ? (
             <>
@@ -352,8 +379,33 @@ export default function AdminAdmissionScreen() {
                 );
               })}
             </View>
+          ) : (pickNumber(
+              (classes.data ?? []).find((row) => pickText(row, ['id']) === classId) ?? {},
+              ['sections_count'],
+            ) ?? 0) > 0 ? (
+            <>
+              <Text variant="caption" color="danger">
+                Sections could not load. This class has sections on the web panel.
+              </Text>
+              <Button
+                label="Try again"
+                variant="secondary"
+                loading={sections.isRefetching}
+                onPress={() => void sections.refetch()}
+              />
+            </>
           ) : (
-            <Text variant="caption">No sections found for this class.</Text>
+            <>
+              <Text variant="caption">
+                No sections found for this class. Add a section on the web panel, then retry.
+              </Text>
+              <Button
+                label="Try again"
+                variant="secondary"
+                loading={sections.isRefetching}
+                onPress={() => void sections.refetch()}
+              />
+            </>
           )
         ) : null}
       </Card>

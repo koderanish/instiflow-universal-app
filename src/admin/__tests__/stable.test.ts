@@ -60,13 +60,16 @@ describe('collect rows source chain', () => {
 
 describe('admission sections fallback', () => {
   it('reads the section list when class sections answer empty', async () => {
+    const calls: string[] = [];
     const rows = await fetchClassSections('1', async (path) => {
-      if (path.includes('/classes/')) return [];
+      calls.push(path);
       return [
         { id: 2, name: 'B', class_id: 1 },
         { id: 3, name: 'A', class_id: 2 },
       ] as AdminRecord[];
     });
+    // One call only: first tap must not wait on a sequential chain.
+    expect(calls).toEqual(['/sections']);
     expect(rows.map((r) => r.name)).toEqual(['B']);
     expect(sectionIdOf(rows[0] ?? {})).toBe('2');
     expect(sectionIdOf({ section_id: 9 })).toBe('9');
@@ -127,5 +130,23 @@ describe('institution admin preview normalisation', () => {
       permissionDetails: [{ module: 'fees', actions: ['finance.view'] }],
     });
     expect(byDetails.map((i) => i.label)).toContain('Fee Dues');
+  });
+});
+
+import { humanizeValue, rowTitle } from '../format';
+
+describe('module list human labels', () => {
+  it('formats ISO dates and snake_case values', () => {
+    expect(humanizeValue('2026-12-28T10:30:00.000Z')).toBe('28 Dec 2026');
+    expect(humanizeValue('2026-12-28')).toBe('28 Dec 2026');
+    expect(humanizeValue('casual_leave')).toBe('Casual Leave');
+    expect(humanizeValue('pending')).toBe('pending');
+  });
+
+  it('titles staff and leave rows with real names', () => {
+    expect(rowTitle({ first_name: 'Meera', last_name: 'Sharma' }, ['full_name', 'name'], 'Staff record')).toBe('Meera Sharma');
+    expect(rowTitle({ employee: { first_name: 'Ravi', last_name: 'Kumar' } }, ['employee_name'], 'Leave record')).toBe('Ravi Kumar');
+    expect(rowTitle({ applicant_name: 'Sunita Verma', leave_type: 'casual_leave' }, ['employee_name', 'applicant_name'], 'Leave record')).toBe('Sunita Verma');
+    expect(rowTitle({}, ['full_name'], 'Staff record')).toBe('Staff record');
   });
 });

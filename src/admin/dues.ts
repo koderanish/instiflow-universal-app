@@ -13,11 +13,11 @@ export async function fetchCollectRows(
   fetcher: typeof fetchRows = fetchRows,
 ): Promise<AdminRecord[]> {
   const query = search.trim() ? { search: search.trim() } : undefined;
-  const dues = await fetcher('/fee-engine/dues', query);
+  const dues = await fetcher('/fee-engine/dues', query, undefined, 60_000);
   const payable = dues.filter((row) => (pickNumber(row, ['balance', 'total_outstanding']) ?? 0) > 0);
   if (payable.length > 0 || search.trim()) return payable;
 
-  const legacy = await fetcher('/fees', { status: 'pending', limit: 100 });
+  const legacy = await fetcher('/fees', { status: 'pending', limit: 100 }, undefined, 60_000);
   return legacy
     .map((row) => {
       const amount = pickNumber(row, ['amount', 'total_amount']) ?? 0;

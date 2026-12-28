@@ -107,6 +107,11 @@ export async function fetchRows(
     clean,
     timeoutMs ? { timeoutMs } : undefined,
   );
+  // A 304/empty body is not an empty list. Throw so React Query retries
+  // instead of caching a fabricated [] (sections/dues vanished live).
+  if (payload === undefined || payload === null) {
+    throw new Error('Could not load. Please try again.');
+  }
   return extractRows(payload, rowsKey);
 }
 
@@ -114,6 +119,9 @@ export async function fetchObject(path: string): Promise<AdminRecord> {
   // Detail/profile reads get a longer budget than list reads: the backend
   // cold-starts on the free tier and a 30s cap surfaced as "could not load".
   const payload = await apiClient.get<unknown>(path, undefined, { timeoutMs: 60_000 });
+  if (payload === undefined || payload === null) {
+    throw new Error('Could not load. Please try again.');
+  }
   return isRecord(payload) ? payload : {};
 }
 

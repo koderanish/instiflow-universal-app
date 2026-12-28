@@ -256,8 +256,8 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     permissionAlternatives: ['staff.manage', 'attendance.approve', 'staff.approve'],
     listPath: '/leave-requests',
     fixedQuery: { type: 'staff' },
-    titleKeys: ['employee_name', 'full_name', 'name', 'leave_type'],
-    subtitleKeys: ['leave_type', 'start_date', 'end_date', 'status'],
+    titleKeys: ['employee_name', 'applicant_name', 'staff_name', 'user_name', 'requested_by_name', 'full_name', 'name'],
+    subtitleKeys: ['leave_type', 'start_date', 'end_date', 'reason', 'status'],
     badgeKeys: ['status'],
     actions: [
       {

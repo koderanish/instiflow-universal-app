@@ -29,4 +29,4 @@ export function chatHref(id: string): Href {
 }
 
 /** Visible build stamp: a screenshot proves which bundle is live. */
-export const ADMIN_BUILD = 'admin-stable-2';
+export const ADMIN_BUILD = 'admin-stable-3';

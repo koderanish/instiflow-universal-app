@@ -242,7 +242,25 @@ export default function AdminCollectScreen() {
         ) : fees.isError ? (
           <ErrorState error={fees.error} onRetry={() => void fees.refetch()} />
         ) : rows.length === 0 ? (
-          !search.trim() && dashboardPending !== null && dashboardPending > 0 ? (
+          !search.trim() && (dashboard.isPending || dashboard.isError || dashboardPending === null) ? (
+            <Card style={styles.card}>
+              <Text variant="label" numberOfLines={2}>
+                Checking pending fees…
+              </Text>
+              <Text variant="caption" numberOfLines={3}>
+                Confirming the pending total before showing all clear.
+              </Text>
+              <Button
+                label="Try again"
+                variant="secondary"
+                fullWidth
+                onPress={() => {
+                  void fees.refetch();
+                  void dashboard.refetch();
+                }}
+              />
+            </Card>
+          ) : !search.trim() && dashboardPending !== null && dashboardPending > 0 ? (
             <Card style={styles.card}>
               <Text variant="label" numberOfLines={2}>
                 Pending fees could not load
