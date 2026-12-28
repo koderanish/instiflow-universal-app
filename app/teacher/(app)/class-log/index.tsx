@@ -300,7 +300,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
       <CollapsingScreen
         title={t('classlog.title')}
         subtitle={t('classlog.subtitle')}
-        leading={showBack ? <BackButton onBack={() => router.back()} /> : undefined}
+        leading={showBack ? <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} /> : undefined}
         refreshing={refreshing}
         onRefresh={() => void onRefresh()}
       >

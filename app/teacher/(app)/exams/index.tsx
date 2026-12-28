@@ -12,7 +12,7 @@ import { SkeletonListItem } from '@teacher/components/ui/skeleton';
 import { useExams } from '@teacher/features/dashboard/hooks';
 import { useT, type TFunction } from '@teacher/i18n';
 import { Reveal } from '@teacher/motion/reveal';
-import { formatShortDate } from '@teacher/utils/format';
+import { formatShortDate, humanizeCode } from '@teacher/utils/format';
 import type { Exam } from '@teacher/types/models';
 
 const examSubtitle = (exam: Exam, t: TFunction): string => {
@@ -32,7 +32,7 @@ export default function ExamsScreen() {
     <CollapsingScreen
       title={t('exams.title')}
       subtitle={t('exams.subtitle')}
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={examsQuery.isRefetching}
       onRefresh={() => void examsQuery.refetch()}
     >
@@ -44,7 +44,7 @@ export default function ExamsScreen() {
               index={index}
               title={exam.name}
               subtitle={examSubtitle(exam, t)}
-              right={exam.status ? <Badge label={exam.status.replace(/_/g, ' ')} /> : null}
+              right={exam.status ? <Badge label={humanizeCode(exam.status)} /> : null}
               onPress={() => router.push(`/teacher/(app)/exams/${exam.id}`)}
             />
           ))}

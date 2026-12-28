@@ -40,7 +40,7 @@ export default function HelpScreen() {
     : null;
 
   return (
-    <CollapsingScreen title={t('help.title')} leading={<BackButton onBack={() => router.back()} />}>
+    <CollapsingScreen title={t('help.title')} leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}>
       <Reveal index={0} style={styles.hero}>
         <View accessibilityElementsHidden importantForAccessibility="no" style={styles.bubble}>
           <View style={styles.bubbleDots}>

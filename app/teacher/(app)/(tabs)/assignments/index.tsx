@@ -108,7 +108,7 @@ export default function AssignmentsScreen() {
   return (
     <CollapsingScreen
       title={t('assignments.title')}
-      leading={classFilter ? <BackButton onBack={() => router.back()} /> : undefined}
+      leading={classFilter ? <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} /> : undefined}
       trailing={addButton}
       refreshing={assignmentsQuery.isRefetching}
       onRefresh={() => void assignmentsQuery.refetch()}

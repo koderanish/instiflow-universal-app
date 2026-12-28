@@ -8,7 +8,9 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 
+import { canUseTeacherFeature, type TeacherFeature } from '@teacher/access';
 import { useUnreadInbox } from '@teacher/features/inbox/hooks';
+import { useAuthStore } from '@teacher/stores/auth-store';
 import { badgeText } from '@teacher/features/inbox/rules';
 import { useT, type TKey } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
@@ -19,11 +21,11 @@ import { useReleasedGroups, isTabReleased } from './release-groups';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
-const TABS: { route: string; name: string; icon: IoniconName; label: TKey }[] = [
-  { route: '/teacher/(app)/(tabs)', name: 'index', icon: 'today', label: 'tab.today' },
-  { route: '/teacher/(app)/(tabs)/diary', name: 'diary', icon: 'calendar', label: 'tab.diary' },
-  { route: '/teacher/(app)/(tabs)/messages', name: 'messages', icon: 'chatbubbles', label: 'tab.messages' },
-  { route: '/teacher/(app)/(tabs)/profile', name: 'profile', icon: 'person', label: 'tab.me' },
+const TABS: { route: string; name: string; icon: IoniconName; label: TKey; feature: TeacherFeature }[] = [
+  { route: '/teacher/(app)/(tabs)', name: 'index', icon: 'today', label: 'tab.today', feature: 'today' },
+  { route: '/teacher/(app)/(tabs)/diary', name: 'diary', icon: 'calendar', label: 'tab.diary', feature: 'diary' },
+  { route: '/teacher/(app)/(tabs)/messages', name: 'messages', icon: 'chatbubbles', label: 'tab.messages', feature: 'messages' },
+  { route: '/teacher/(app)/(tabs)/profile', name: 'profile', icon: 'person', label: 'tab.me', feature: 'profile' },
 ];
 
 const BAR_H_PADDING = 20;
@@ -36,9 +38,13 @@ const BAR_H_PADDING = 20;
 export function TabBar() {
   const pathname = usePathname();
   const released = useReleasedGroups();
+  const user = useAuthStore((state) => state.user);
   const visibleTabs = useMemo(
-    () => TABS.filter((t) => isTabReleased(t.name, released)),
-    [released]
+    () =>
+      TABS.filter(
+        (t) => isTabReleased(t.name, released) && canUseTeacherFeature(user, t.feature),
+      ),
+    [released, user]
   );
   const fullIndex = activeTabIndex(pathname);
   const fullName = TAB_NAMES[fullIndex] ?? 'index';

@@ -11,6 +11,10 @@ export const studentsHi: Record<keyof typeof students, string> = {
   'students.none': 'आपके स्कूल में अभी कोई विद्यार्थी नामांकित नहीं है।',
   'students.clearFilter': 'फ़िल्टर हटाएँ',
   'students.noAdmission': 'प्रवेश संख्या नहीं',
+  'students.pickClassTitle': 'अपनी कक्षा चुनें',
+  'students.pickClassMessage': 'विद्यार्थी केवल आपकी कक्षाओं के दिखते हैं। कक्षा पर टैप करें।',
+  'students.notAssignedTitle': 'यह आपकी कक्षा नहीं है',
+  'students.notAssignedMessage': 'यह कक्षा आपको नहीं सौंपी गई है। कृपया अपनी कक्षाओं में से चुनें।',
 
   'students.profile.title': 'विद्यार्थी',
   'students.profile.loading': 'विद्यार्थी लोड हो रहा है…',

@@ -1,4 +1,4 @@
-import { dateLocaleTag, formatLocaleDate, formatRoles, getFirstName, getInitials, getTimeOfDayGreeting } from '../format';
+import { dateLocaleTag, formatLocaleDate, formatRoles, getFirstName, getInitials, getTimeOfDayGreeting, humanizeCode } from '../format';
 
 describe('format utils', () => {
   it('extracts the first name', () => {
@@ -29,5 +29,15 @@ describe('format utils', () => {
     const saturday = new Date(2026, 9, 3, 12);
     expect(formatLocaleDate(saturday, 'en', { weekday: 'long' })).toBe('Saturday');
     expect(formatLocaleDate(saturday, 'hi', { weekday: 'long' })).not.toBe('Saturday');
+  });
+});
+
+describe('humanizeCode', () => {
+  it('turns backend codes into human labels', () => {
+    expect(humanizeCode('on_leave')).toBe('On leave');
+    expect(humanizeCode('ACTIVE')).toBe('Active');
+    expect(humanizeCode('class-teacher')).toBe('Class teacher');
+    expect(humanizeCode(null)).toBe('');
+    expect(humanizeCode('  ')).toBe('');
   });
 });

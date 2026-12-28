@@ -8,6 +8,7 @@ import { apiClient as staffClient } from '@staff/api/services';
 import { queryClient as staffQueryClient } from '@staff/lib/query-client';
 import { apiClient as teacherClient, authApi as teacherAuthApi } from '@teacher/api/services';
 import { secureTokenStorage } from '@teacher/api/token-storage';
+import { useAttendanceQueueStore } from '@teacher/features/attendance/offline-queue';
 import { clearSavedAttendance } from '@teacher/features/attendance/saved';
 import { clearMarksChoice } from '@teacher/features/marks/choice';
 import { currentT } from '@teacher/i18n';
@@ -126,6 +127,9 @@ function clearRoleCaches(): void {
   staffQueryClient.clear();
   clearSavedAttendance();
   clearMarksChoice();
+  // Stored queue items stay for their owner; in-memory state must not leak
+  // into the next login on a shared phone.
+  useAttendanceQueueStore.getState().resetSession();
 }
 
 async function wipeLocalSession(): Promise<void> {

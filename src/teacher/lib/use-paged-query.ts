@@ -8,16 +8,18 @@ interface PagedQueryOptions<T> {
   fetchPage: (page: PageQuery) => Promise<T[] | null | undefined>;
   getKey: (item: T) => string | number;
   pageSize?: number;
+  enabled?: boolean;
 }
 
 /** Offset-paged list: `items` are all loaded pages merged, `fetchNextPage` loads more while `hasNextPage`. */
-export function usePagedQuery<T>({ queryKey, fetchPage, getKey, pageSize = PAGE_SIZE }: PagedQueryOptions<T>) {
+export function usePagedQuery<T>({ queryKey, fetchPage, getKey, pageSize = PAGE_SIZE, enabled = true }: PagedQueryOptions<T>) {
   const query = useInfiniteQuery({
     queryKey,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => (await fetchPage({ limit: pageSize, offset: pageParam })) ?? [],
     getNextPageParam: (lastPage, allPages) => getNextOffset(lastPage, allPages, getKey, pageSize),
     placeholderData: keepPreviousData,
+    enabled,
   });
   const pages = query.data?.pages;
   const items = useMemo(() => mergePages(pages ?? [], getKey), [pages, getKey]);

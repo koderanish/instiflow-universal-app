@@ -70,9 +70,13 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
   const [showErrors, setShowErrors] = useState(false);
   const [showMore, setShowMore] = useState(Boolean(existing?.max_marks));
   const [saved, setSaved] = useState<SavedKind | null>(null);
-  const finish = useCallback(() => router.back(), [router]);
+  const finish = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)')), [router]);
 
-  const activeClassId = classId ?? classes[0]?.id ?? null;
+  // Only assigned classes can be chosen: a preset/deep-linked class that is
+  // not mine falls back to my first class instead of submitting homework
+  // to a class I do not teach.
+  const activeClassId =
+    classes.find((c) => String(c.id) === String(classId))?.id ?? classes[0]?.id ?? null;
   const marksValue = maxMarks.trim() === '' ? null : Number(maxMarks);
 
   // Previous homework of the selected class (same cache as the list tab —
@@ -123,7 +127,7 @@ function AssignmentForm({ editId, existing, presetClassId }: { editId: string | 
       <View style={styles.flex}>
         <CollapsingScreen
           title={editId ? t('assignments.form.editTitle') : t('assignments.form.createTitle')}
-          leading={<BackButton onBack={() => router.back()} />}
+          leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
         >
           <Reveal index={0}>
             <Card>

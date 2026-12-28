@@ -17,7 +17,7 @@ import { useMyDuties } from '@teacher/features/duties/hooks';
 import { useT, type TKey } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
-import { hasPermission } from '@shared/auth/permissions';
+import { canUseTeacherFeature, TEACHER_BUILD, type TeacherFeature } from '@teacher/access';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { version as appVersion } from '../../../../../package.json';
@@ -26,13 +26,14 @@ interface LinkRow {
   icon: IconName;
   label: TKey;
   href: Href;
+  feature: TeacherFeature;
 }
 
 const LINKS: readonly LinkRow[] = [
-  { icon: 'qr-code', label: 'settings.gateCheckIn', href: '/teacher/(app)/self-attendance' },
-  { icon: 'notifications', label: 'settings.notifications', href: '/teacher/(app)/notifications' },
-  { icon: 'wallet', label: 'settings.myPay', href: '/teacher/(app)/pay' },
-  { icon: 'help-circle', label: 'settings.help', href: '/teacher/(app)/help' },
+  { icon: 'qr-code', label: 'settings.gateCheckIn', href: '/teacher/(app)/self-attendance', feature: 'gateCheckIn' },
+  { icon: 'notifications', label: 'settings.notifications', href: '/teacher/(app)/notifications', feature: 'notifications' },
+  { icon: 'wallet', label: 'settings.myPay', href: '/teacher/(app)/pay', feature: 'pay' },
+  { icon: 'help-circle', label: 'settings.help', href: '/teacher/(app)/help', feature: 'help' },
 ];
 
 /** Me: who you are, how the app looks and speaks, help, and sign out. One short list, nothing nested. */
@@ -46,8 +47,8 @@ export default function ProfileScreen() {
   const logout = useAuthStore((state) => state.logout);
   // Tier-1: logout awaits push-unregister + server revoke — lock the row meanwhile.
   const [loggingOut, setLoggingOut] = useState(false);
-  const pendingLeave = countPending(useLeaveRequests().data);
-  const pendingDuties = (useMyDuties().data ?? []).filter((d) => d.status === 'assigned').length;
+  const pendingLeave = countPending(useLeaveRequests(canUseTeacherFeature(user, 'studentLeave')).data);
+  const pendingDuties = (useMyDuties(canUseTeacherFeature(user, 'duties')).data ?? []).filter((d) => d.status === 'assigned').length;
 
   // Connected to the API: re-fetch the latest profile (GET /api/auth/me) on focus.
   useFocusEffect(
@@ -104,39 +105,49 @@ export default function ProfileScreen() {
         >
           <IconTile icon="document-text" size={36} />
           <Text variant="label" style={styles.rowLabel}>
-            {t('leave.title')}
+            {t('leave.myTitle')}
           </Text>
-          {pendingLeave > 0 ? <Badge label={String(pendingLeave)} tone="warning" /> : null}
+          {canUseTeacherFeature(user, 'studentLeave') && pendingLeave > 0 ? (
+            <Badge label={String(pendingLeave)} tone="warning" />
+          ) : null}
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
-        <View style={styles.divider} />
-        <PressableScale
-          accessibilityRole="button"
-          scaleTo={0.985}
-          style={styles.row}
-          onPress={() => router.push('/teacher/(app)/duties')}
-        >
+        {canUseTeacherFeature(user, 'duties') ? (
+          <>
+            <View style={styles.divider} />
+            <PressableScale
+              accessibilityRole="button"
+              scaleTo={0.985}
+              style={styles.row}
+              onPress={() => router.push('/teacher/(app)/duties')}
+            >
           <IconTile icon="clipboard" size={36} />
           <Text variant="label" style={styles.rowLabel}>
             My Duties
           </Text>
-          {pendingDuties > 0 ? <Badge label={String(pendingDuties)} tone="warning" /> : null}
-          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-        </PressableScale>
-        <View style={styles.divider} />
-        <PressableScale
-          accessibilityRole="button"
-          scaleTo={0.985}
-          style={styles.row}
-          onPress={() => router.push('/teacher/(app)/my-qr' as Href)}
-        >
+              {pendingDuties > 0 ? <Badge label={String(pendingDuties)} tone="warning" /> : null}
+              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+            </PressableScale>
+          </>
+        ) : null}
+        {canUseTeacherFeature(user, 'myQr') ? (
+          <>
+            <View style={styles.divider} />
+            <PressableScale
+              accessibilityRole="button"
+              scaleTo={0.985}
+              style={styles.row}
+              onPress={() => router.push('/teacher/(app)/my-qr' as Href)}
+            >
           <IconTile icon="qr-code" size={36} />
-          <Text variant="label" style={styles.rowLabel}>
-            My QR
-          </Text>
-          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-        </PressableScale>
-        {hasPermission(user, 'staff_attendance.scan') ? (
+              <Text variant="label" style={styles.rowLabel}>
+                My QR
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+            </PressableScale>
+          </>
+        ) : null}
+        {canUseTeacherFeature(user, 'scanStaff') ? (
           <>
             <View style={styles.divider} />
             <PressableScale
@@ -153,7 +164,7 @@ export default function ProfileScreen() {
             </PressableScale>
           </>
         ) : null}
-        {LINKS.map((item) => (
+        {LINKS.filter((item) => canUseTeacherFeature(user, item.feature)).map((item) => (
           <Fragment key={item.label}>
             <View style={styles.divider} />
             <PressableScale
@@ -200,7 +211,7 @@ export default function ProfileScreen() {
       </Reveal>
 
       <Text variant="caption" style={styles.footer}>
-        {t('settings.footer', { version: appVersion, env: env.appEnv })}
+        {t('settings.footer', { version: appVersion, env: env.appEnv })} · Build {TEACHER_BUILD}
       </Text>
     </CollapsingScreen>
   );

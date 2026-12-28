@@ -21,7 +21,7 @@ type Outcome =
  * attendance by scanning their My QR. Duplicates — same person scanned
  * twice, or a 409 from the backend — show "Already marked", not an error.
  */
-export function ScanStaffView() {
+export function ScanStaffView({ onBack }: { onBack?: () => void } = {}) {
   const user = useAuthStore((state) => state.user);
   const [permission, requestPermission] = useCameraPermissions();
   const [manual, setManual] = useState(false);
@@ -33,6 +33,7 @@ export function ScanStaffView() {
   if (!hasPermission(user, 'staff_attendance.scan')) {
     return (
       <Screen>
+        {onBack ? <Button label="Back" tone="outline" onPress={onBack} /> : null}
         <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
           Scan staff QR
         </AppText>
@@ -82,6 +83,7 @@ export function ScanStaffView() {
 
   return (
     <Screen>
+      {onBack ? <Button label="Back" tone="outline" onPress={onBack} /> : null}
       <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
         Scan staff QR
       </AppText>

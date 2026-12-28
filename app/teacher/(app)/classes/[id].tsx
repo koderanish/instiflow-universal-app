@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
+import { canUseTeacherFeature } from '@teacher/access';
 import { RoleBadges } from '@teacher/components/classes/role-badges';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
-import { ActionTile, BackButton, Card, ChoiceChip, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
+import { ActionTile, BackButton, Card, ChoiceChip, EmptyState, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
 import { classTeacherSectionsOf, isClassTeacherOf, studentCountFor } from '@teacher/features/classes/roles';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { useClassDetail } from '@teacher/features/classes/hooks';
@@ -15,6 +16,7 @@ import { useT } from '@teacher/i18n';
 import { enterRise } from '@teacher/motion/presets';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
+import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 
 /** How many students the hub previews before "See all". */
@@ -30,26 +32,45 @@ export default function ClassDetailScreen() {
   const classId = Number(params.id);
   const validId = Number.isInteger(classId);
 
+  const user = useAuthStore((state) => state.user);
+  const classesQuery = useClasses();
+  const mine = classesQuery.data?.find((c) => c.id === classId);
+  const assignedKnown = classesQuery.data !== undefined;
+  // Assigned classes only: an unassigned class id (deep link, stale tap)
+  // shows a clear message and never loads its students.
   const classQuery = useClassDetail(classId);
-
-  // Role fields (class teacher, subjects) come with the teacher's own class list, not the plain class record.
-  const mine = useClasses().data?.find((c) => c.id === classId);
   const sections = mine ? classTeacherSectionsOf(mine) : [];
   const [pickedSectionId, setPickedSectionId] = useState<number | null>(null);
   // A class teacher works on her own section only; with several, the picked one (first by default).
   const section = sections.find((x) => x.id === pickedSectionId) ?? sections[0] ?? null;
   const sectionView = section !== null;
 
-  const studentsQuery = useStudents(validId ? { classId, sectionId: section?.id } : undefined);
+  const studentsQuery = useStudents(validId ? { classId, sectionId: section?.id } : undefined, Boolean(mine));
 
   const canAttend = mine ? isClassTeacherOf(mine) : false;
-  const canTeach = !mine || mine.teaches !== false;
+  const canTeach = Boolean(mine) && mine?.teaches !== false;
   const showTeachGroup = canTeach || !sectionView;
   const data = classQuery.data;
   const classTitle = data ? `${data.name}${data.section ? ` ${data.section}` : ''}` : t('classes.detail.title');
   const title = section && !canTeach && data ? `${data.name} · ${section.name}` : classTitle;
   const studentCount = section ? (canTeach ? null : section.student_count) : mine ? studentCountFor(mine) : null;
-  const back = <BackButton onBack={() => router.back()} />;
+  const back = (
+    <BackButton
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))}
+    />
+  );
+
+  if (assignedKnown && validId && !mine) {
+    return (
+      <CollapsingScreen title={t('classes.detail.title')} leading={back}>
+        <EmptyState
+          icon="people-outline"
+          title={t('students.notAssignedTitle')}
+          message={t('students.notAssignedMessage')}
+        />
+      </CollapsingScreen>
+    );
+  }
 
   if (!validId) {
     return (
@@ -106,7 +127,7 @@ export default function ClassDetailScreen() {
         </Card>
       ) : null}
 
-      {canAttend ? (
+      {canAttend && canUseTeacherFeature(user, 'attendance') ? (
         <View style={styles.grid}>
           <ActionTile
             index={0}
@@ -115,11 +136,11 @@ export default function ClassDetailScreen() {
             label={t('classes.detail.module.attendance')}
             onPress={() => router.push({ pathname: '/teacher/(app)/attendance', params: { classId: classParam, ...sectionParam } })}
           />
-          {sectionView ? <ActionTile index={1} icon="people" label={t('classes.detail.tab.students')} onPress={seeAll} /> : null}
+          {sectionView && canUseTeacherFeature(user, 'students') ? <ActionTile index={1} icon="people" label={t('classes.detail.tab.students')} onPress={seeAll} /> : null}
         </View>
       ) : null}
 
-      {canAttend ? (
+      {canAttend && canUseTeacherFeature(user, 'attendance') ? (
         <Reveal index={2}>
           <PressableScale
             accessibilityRole="link"
@@ -141,10 +162,10 @@ export default function ClassDetailScreen() {
             </Text>
           ) : null}
           <View style={styles.grid}>
-            {canTeach ? (
+            {canTeach && canUseTeacherFeature(user, 'marks') ? (
               <ActionTile index={3} icon="ribbon" label={t('classes.detail.module.marks')} onPress={() => router.push({ pathname: '/teacher/(app)/marks', params: { classId: classParam } })} />
             ) : null}
-            {canTeach ? (
+            {canTeach && canUseTeacherFeature(user, 'homework') ? (
               <ActionTile
                 index={4}
                 icon="document-text"
@@ -152,7 +173,7 @@ export default function ClassDetailScreen() {
                 onPress={() => router.push({ pathname: '/teacher/(app)/(tabs)/assignments', params: { classId: classParam } })}
               />
             ) : null}
-            {canTeach ? (
+            {canTeach && canUseTeacherFeature(user, 'diary') ? (
               <ActionTile
                 index={5}
                 icon="book"
@@ -160,7 +181,9 @@ export default function ClassDetailScreen() {
                 onPress={() => router.push({ pathname: '/teacher/(app)/class-log', params: { view: 'history', className: logClassKey, classId: classParam } })}
               />
             ) : null}
-            <ActionTile index={6} icon="people" label={t('classes.detail.tab.students')} onPress={seeAllClass} />
+            {canUseTeacherFeature(user, 'students') ? (
+              <ActionTile index={6} icon="people" label={t('classes.detail.tab.students')} onPress={seeAllClass} />
+            ) : null}
           </View>
         </>
       ) : null}

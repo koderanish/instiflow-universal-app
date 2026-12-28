@@ -41,4 +41,6 @@ export const attendanceHi: Record<keyof typeof attendance, string> = {
   'attendance.pendingSync': '{count} ऑफ़लाइन उपस्थिति सिंक होने के लिए तैयार है',
   'attendance.syncNow': 'अभी सिंक करें',
   'attendance.syncing': 'सिंक हो रहा है…',
+  'attendance.syncFailed': '{count} उपस्थिति सिंक नहीं हो सकी। कृपया फिर कोशिश करें या हटाएँ।',
+  'attendance.discardFailed': 'हटाएँ',
 };

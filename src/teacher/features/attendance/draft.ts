@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import type { AttendanceStatus } from '@teacher/api/services/attendance.service';
+import type { QueueOwner } from './offline-queue';
 import type { StatusMap } from './status';
 
 const PREFIX = 'instiflow_att_draft_';
@@ -10,9 +11,17 @@ const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 
-function draftKey(classId: number, sectionId: number | null, iso: string): string {
+function draftKey(
+  owner: QueueOwner,
+  classId: number,
+  sectionId: number | null,
+  iso: string,
+): string {
   // SecureStore keys only allow alphanumeric, ".", "-", and "_".
-  return `${PREFIX}${classId}_${sectionId ?? 0}_${iso.replace(/[^0-9-]/g, '')}`;
+  // Bound to user + school: unsaved marks must not reappear under another
+  // login on a shared phone. Pre-binding drafts use a different key and
+  // are simply never read again.
+  return `${PREFIX}${owner.institutionId}_${owner.userId}_${classId}_${sectionId ?? 0}_${iso.replace(/[^0-9-]/g, '')}`;
 }
 
 function getWebStorage(): Storage | null {
@@ -26,15 +35,16 @@ function getWebStorage(): Storage | null {
 
 /** Saves unsaved attendance edits locally so a network drop or reload never loses marks. */
 export async function saveAttendanceDraft(
+  owner: QueueOwner,
   classId: number,
   sectionId: number | null,
   iso: string,
   edits: StatusMap,
 ): Promise<void> {
-  const key = draftKey(classId, sectionId, iso);
+  const key = draftKey(owner, classId, sectionId, iso);
   const entries = Object.entries(edits).filter(([, v]) => VALID_STATUSES.has(v));
   if (entries.length === 0) {
-    await clearAttendanceDraft(classId, sectionId, iso);
+    await clearAttendanceDraft(owner, classId, sectionId, iso);
     return;
   }
   const raw = JSON.stringify(Object.fromEntries(entries));
@@ -51,11 +61,12 @@ export async function saveAttendanceDraft(
 
 /** Loads any previously saved unsaved edits for this class/section/day. */
 export async function loadAttendanceDraft(
+  owner: QueueOwner,
   classId: number,
   sectionId: number | null,
   iso: string,
 ): Promise<StatusMap> {
-  const key = draftKey(classId, sectionId, iso);
+  const key = draftKey(owner, classId, sectionId, iso);
   try {
     const raw =
       Platform.OS === 'web'
@@ -79,11 +90,12 @@ export async function loadAttendanceDraft(
 
 /** Clears the local draft once attendance is saved or discarded. */
 export async function clearAttendanceDraft(
+  owner: QueueOwner,
   classId: number,
   sectionId: number | null,
   iso: string,
 ): Promise<void> {
-  const key = draftKey(classId, sectionId, iso);
+  const key = draftKey(owner, classId, sectionId, iso);
   try {
     if (Platform.OS === 'web') {
       getWebStorage()?.removeItem(key);

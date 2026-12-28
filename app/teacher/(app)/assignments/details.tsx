@@ -49,7 +49,7 @@ export default function AssignmentDetailsScreen() {
         onPress: () => {
           if (deleteMutation.isPending) return;
           deleteMutation.mutate(id, {
-            onSuccess: () => router.back(),
+            onSuccess: () => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)')),
             onError: () => Alert.alert(t('assignments.details.deleteFailed'), t('assignments.details.deleteFailedMessage')),
           });
         },
@@ -69,7 +69,7 @@ export default function AssignmentDetailsScreen() {
           ? `${assignment.class_name}${assignment.subject_name ? ` · ${assignment.subject_name}` : ''}`
           : undefined
       }
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={query.isRefetching}
       onRefresh={() => void query.refetch()}
     >

@@ -56,7 +56,7 @@ export default function AttendanceHistoryScreen() {
   return (
     <CollapsingScreen
       title={t('atthistory.title')}
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={query.isRefetching}
       onRefresh={() => void query.refetch()}
     >

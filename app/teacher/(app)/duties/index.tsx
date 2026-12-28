@@ -95,7 +95,7 @@ export default function TeacherDutiesScreen() {
     <CollapsingScreen
       title="My Duties"
       subtitle="Duties & payroll-linked allowance wallet"
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={query.isRefetching || walletQuery.isRefetching}
       onRefresh={onRefresh}
     >

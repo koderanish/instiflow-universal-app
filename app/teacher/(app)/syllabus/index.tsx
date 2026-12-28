@@ -255,7 +255,7 @@ export default function SyllabusScreen() {
     <>
     <CollapsingScreen
       title={t('syllabus.title')}
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
     >

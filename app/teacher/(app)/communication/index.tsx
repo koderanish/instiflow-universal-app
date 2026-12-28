@@ -204,7 +204,7 @@ export default function CommunicationScreen() {
       <CollapsingScreen
         title={t('communication.title')}
         subtitle={t('communication.subtitle')}
-        leading={<BackButton onBack={() => router.back()} />}
+        leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       >
         <Reveal index={0}>
           <Card>

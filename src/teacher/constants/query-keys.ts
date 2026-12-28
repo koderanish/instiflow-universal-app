@@ -42,6 +42,7 @@ export const queryKeys = {
   },
   leave: {
     all: ['leave'] as const,
+    mine: ['leave', 'mine'] as const,
   },
   students: {
     remarks: (id: number) => ['students', 'remarks', id] as const,

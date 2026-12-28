@@ -8,7 +8,9 @@ import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Skeleton } from '@teacher/components/ui/skeleton';
 import { Text } from '@teacher/components/ui/text';
+import { canUseTeacherFeature } from '@teacher/access';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
+import { useAuthStore } from '@teacher/stores/auth-store';
 import { useNow } from '@teacher/features/today/use-now';
 import { monthName, useLocale, useT, weekdayName, weekdayShort } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
@@ -49,6 +51,8 @@ export default function ScheduleScreen() {
   const locale = useLocale();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
+  const user = useAuthStore((state) => state.user);
+  const canOpenDiary = canUseTeacherFeature(user, 'diary');
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
   const nowRaw = useNow();
@@ -192,8 +196,8 @@ export default function ScheduleScreen() {
                 <PressableScale
                   style={styles.periodCard}
                   scaleTo={0.985}
-                  onPress={() => router.push('/teacher/(app)/class-log')}
-                  accessibilityRole="button"
+                  onPress={canOpenDiary ? () => router.push('/teacher/(app)/class-log') : undefined}
+                  accessibilityRole={canOpenDiary ? 'button' : undefined}
                 >
                   <View style={styles.periodBadge}>
                     <Text style={styles.periodBadgeText}>{periodLabel}</Text>
@@ -224,7 +228,9 @@ export default function ScheduleScreen() {
                       ) : null}
                     </View>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                  {canOpenDiary ? (
+                    <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                  ) : null}
                 </PressableScale>
               </Reveal>
             );

@@ -26,7 +26,7 @@ export default function ExamDetailScreen() {
   const exam = examsQuery.data?.find((item) => item.id === examId);
   const days = groupByDay(scheduleQuery.data ?? []);
   const start = formatShortDate(exam?.start_date);
-  const back = <BackButton onBack={() => router.back()} />;
+  const back = <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />;
 
   if (!validId) {
     return (

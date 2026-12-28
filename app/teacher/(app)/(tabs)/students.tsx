@@ -29,7 +29,8 @@ import { useInfiniteStudents } from '@teacher/features/students/hooks';
 import { useT } from '@teacher/i18n';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, type Theme } from '@teacher/theme';
-import { hasPermission } from '@teacher/types/auth';
+import { canUseTeacherFeature } from '@teacher/access';
+import { humanizeCode } from '@teacher/utils/format';
 
 type Section = { letter: string; students: StudentRecord[] };
 type ClassTeacherTarget = { classId: number; className: string; sectionId: number; sectionName: string };
@@ -72,8 +73,17 @@ export default function StudentsScreen() {
     const timer = setTimeout(() => setServerSearch(search.trim()), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [search]);
-  const studentsQuery = useInfiniteStudents({ classId: classFilter?.classId, sectionId: sectionFilter, search: serverSearch || undefined });
   const classesQuery = useClasses();
+  const myClasses = classesQuery.data ?? [];
+  const assignedClass =
+    classFilter !== undefined && myClasses.some((c) => c.id === classFilter.classId);
+  const classKnown = classesQuery.data !== undefined;
+  // Students are shown for assigned classes only: no class chosen means
+  // pick one of my classes, never the whole school list.
+  const studentsQuery = useInfiniteStudents(
+    { classId: classFilter?.classId, sectionId: sectionFilter, search: serverSearch || undefined },
+    assignedClass,
+  );
 
   const classTeacherTargets = useMemo<ClassTeacherTarget[]>(() => {
     const list: ClassTeacherTarget[] = [];
@@ -96,8 +106,8 @@ export default function StudentsScreen() {
     return [...map.entries()].map(([id, name]) => ({ id, name }));
   }, [classTeacherTargets]);
 
-  const canAddStudents = hasPermission(user, 'masterData.manageStudents') && classTeacherTargets.length > 0;
-  const canAddSubjects = hasPermission(user, 'academics.manageAcademics') && classTeacherClasses.length > 0;
+  const canAddStudents = canUseTeacherFeature(user, 'addStudent') && classTeacherTargets.length > 0;
+  const canAddSubjects = canUseTeacherFeature(user, 'addSubject') && classTeacherClasses.length > 0;
 
   // Step 1 (Student Admission & Enrollment) + Step 2 (Guardian Register / Link Existing) — mirrors Admin Panel
   const [showAddStudent, setShowAddStudent] = useState(false);
@@ -368,10 +378,71 @@ export default function StudentsScreen() {
   const searching = search.trim().length > 0;
   let rowIndex = 0;
 
+  if (!classFilter || (classKnown && !assignedClass)) {
+    return (
+      <CollapsingScreen
+        title={t('students.title')}
+        leading={
+          classFilter ? (
+            <BackButton
+              onBack={() =>
+                router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)')
+              }
+            />
+          ) : undefined
+        }
+        refreshing={classesQuery.isRefetching}
+        onRefresh={() => void classesQuery.refetch()}
+      >
+        {classesQuery.isPending ? (
+          <SkeletonList count={4} label={t('students.loading')} />
+        ) : classesQuery.isError ? (
+          <Card>
+            <ErrorState error={classesQuery.error} onRetry={() => void classesQuery.refetch()} />
+          </Card>
+        ) : myClasses.length === 0 ? (
+          <EmptyState
+            icon="people-outline"
+            title={t('students.notAssignedTitle')}
+            message={t('students.notAssignedMessage')}
+          />
+        ) : (
+          <>
+            <Text variant="title">
+              {classFilter ? t('students.notAssignedTitle') : t('students.pickClassTitle')}
+            </Text>
+            <Text variant="caption">
+              {classFilter ? t('students.notAssignedMessage') : t('students.pickClassMessage')}
+            </Text>
+            {myClasses.map((schoolClass, index) => (
+              <ListItem
+                key={schoolClass.id}
+                index={index}
+                title={`${schoolClass.name}${schoolClass.section ? ` ${schoolClass.section}` : ''}`}
+                onPress={() =>
+                  router.push({
+                    pathname: '/teacher/(app)/(tabs)/students',
+                    params: { classId: String(schoolClass.id) },
+                  })
+                }
+              />
+            ))}
+          </>
+        )}
+      </CollapsingScreen>
+    );
+  }
+
   return (
     <CollapsingScreen
       title={t('students.title')}
-      leading={classFilter ? <BackButton onBack={() => router.back()} /> : undefined}
+      leading={
+        <BackButton
+          onBack={() =>
+            router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)')
+          }
+        />
+      }
       refreshing={studentsQuery.isRefetching}
       onRefresh={() => void studentsQuery.refetch()}
     >
@@ -422,7 +493,7 @@ export default function StudentsScreen() {
                     index={searching ? undefined : index}
                     title={student.full_name}
                     subtitle={student.admission_no ?? t('students.noAdmission')}
-                    right={inactive ? <Badge label={student.status?.replace(/_/g, ' ') ?? ''} tone="neutral" /> : undefined}
+                    right={inactive ? <Badge label={humanizeCode(student.status)} tone="neutral" /> : undefined}
                     onPress={() => router.push(`/teacher/(app)/students/${student.id}`)}
                   />
                 );

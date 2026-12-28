@@ -17,7 +17,7 @@ import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { radius, spacing, useStyles, type Theme } from '@teacher/theme';
-import { formatTimeAgo } from '@teacher/utils/format';
+import { formatTimeAgo, humanizeCode } from '@teacher/utils/format';
 import type { Notice } from '@teacher/types/models';
 
 interface NoticeStyle {
@@ -66,7 +66,7 @@ export default function NotificationsScreen() {
   return (
     <CollapsingScreen
       title={t('notifications.title')}
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
     >
@@ -123,7 +123,7 @@ export default function NotificationsScreen() {
             <View style={styles.list}>
               {visible.map((notice, i) => {
                 const look = noticeStyle(notice);
-                const subtitle = notice.created_by_name ?? notice.audience_type ?? t('notifications.fallbackSource');
+                const subtitle = notice.created_by_name ?? (notice.audience_type ? humanizeCode(notice.audience_type) : t('notifications.fallbackSource'));
                 return (
                   <Reveal key={notice.id} index={i}>
                     <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.noticeCard} onPress={() => setSelected(notice)}>

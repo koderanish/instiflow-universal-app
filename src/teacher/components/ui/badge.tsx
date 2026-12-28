@@ -1,6 +1,7 @@
 import { StyleSheet, Text as RNText, View } from 'react-native';
 
 import { useT } from '@teacher/i18n';
+import { humanizeCode } from '@teacher/utils/format';
 import { fonts, radius, spacing, useStyles, useThemed, type Theme } from '@teacher/theme';
 
 type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info';
@@ -44,7 +45,7 @@ export function StatusBadge({ status }: { status: string | null | undefined }) {
   } else if (normalized === 'high' || normalized === 'urgent') {
     tone = 'danger';
   }
-  return <Badge label={status ? status.replace(/_/g, ' ') : t('common.unknown')} tone={tone} />;
+  return <Badge label={status ? humanizeCode(status) : t('common.unknown')} tone={tone} />;
 }
 
 const createStyles = () =>

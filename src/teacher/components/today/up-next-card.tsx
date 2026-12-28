@@ -12,7 +12,7 @@ import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teache
 import { CountText } from './count-text';
 
 /** The one thing to do next: the running or next class, and a single big button to take its attendance. */
-export function UpNextCard({ upNext, taken, onTakeAttendance }: { upNext: UpNext; taken?: boolean; onTakeAttendance: () => void }) {
+export function UpNextCard({ upNext, taken, onTakeAttendance }: { upNext: UpNext; taken?: boolean; onTakeAttendance?: () => void }) {
   const t = useT();
   const styles = useStyles(createStyles);
   const { colors } = useTheme();
@@ -53,6 +53,7 @@ export function UpNextCard({ upNext, taken, onTakeAttendance }: { upNext: UpNext
         </View>
       </View>
 
+      {onTakeAttendance ? (
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={`${taken ? t('dashboard.attendanceDone') : t('dashboard.takeAttendance')}, ${classLabel(slot)}`}
@@ -65,6 +66,7 @@ export function UpNextCard({ upNext, taken, onTakeAttendance }: { upNext: UpNext
         <Text style={styles.buttonLabel}>{taken ? t('dashboard.attendanceDone') : t('dashboard.takeAttendance')}</Text>
         <Ionicons name="arrow-forward" size={20} color={colors.accentInk} />
       </PressableScale>
+      ) : null}
     </Animated.View>
   );
 }

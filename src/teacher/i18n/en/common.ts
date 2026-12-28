@@ -21,6 +21,10 @@ export const common = {
   'tab.messages': 'Messages',
   'tab.me': 'Me',
 
+  'common.noAccessTitle': 'No access',
+  'common.noAccessMessage': 'Your school has not given you access to this. Please ask the school office.',
+  'common.goToday': 'Go to Today',
+
   'offline.title': 'You are offline',
   'offline.message': 'Showing what we saved earlier. It updates when you are back online.',
 } as const;

@@ -40,4 +40,6 @@ export const attendance = {
   'attendance.pendingSync': '{count} offline attendance batch waiting to sync',
   'attendance.syncNow': 'Sync now',
   'attendance.syncing': 'Syncing…',
+  'attendance.syncFailed': '{count} attendance could not sync. Please retry or discard.',
+  'attendance.discardFailed': 'Discard',
 } as const;

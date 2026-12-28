@@ -130,7 +130,7 @@ export default function SubmissionsScreen() {
       <CollapsingScreen
         title={t('assignments.sub.title')}
         subtitle={query.data?.assignment.title}
-        leading={<BackButton onBack={() => router.back()} />}
+        leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
         refreshing={refreshing}
         onRefresh={() => void onRefresh()}
       >

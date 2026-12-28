@@ -35,7 +35,7 @@ function slipText(slip: MyPayslip, title: string, paidLabel: string): string {
     title,
     `${slip.month ?? ''}`,
     `${slip.name ?? ''}`,
-    `Status: ${slip.status}`,
+    `Status: ${paidLabel}`,
     ...lines,
     `Net: ₹${Number(slip.netPay ?? 0).toLocaleString('en-IN')}`,
     `Paid: ${paidLabel}`,
@@ -69,7 +69,7 @@ export default function PayScreen() {
     <CollapsingScreen
       title={t('pay.title')}
       subtitle={t('pay.subtitle')}
-      leading={<BackButton onBack={() => router.back()} />}
+      leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
       refreshing={query.isRefetching}
       onRefresh={() => void query.refetch()}
     >

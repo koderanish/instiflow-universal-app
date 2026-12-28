@@ -61,3 +61,10 @@ export function formatTimeAgo(iso: string | null | undefined): string {
   if (days < 7) return `${days}d ago`;
   return formatShortDate(iso) ?? '';
 }
+
+/** Human label for a backend code: 'on_leave' -> 'On leave', 'ACTIVE' -> 'Active'. */
+export function humanizeCode(value: string | null | undefined): string {
+  const clean = value?.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  if (!clean) return '';
+  return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+}

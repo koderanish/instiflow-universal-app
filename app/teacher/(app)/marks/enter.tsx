@@ -59,7 +59,7 @@ function Shell({ subtitle, children, bar }: { subtitle?: string; children: React
   const t = useT();
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={shellStyles.flex}>
-      <CollapsingScreen title={t('marks.enter.title')} subtitle={subtitle ?? t('marks.enter.subtitle')} leading={<BackButton onBack={() => router.back()} />}>
+      <CollapsingScreen title={t('marks.enter.title')} subtitle={subtitle ?? t('marks.enter.subtitle')} leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}>
         {children}
         {bar ? <View style={shellStyles.barSpacer} /> : null}
       </CollapsingScreen>

@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { canUseTeacherFeature } from '@teacher/access';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { EmptyState } from '@teacher/components/ui/empty-state';
 import { ErrorState } from '@teacher/components/ui/error-state';
@@ -13,6 +14,7 @@ import { useConversations, useScreenFocused } from '@teacher/features/inbox/hook
 import { NewMessageModal } from '@teacher/features/inbox/new-message';
 import { useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
+import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, type Theme } from '@teacher/theme';
 
 /** Messages tab: parents writing to the school, newest first. "+ Notice" opens the notice composer. */
@@ -23,6 +25,8 @@ export default function MessagesScreen() {
   const now = useNow();
   const focused = useScreenFocused();
   const query = useConversations(focused);
+  const user = useAuthStore((state) => state.user);
+  const canSendNotice = canUseTeacherFeature(user, 'noticeSend');
   const { refetch } = query;
   const [pulling, setPulling] = useState(false);
 
@@ -54,9 +58,11 @@ export default function MessagesScreen() {
       <PressableScale accessibilityRole="button" accessibilityLabel={t('inbox.newMessageLabel')} onPress={openNew} hitSlop={6} style={styles.newButton}>
         <Text style={styles.newText}>{t('inbox.newMessage')}</Text>
       </PressableScale>
-      <PressableScale accessibilityRole="button" accessibilityLabel={t('inbox.noticeLabel')} onPress={openNotice} hitSlop={6} style={styles.noticeButton}>
-        <Text style={styles.noticeText}>{t('inbox.notice')}</Text>
-      </PressableScale>
+      {canSendNotice ? (
+        <PressableScale accessibilityRole="button" accessibilityLabel={t('inbox.noticeLabel')} onPress={openNotice} hitSlop={6} style={styles.noticeButton}>
+          <Text style={styles.noticeText}>{t('inbox.notice')}</Text>
+        </PressableScale>
+      ) : null}
     </View>
   );
 
@@ -75,7 +81,7 @@ export default function MessagesScreen() {
           <SkeletonList count={6} label={t('inbox.loading')} />
         )
       ) : conversations.length === 0 ? (
-        <EmptyState icon="chatbubbles-outline" title={t('inbox.empty.title')} message={t('inbox.empty.message')} actionLabel={t('inbox.empty.action')} onAction={openNotice} />
+        <EmptyState icon="chatbubbles-outline" title={t('inbox.empty.title')} message={t('inbox.empty.message')} actionLabel={canSendNotice ? t('inbox.empty.action') : undefined} onAction={canSendNotice ? openNotice : undefined} />
       ) : (
         <View style={styles.list}>
           {query.isError ? (

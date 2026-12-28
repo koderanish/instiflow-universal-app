@@ -10,6 +10,10 @@ export const students = {
   'students.none': 'No students are enrolled in your school yet.',
   'students.clearFilter': 'Clear filter',
   'students.noAdmission': 'No admission no.',
+  'students.pickClassTitle': 'Choose your class',
+  'students.pickClassMessage': 'Students are shown for your classes only. Tap a class.',
+  'students.notAssignedTitle': 'Not your class',
+  'students.notAssignedMessage': 'This class is not assigned to you. Please choose one of your classes.',
 
   'students.profile.title': 'Student',
   'students.profile.loading': 'Loading student…',

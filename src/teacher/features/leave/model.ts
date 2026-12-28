@@ -122,3 +122,97 @@ export const daysInRange = (from: string, to: string): number => {
   const diff = Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86_400_000);
   return Math.max(1, diff + 1);
 };
+
+/** The teacher's own leave request (staff leave), as shown in My Leave. */
+export interface MyLeaveRequest {
+  id: number;
+  leaveType: string | null;
+  fromDate: string;
+  toDate: string;
+  reason: string | null;
+  status: LeaveStatus;
+  remark: string | null;
+}
+
+const rawMyLeaveSchema = z.object({
+  id: idLike,
+  leave_type: text,
+  leaveType: text,
+  type: text,
+  start_date: text,
+  fromDate: text,
+  end_date: text,
+  toDate: text,
+  reason: text,
+  status: text,
+  remark: text,
+  review_note: text,
+  // Owner identifiers, in whichever shape the backend sends them. Used to
+  // keep other staff members' leave out of My Leave if the list is wider
+  // than this teacher.
+  user_id: idLike.nullable().optional(),
+  userId: idLike.nullable().optional(),
+  employee_id: idLike.nullable().optional(),
+  employeeId: idLike.nullable().optional(),
+  applicant_id: idLike.nullable().optional(),
+  requested_by: idLike.nullable().optional(),
+  requested_by_id: idLike.nullable().optional(),
+});
+
+export interface MyLeaveRow {
+  request: MyLeaveRequest;
+  ownerIds: number[];
+}
+
+export const mapMyLeaveRow = (raw: unknown): MyLeaveRow | null => {
+  const parsed = rawMyLeaveSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const r = parsed.data;
+  const id = toNumber(r.id);
+  if (id === null) return null;
+  const from = clean(r.fromDate ?? r.start_date) ?? '';
+  const ownerIds = [
+    r.user_id,
+    r.userId,
+    r.employee_id,
+    r.employeeId,
+    r.applicant_id,
+    r.requested_by,
+    r.requested_by_id,
+  ]
+    .map(toNumber)
+    .filter((value): value is number => value !== null);
+  return {
+    request: {
+      id,
+      leaveType: clean(r.leave_type ?? r.leaveType ?? r.type),
+      fromDate: from,
+      toDate: clean(r.toDate ?? r.end_date) ?? from,
+      reason: clean(r.reason),
+      status: toLeaveStatus(r.status),
+      remark: clean(r.remark ?? r.review_note),
+    },
+    ownerIds,
+  };
+};
+
+/**
+ * Only this teacher's own leave. Rows that name a different owner are
+ * dropped; rows with no owner field are kept because the backend scoped
+ * the list to the signed-in teacher.
+ */
+export const mapMyLeaveList = (raw: unknown, myIds: readonly number[]): MyLeaveRequest[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(mapMyLeaveRow)
+    .filter((row): row is MyLeaveRow => row !== null)
+    .filter((row) => row.ownerIds.length === 0 || row.ownerIds.some((id) => myIds.includes(id)))
+    .map((row) => row.request);
+};
+
+/** Human label for a leave type code: 'casual_leave' -> 'Casual leave'. */
+export const leaveTypeLabel = (value: string | null): string | null => {
+  const cleanValue = value?.trim().replace(/[_-]+/g, ' ');
+  if (!cleanValue || cleanValue.toLowerCase() === 'staff') return null;
+  return cleanValue.charAt(0).toUpperCase() + cleanValue.slice(1).toLowerCase();
+};

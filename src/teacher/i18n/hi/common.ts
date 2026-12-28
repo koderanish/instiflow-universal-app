@@ -22,6 +22,10 @@ export const commonHi: Record<keyof typeof common, string> = {
   'tab.messages': 'संदेश',
   'tab.me': 'मैं',
 
+  'common.noAccessTitle': 'पहुँच नहीं है',
+  'common.noAccessMessage': 'आपके स्कूल ने आपको इसकी पहुँच नहीं दी है। कृपया स्कूल कार्यालय से पूछें।',
+  'common.goToday': 'आज पर जाएँ',
+
   'offline.title': 'आप ऑफ़लाइन हैं',
   'offline.message': 'पहले सहेजी गई जानकारी दिख रही है। इंटरनेट आते ही यह अपडेट हो जाएगी।',
 };

@@ -72,3 +72,27 @@ describe('date range', () => {
     expect(daysInRange('x', 'y')).toBe(1);
   });
 });
+
+import { leaveTypeLabel, mapMyLeaveList } from '../model';
+
+describe('my leave', () => {
+  it('maps staff leave rows and drops other staff members’ rows', () => {
+    const rows = mapMyLeaveList(
+      [
+        { id: 1, leave_type: 'casual_leave', start_date: '2026-12-30', end_date: '2026-12-31', reason: 'Family work', status: 'pending', user_id: 7 },
+        { id: 2, leave_type: 'sick_leave', start_date: '2026-12-20', end_date: '2026-12-20', status: 'approved', employee_id: 99 },
+        { id: 3, start_date: '2026-12-10', status: 'rejected', review_note: 'Exam week' },
+      ],
+      [7, 21],
+    );
+    expect(rows.map((r) => r.id)).toEqual([1, 3]);
+    expect(rows[0]).toMatchObject({ leaveType: 'casual_leave', status: 'pending' });
+    expect(rows[1]?.remark).toBe('Exam week');
+  });
+
+  it('humanises leave type codes', () => {
+    expect(leaveTypeLabel('casual_leave')).toBe('Casual leave');
+    expect(leaveTypeLabel('staff')).toBeNull();
+    expect(leaveTypeLabel(null)).toBeNull();
+  });
+});

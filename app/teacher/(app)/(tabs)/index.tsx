@@ -24,7 +24,7 @@ import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
-import { hasPermission } from '@teacher/types/auth';
+import { canUseTeacherFeature } from '@teacher/access';
 import { toUserFacingError } from '@teacher/utils/errors';
 import { getFirstName } from '@teacher/utils/format';
 
@@ -48,7 +48,7 @@ export default function TodayScreen() {
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
   const classesQuery = useClasses();
-  const walletQuery = useMyDutyWallet();
+  const walletQuery = useMyDutyWallet(canUseTeacherFeature(user, 'duties'));
   const walletBalance = Number(walletQuery.data?.pending_payout ?? 0);
 
   const ist = useMemo(() => nowIST(now), [now]);
@@ -66,8 +66,8 @@ export default function TodayScreen() {
     }
     return targets;
   }, [classes]);
-  const hasStudentPerm = hasPermission(user, 'masterData.manageStudents');
-  const hasSubjectPerm = hasPermission(user, 'academics.manageAcademics');
+  const hasStudentPerm = canUseTeacherFeature(user, 'addStudent');
+  const hasSubjectPerm = canUseTeacherFeature(user, 'addSubject');
   const canAddStudents = hasStudentPerm && classTeacherTargets.length > 0;
   const canAddSubjects = hasSubjectPerm && classTeacherTargets.length > 0;
   const showClassDataEntry = canAddStudents || canAddSubjects;
@@ -95,8 +95,10 @@ export default function TodayScreen() {
       router.push(`/teacher/(app)/classes/${match.id}`);
     } else if (classesQuery.isError) {
       void classesQuery.refetch();
-    } else {
+    } else if (canUseTeacherFeature(user, 'diary')) {
       router.push('/teacher/(app)/(tabs)/diary');
+    } else if (canUseTeacherFeature(user, 'schedule')) {
+      router.push('/teacher/(app)/(tabs)/schedule');
     }
   };
   const openClassDataEntry = () => {
@@ -116,10 +118,18 @@ export default function TodayScreen() {
   const classParams = upNextClassId === undefined ? undefined : { classId: String(upNextClassId) };
 
   const actions: QuickAction[] = [
-    { key: 'attendance', label: 'dashboard.action.attendance', icon: 'checkmark-done', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/attendance', params: classParams }) : router.push('/teacher/(app)/attendance')) },
-    { key: 'marks', label: 'dashboard.action.marks', icon: 'document-text', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/marks', params: classParams }) : router.push('/teacher/(app)/marks')) },
-    { key: 'homework', label: 'dashboard.action.homework', icon: 'create', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/assignments/create', params: classParams }) : router.push('/teacher/(app)/assignments/create')) },
-    { key: 'message', label: 'dashboard.action.message', icon: 'chatbubble-ellipses', onPress: () => router.push('/teacher/(app)/(tabs)/messages') },
+    ...(canUseTeacherFeature(user, 'attendance')
+      ? [{ key: 'attendance', label: 'dashboard.action.attendance', icon: 'checkmark-done', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/attendance', params: classParams }) : router.push('/teacher/(app)/attendance')) } as QuickAction]
+      : []),
+    ...(canUseTeacherFeature(user, 'marks')
+      ? [{ key: 'marks', label: 'dashboard.action.marks', icon: 'document-text', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/marks', params: classParams }) : router.push('/teacher/(app)/marks')) } as QuickAction]
+      : []),
+    ...(canUseTeacherFeature(user, 'homework')
+      ? [{ key: 'homework', label: 'dashboard.action.homework', icon: 'create', onPress: () => (classParams ? router.push({ pathname: '/teacher/(app)/assignments/create', params: classParams }) : router.push('/teacher/(app)/assignments/create')) } as QuickAction]
+      : []),
+    ...(canUseTeacherFeature(user, 'messages')
+      ? [{ key: 'message', label: 'dashboard.action.message', icon: 'chatbubble-ellipses', onPress: () => router.push('/teacher/(app)/(tabs)/messages') } as QuickAction]
+      : []),
   ];
 
   const loading = timetableQuery.isPending || periodsQuery.isPending;
@@ -163,6 +173,7 @@ export default function TodayScreen() {
           <Text variant="label" numberOfLines={1} style={styles.schoolName}>
             {school.name}
           </Text>
+          {canUseTeacherFeature(user, 'duties') ? (
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Duty wallet"
@@ -175,9 +186,12 @@ export default function TodayScreen() {
               ₹{walletBalance.toLocaleString('en-IN')}
             </Text>
           </PressableScale>
+          ) : null}
+          {canUseTeacherFeature(user, 'notifications') ? (
           <PressableScale accessibilityRole="button" accessibilityLabel={t('dashboard.notifications')} hitSlop={4} onPress={() => router.push('/teacher/(app)/notifications')} style={styles.bell}>
             <Ionicons name="notifications-outline" size={20} color={colors.ink} />
           </PressableScale>
+          ) : null}
         </Reveal>
 
         <Reveal index={1} style={styles.greeting}>
@@ -248,7 +262,7 @@ export default function TodayScreen() {
                   </Text>
                 </View>
               ) : upNext ? (
-                <UpNextCard upNext={upNext} taken={upNextTaken} onTakeAttendance={() => openAttendance(upNext.period)} />
+                <UpNextCard upNext={upNext} taken={upNextTaken} onTakeAttendance={canUseTeacherFeature(user, 'attendance') ? () => openAttendance(upNext.period) : undefined} />
               ) : (
                 <View style={styles.doneCard}>
                   <View style={styles.doneIcon}>

@@ -60,7 +60,7 @@ export default function ConversationScreen() {
   const subtitle = conversation ? contextLine(conversation) : '';
   const header = (
     <View style={styles.header}>
-      <BackButton onBack={() => router.back()} />
+      <BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />
       <View style={styles.headerTexts}>
         <Text variant="label" numberOfLines={1} accessibilityRole="header">
           {title}

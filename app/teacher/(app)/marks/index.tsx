@@ -231,7 +231,7 @@ export default function MarksScreen() {
       <CollapsingScreen
         title={t('marks.title')}
         subtitle={t('marks.subtitleV2')}
-        leading={<BackButton onBack={() => router.back()} />}
+        leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}
         refreshing={examsQuery.isRefetching || classesQuery.isRefetching}
         onRefresh={() => {
           void examsQuery.refetch();

@@ -7,7 +7,9 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton, Badge, Card, ErrorState, ListItem, SkeletonList, Text } from '@teacher/components/ui';
 import { resultsApi, studentsApi } from '@teacher/api/services';
+import { useClasses } from '@teacher/features/dashboard/hooks';
 import { StudentAttendanceCard } from '@teacher/features/students/attendance-card';
+import { formatShortDate, humanizeCode } from '@teacher/utils/format';
 import { RemarksSection } from '@teacher/features/students/remarks-section';
 import { useT } from '@teacher/i18n';
 import { enterRise } from '@teacher/motion/presets';
@@ -62,10 +64,15 @@ export default function StudentProfileScreen() {
   const marks = useMemo(() => (results ?? []).filter((r) => Number(r.studentId) === studentId && r.percentage !== null), [results, studentId]);
   const average = useMemo(() => (marks.length === 0 ? null : Math.round(marks.reduce((sum, r) => sum + Number(r.percentage), 0) / marks.length)), [marks]);
 
-  const meta = student ? [student.class_id !== null ? t('students.profile.class', { id: student.class_id }) : null, student.admission_no].filter(Boolean).join(' · ') : '';
+  const myClasses = useClasses().data ?? [];
+  const className =
+    student?.class_id !== null && student?.class_id !== undefined
+      ? (myClasses.find((c) => c.id === student.class_id)?.name ?? null)
+      : null;
+  const meta = student ? [className, student.admission_no].filter(Boolean).join(' · ') : '';
 
   return (
-    <CollapsingScreen title={student?.full_name ?? t('students.profile.title')} leading={<BackButton onBack={() => router.back()} />}>
+    <CollapsingScreen title={student?.full_name ?? t('students.profile.title')} leading={<BackButton onBack={() => (router.canGoBack() ? router.back() : router.replace('/teacher/(app)/(tabs)'))} />}>
       {loading && !student ? (
         <SkeletonList count={3} label={t('students.profile.loading')} />
       ) : error ? (
@@ -126,9 +133,9 @@ export default function StudentProfileScreen() {
           <Animated.View entering={enterRise(4)}>
             <Card style={styles.infoCard}>
               <InfoRow label={t('students.profile.admissionNo')} value={student.admission_no ?? '—'} />
-              <InfoRow label={t('students.profile.gender')} value={student.gender ?? '—'} />
-              <InfoRow label={t('students.profile.dob')} value={student.dob ?? '—'} />
-              <InfoRow label={t('students.profile.status')} value={student.status ?? '—'} last />
+              <InfoRow label={t('students.profile.gender')} value={humanizeCode(student.gender) || '—'} />
+              <InfoRow label={t('students.profile.dob')} value={formatShortDate(student.dob) ?? '—'} />
+              <InfoRow label={t('students.profile.status')} value={humanizeCode(student.status) || '—'} last />
             </Card>
           </Animated.View>
         </>
