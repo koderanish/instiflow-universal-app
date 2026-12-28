@@ -96,12 +96,17 @@ export async function fetchRows(
   path: string,
   query?: Record<string, string | number | undefined>,
   rowsKey?: string,
+  timeoutMs?: number,
 ): Promise<AdminRecord[]> {
   const clean: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== '') clean[key] = value;
   }
-  const payload = await apiClient.get<unknown>(path, clean);
+  const payload = await apiClient.get<unknown>(
+    path,
+    clean,
+    timeoutMs ? { timeoutMs } : undefined,
+  );
   return extractRows(payload, rowsKey);
 }
 

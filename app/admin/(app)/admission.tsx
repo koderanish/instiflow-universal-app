@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -46,7 +46,7 @@ export default function AdminAdmissionScreen() {
 
   const classes = useQuery({
     queryKey: ['admin', 'admission', 'classes'],
-    queryFn: () => fetchRows('/classes', { limit: 100 }),
+    queryFn: () => fetchRows('/classes', { limit: 100 }, undefined, 60_000),
     // One quick retry, then a clear error with a Try again button —
     // never an endless "Loading classes…" on a slow backend.
     retry: 1,
@@ -55,7 +55,7 @@ export default function AdminAdmissionScreen() {
   const sections = useQuery({
     queryKey: ['admin', 'admission', 'sections', classId],
     queryFn: () =>
-      fetchRows(`/classes/${encodeURIComponent(classId ?? '')}/sections`, { limit: 100 }),
+      fetchRows(`/classes/${encodeURIComponent(classId ?? '')}/sections`, { limit: 100 }, undefined, 60_000),
     enabled: !!classId,
     retry: 1,
   });
@@ -83,6 +83,14 @@ export default function AdminAdmissionScreen() {
         )
       : [];
   }, [sections.data, classes.data, classId]);
+
+  // One section only: select it, no extra tap needed.
+  useEffect(() => {
+    if (classId && !sectionId && sectionRows.length === 1) {
+      const onlyId = pickText(sectionRows[0] ?? {}, ['id']);
+      if (onlyId) setSectionId(onlyId);
+    }
+  }, [classId, sectionId, sectionRows]);
 
   const lookupParent = async () => {
     setLookupError(null);
@@ -114,6 +122,9 @@ export default function AdminAdmissionScreen() {
       if (mobile.trim().length < 10) throw new Error('Enter the parent 10-digit mobile number.');
       if (!parentName.trim()) throw new Error('Parent name is required.');
       if (!childName.trim()) throw new Error('Child name is required.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
+        throw new Error('Enter date of birth as YYYY-MM-DD.');
+      }
       if (!classId) throw new Error('Choose a class.');
       if (!sectionId) throw new Error('Choose a section.');
       return postRecord('/admissions', {
@@ -121,7 +132,7 @@ export default function AdminAdmissionScreen() {
         student: {
           full_name: childName.trim(),
           gender,
-          ...(dob.trim() ? { dob: dob.trim() } : {}),
+          dob: dob.trim(),
         },
         class_id: Number(classId),
         section_id: Number(sectionId),
@@ -139,9 +150,15 @@ export default function AdminAdmissionScreen() {
   const feeTotal = feePreview.data
     ? pickNumber(feePreview.data, ['total_payable', 'total', 'total_amount', 'payable', 'amount'])
     : null;
-  const siblingDiscount = feePreview.data
-    ? pickNumber(feePreview.data, ['sibling_discount', 'discount', 'discount_amount'])
-    : null;
+  const siblingDiscount = (() => {
+    if (!feePreview.data) return null;
+    const raw = feePreview.data.sibling_discount;
+    if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+      return pickNumber(raw as AdminRecord, ['amount']);
+    }
+    return pickNumber(feePreview.data, ['sibling_discount', 'discount', 'discount_amount']);
+  })();
+  const feeWarning = feePreview.data ? pickText(feePreview.data, ['warning']) : null;
   const existingChildren =
     lookup && Array.isArray(lookup.children) ? lookup.children.length : null;
 
@@ -244,7 +261,7 @@ export default function AdminAdmissionScreen() {
           ))}
         </View>
         <Input
-          label="Date of birth (YYYY-MM-DD)"
+          label="Date of birth (YYYY-MM-DD) *"
           value={dob}
           onChangeText={setDob}
           placeholder="2016-09-02"
@@ -355,6 +372,11 @@ export default function AdminAdmissionScreen() {
             <Text variant="label">Total payable: {formatMoney(feeTotal)}</Text>
             {siblingDiscount ? (
               <Text variant="caption">Sibling discount: {formatMoney(siblingDiscount)}</Text>
+            ) : null}
+            {feeWarning ? (
+              <Text variant="caption" color="danger">
+                {feeWarning}
+              </Text>
             ) : null}
           </>
         )}

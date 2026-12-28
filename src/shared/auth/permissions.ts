@@ -34,7 +34,7 @@ export interface AuthLike {
   institution_id?: number | string | null;
 }
 
-export const ADMIN_ROLE_CODES: readonly string[] = ['admin', 'super_admin', 'institution_admin'];
+export const ADMIN_ROLE_CODES: readonly string[] = ['admin', 'super_admin'];
 
 /** Normalize a role/permission code: ' Bus Attendant ' -> 'bus_attendant'. */
 export function normalizeCode(value: unknown): string {
