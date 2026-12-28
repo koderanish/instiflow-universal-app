@@ -226,12 +226,19 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                     ) : null}
                   </View>
                   {amount !== null ? (
-                    <Text variant="label" tabular>
+                    <Text
+                      variant="label"
+                      tabular
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={styles.amount}
+                    >
                       {formatMoney(amount)}
                     </Text>
                   ) : badge ? (
                     <View style={[styles.badge, { backgroundColor: colors.accentTint }]}>
-                      <Text variant="caption" color="primaryColor">
+                      <Text variant="caption" color="primaryColor" numberOfLines={1}>
                         {badge}
                       </Text>
                     </View>
@@ -313,8 +320,11 @@ const createStyles = ({ colors }: Theme) =>
     list: { marginTop: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
     rowCard: { gap: spacing.sm },
     rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-    rowText: { flex: 1, gap: 2 },
+    rowText: { flex: 1, flexShrink: 1, minWidth: 0, gap: 2 },
+    amount: { flexShrink: 1, maxWidth: '45%', textAlign: 'right' },
     badge: {
+      flexShrink: 1,
+      maxWidth: '45%',
       borderRadius: 999,
       paddingHorizontal: spacing.md,
       paddingVertical: 4,
@@ -322,8 +332,9 @@ const createStyles = ({ colors }: Theme) =>
       borderColor: colors.border,
     },
     detailBox: { gap: 2, marginTop: spacing.xs },
-    actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
     actionButton: {
+      maxWidth: '100%',
       borderRadius: 999,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm,

@@ -119,8 +119,10 @@ export default function AdminTodayScreen() {
       }}
     >
       <View style={styles.header}>
-        <Text variant="caption">{schoolName}</Text>
-        <Text variant="display">
+        <Text variant="caption" numberOfLines={2}>
+          {schoolName}
+        </Text>
+        <Text variant="display" numberOfLines={2}>
           {greeting(nowIST().hour)}, {firstName}
         </Text>
         <Text variant="caption">Whole school, one place.</Text>
@@ -144,10 +146,19 @@ export default function AdminTodayScreen() {
           >
             <Card style={styles.statCard}>
               <Ionicons name={card.icon} size={22} color={colors.accentInk} />
-              <Text variant="title" tabular>
+              <Text
+                variant="title"
+                tabular
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                style={styles.statValue}
+              >
                 {dashboard.isPending && card.label !== 'Leave pending' ? '…' : card.value}
               </Text>
-              <Text variant="caption">{card.label}</Text>
+              <Text variant="caption" numberOfLines={2}>
+                {card.label}
+              </Text>
             </Card>
           </Pressable>
         ))}
@@ -169,7 +180,9 @@ export default function AdminTodayScreen() {
               <View style={[styles.actionIcon, { backgroundColor: colors.accentTint }]}>
                 <Ionicons name={action.icon} size={22} color={colors.accentInk} />
               </View>
-              <Text variant="label">{action.label}</Text>
+              <Text variant="label" numberOfLines={2} style={styles.actionLabel}>
+                {action.label}
+              </Text>
             </Card>
           </Pressable>
         ))}
@@ -187,8 +200,12 @@ export default function AdminTodayScreen() {
         >
           <Ionicons name="grid-outline" size={20} color={colors.accentInk} />
           <View style={styles.moduleText}>
-            <Text variant="label">All modules</Text>
-            <Text variant="caption">Academics, staff, transport, chat, reports</Text>
+            <Text variant="label" numberOfLines={1}>
+              All modules
+            </Text>
+            <Text variant="caption" numberOfLines={2}>
+              Academics, staff, transport, chat, reports
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </Pressable>
@@ -202,13 +219,22 @@ const createStyles = ({ colors }: Theme) =>
     header: { gap: 2, paddingTop: spacing.md, paddingBottom: spacing.lg },
     notice: { marginBottom: spacing.lg, gap: 2 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-    gridItem: { width: '48%', flexGrow: 1 },
-    statCard: { gap: 2, minHeight: 104 },
-    actionCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 72 },
+    gridItem: { flexBasis: '47%', flexGrow: 1, minWidth: 0 },
+    statCard: { gap: 2, minHeight: 104, paddingHorizontal: spacing.lg },
+    statValue: { flexShrink: 1 },
+    actionCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      minHeight: 72,
+      paddingHorizontal: spacing.lg,
+    },
+    actionLabel: { flex: 1, flexShrink: 1, minWidth: 0 },
     actionIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      flexShrink: 0,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -220,5 +246,5 @@ const createStyles = ({ colors }: Theme) =>
       gap: spacing.md,
       paddingVertical: spacing.md,
     },
-    moduleText: { flex: 1, gap: 1 },
+    moduleText: { flex: 1, flexShrink: 1, minWidth: 0, gap: 1 },
   });

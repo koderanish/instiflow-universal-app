@@ -53,8 +53,12 @@ export function ModuleHub({
             >
               <Ionicons name={link.icon} size={20} color={colors.accentInk} />
               <View style={styles.rowText}>
-                <Text variant="label">{link.label}</Text>
-                <Text variant="caption">{link.subtitle}</Text>
+                <Text variant="label" numberOfLines={2}>
+                  {link.label}
+                </Text>
+                <Text variant="caption" numberOfLines={2}>
+                  {link.subtitle}
+                </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.faint} />
             </Pressable>
@@ -81,8 +85,12 @@ export function ModuleHub({
                 >
                   <Ionicons name={module.icon} size={20} color={colors.accentInk} />
                   <View style={styles.rowText}>
-                    <Text variant="label">{module.title}</Text>
-                    <Text variant="caption">{module.subtitle}</Text>
+                    <Text variant="label" numberOfLines={2}>
+                      {module.title}
+                    </Text>
+                    <Text variant="caption" numberOfLines={2}>
+                      {module.subtitle}
+                    </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.faint} />
                 </Pressable>
@@ -109,5 +117,5 @@ const createStyles = ({ colors }: Theme) =>
       paddingVertical: spacing.md,
     },
     rowBorder: { borderTopWidth: 1, borderTopColor: colors.divider },
-    rowText: { flex: 1, gap: 1 },
+    rowText: { flex: 1, flexShrink: 1, minWidth: 0, gap: 1 },
   });

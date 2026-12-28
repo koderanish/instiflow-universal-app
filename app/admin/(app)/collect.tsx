@@ -213,8 +213,10 @@ export default function AdminCollectScreen() {
               >
                 <Card style={styles.rowCard}>
                   <View style={styles.rowText}>
-                    <Text variant="label">{title}</Text>
-                    <Text variant="caption">
+                    <Text variant="label" numberOfLines={2}>
+                      {title}
+                    </Text>
+                    <Text variant="caption" numberOfLines={2}>
                       {[
                         pickText(row, ['admission_no']),
                         pickText(row, ['class_name']),
@@ -225,7 +227,14 @@ export default function AdminCollectScreen() {
                         .join(' · ')}
                     </Text>
                   </View>
-                  <Text variant="label" tabular>
+                  <Text
+                    variant="label"
+                    tabular
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    style={styles.amount}
+                  >
                     {formatMoney(rowBalance)}
                   </Text>
                 </Card>
@@ -251,5 +260,6 @@ const createStyles = ({ colors }: Theme) =>
     },
     list: { marginTop: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
     rowCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    rowText: { flex: 1, gap: 2 },
+    rowText: { flex: 1, flexShrink: 1, minWidth: 0, gap: 2 },
+    amount: { flexShrink: 1, maxWidth: '45%', textAlign: 'right' },
   });

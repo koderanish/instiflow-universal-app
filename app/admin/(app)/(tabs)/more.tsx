@@ -27,8 +27,10 @@ export default function AdminMoreTab() {
       ]}
       footer={
         <Card style={styles.profile}>
-          <Text variant="label">{user?.full_name ?? 'Admin'}</Text>
-          <Text variant="caption">
+          <Text variant="label" numberOfLines={2}>
+            {user?.full_name ?? 'Admin'}
+          </Text>
+          <Text variant="caption" numberOfLines={2}>
             {user?.email ?? ''}
             {availableRoles ? ` · ${availableRoles}` : ''}
           </Text>

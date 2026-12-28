@@ -33,10 +33,14 @@ export function AppHeader({ title, subtitle, onBack, right }: AppHeaderProps) {
     <View style={styles.container}>
       {onBack ? <BackButton onBack={onBack} /> : null}
       <View style={styles.titles}>
-        <Text variant="title" style={styles.title}>
+        <Text variant="title" style={styles.title} numberOfLines={2}>
           {title}
         </Text>
-        {subtitle ? <Text variant="caption">{subtitle}</Text> : null}
+        {subtitle ? (
+          <Text variant="caption" numberOfLines={2}>
+            {subtitle}
+          </Text>
+        ) : null}
       </View>
       {right ? <View style={styles.right}>{right}</View> : null}
     </View>
@@ -63,6 +67,8 @@ const createStyles = ({ colors }: Theme) =>
     },
     titles: {
       flex: 1,
+      flexShrink: 1,
+      minWidth: 0,
       gap: 2,
     },
     title: {
@@ -73,5 +79,6 @@ const createStyles = ({ colors }: Theme) =>
     right: {
       flexDirection: 'row',
       alignItems: 'center',
+      flexShrink: 1,
     },
   });
