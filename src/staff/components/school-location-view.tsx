@@ -51,7 +51,15 @@ function formatCoordinate(value: number): string {
 export function SchoolLocationView({
   onBack,
   hideTitle,
-}: { onBack?: () => void; hideTitle?: boolean } = {}) {
+  embedded,
+  onSaved,
+}: {
+  onBack?: () => void;
+  hideTitle?: boolean;
+  /** Inline inside Display QR setup: no own page frame or duplicate warning. */
+  embedded?: boolean;
+  onSaved?: (location: SchoolLocation) => void;
+} = {}) {
   const user = useAuthStore((state) => state.user);
   const allowed = canDisplayAttendanceQr(user);
   const { colors } = useTheme();
@@ -158,6 +166,7 @@ export function SchoolLocationView({
     try {
       const next = await staffApi.saveSchoolLocation(checked);
       applyLocation(next);
+      onSaved?.(next);
       setNotice(
         `School location saved. Staff must be within ${next.radiusMeters} m of school to mark attendance.`,
       );
@@ -166,7 +175,7 @@ export function SchoolLocationView({
     } finally {
       setSaving(false);
     }
-  }, [applyLocation, latitudeText, longitudeText, radiusMeters]);
+  }, [applyLocation, latitudeText, longitudeText, onSaved, radiusMeters]);
 
   if (!allowed) {
     return (
@@ -234,22 +243,26 @@ export function SchoolLocationView({
         opacity: disabled ? 0.35 : 1,
       }}
     >
-      <AppText style={{ fontSize: 22, fontFamily: fonts.semibold }}>{steps < 0 ? '−' : '+'}</AppText>
+      <AppText style={{ fontSize: 22, fontFamily: fonts.semibold }}>
+        {steps < 0 ? '−' : '+'}
+      </AppText>
     </PressableScale>
   );
 
-  return (
-    <Screen refreshing={loading && saved !== null} onRefresh={() => void load()}>
+  const content = (
+    <>
       {onBack ? <Button label="Back" tone="outline" onPress={onBack} /> : null}
       {hideTitle ? null : (
         <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
           School Location
         </AppText>
       )}
-      <AppText muted style={{ fontSize: 14, lineHeight: 20 }}>
-        Staff can mark attendance only inside this area. Set the pin on the school and choose how
-        far from it attendance is allowed.
-      </AppText>
+      {embedded ? null : (
+        <AppText muted style={{ fontSize: 14, lineHeight: 20 }}>
+          Staff can mark attendance only inside this area. Set the pin on the school and choose how
+          far from it attendance is allowed.
+        </AppText>
+      )}
 
       {loading && !saved ? (
         <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
@@ -270,10 +283,14 @@ export function SchoolLocationView({
                       : `Within ${saved.radiusMeters} m`}
                   </AppText>
                 </View>
-                <Chip label={dirty ? 'Unsaved changes' : 'Saved'} tone={dirty ? 'warn' : 'good'} dot />
+                <Chip
+                  label={dirty ? 'Unsaved changes' : 'Saved'}
+                  tone={dirty ? 'warn' : 'good'}
+                  dot
+                />
               </Row>
             </Card>
-          ) : (
+          ) : embedded ? null : (
             <View
               accessibilityRole="alert"
               style={{ backgroundColor: colors.warnBg, borderRadius: 18, padding: 14, gap: 6 }}
@@ -301,7 +318,9 @@ export function SchoolLocationView({
                 radiusMeters={radiusMeters}
                 onPick={(latitude, longitude) => setPoint(latitude, longitude, false)}
               />
-              <AppText variant="caption">Tap the map to place the pin. Drag the pin to adjust.</AppText>
+              <AppText variant="caption">
+                Tap the map to place the pin. Drag the pin to adjust.
+              </AppText>
             </View>
           ) : (
             <Card style={{ gap: 4 }}>
@@ -383,12 +402,25 @@ export function SchoolLocationView({
             </View>
           ) : null}
           <Button
-            label={configured ? 'Save school location' : 'Save and allow attendance'}
+            label={
+              configured
+                ? 'Save school location'
+                : embedded
+                  ? 'Save location and show QR'
+                  : 'Save and allow attendance'
+            }
             loading={saving}
             onPress={() => void save()}
           />
         </View>
       )}
+    </>
+  );
+
+  if (embedded) return <View style={{ gap: 14 }}>{content}</View>;
+  return (
+    <Screen refreshing={loading && saved !== null} onRefresh={() => void load()}>
+      {content}
     </Screen>
   );
 }

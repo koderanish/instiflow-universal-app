@@ -6,6 +6,9 @@ import {
   extractScanToken,
   geofenceErrorCode,
   isExpiredQrError,
+  isSchoolLocationNotSetCode,
+  resolveDisplayQrGate,
+  schoolLocationSummary,
   locationFlagNote,
   parseDisplayQr,
   parseScanQrResult,
@@ -33,7 +36,10 @@ describe('canDisplayAttendanceQr (fail closed)', () => {
       }),
     ).toBe(true);
     expect(
-      canDisplayAttendanceQr({ roles: ['clerk'], effective_permissions: ['staff_attendance.manage'] }),
+      canDisplayAttendanceQr({
+        roles: ['clerk'],
+        effective_permissions: ['staff_attendance.manage'],
+      }),
     ).toBe(true);
   });
 
@@ -101,7 +107,14 @@ describe('scan result mapping', () => {
     const result = parseScanQrResult({
       action: 'check_in',
       message: 'Welcome',
-      attendance: { date: '2026-12-29', check_in: '2026-12-29T08:05:00', check_out: null, status: 'present', location_flag: 'ok', distance_meters: 20 },
+      attendance: {
+        date: '2026-12-29',
+        check_in: '2026-12-29T08:05:00',
+        check_out: null,
+        status: 'present',
+        location_flag: 'ok',
+        distance_meters: 20,
+      },
     });
     expect(scanResultCopy(result, fmt)).toEqual({
       title: 'Checked in at 08:05',
@@ -111,16 +124,23 @@ describe('scan result mapping', () => {
   });
 
   it('maps check-out, duplicate and already_done', () => {
-    const base = { date: '2026-12-29', check_in: '2026-12-29T08:05:00', check_out: '2026-12-29T15:10:00', status: 'present', location_flag: null, distance_meters: null };
-    expect(scanResultCopy(parseScanQrResult({ action: 'check_out', attendance: base }), fmt).title).toBe(
-      'Checked out at 15:10',
-    );
-    expect(scanResultCopy(parseScanQrResult({ action: 'duplicate', attendance: base }), fmt).title).toBe(
-      'Already marked',
-    );
-    expect(scanResultCopy(parseScanQrResult({ action: 'already_done', attendance: base }), fmt).title).toBe(
-      'Done for today',
-    );
+    const base = {
+      date: '2026-12-29',
+      check_in: '2026-12-29T08:05:00',
+      check_out: '2026-12-29T15:10:00',
+      status: 'present',
+      location_flag: null,
+      distance_meters: null,
+    };
+    expect(
+      scanResultCopy(parseScanQrResult({ action: 'check_out', attendance: base }), fmt).title,
+    ).toBe('Checked out at 15:10');
+    expect(
+      scanResultCopy(parseScanQrResult({ action: 'duplicate', attendance: base }), fmt).title,
+    ).toBe('Already marked');
+    expect(
+      scanResultCopy(parseScanQrResult({ action: 'already_done', attendance: base }), fmt).title,
+    ).toBe('Done for today');
     // Unknown action fails safe, never as a fresh check-in.
     expect(parseScanQrResult({ action: 'weird' }).action).toBe('duplicate');
   });
@@ -155,7 +175,12 @@ describe('display countdown / refresh', () => {
   });
 
   it('counts down from fetch time without expires_at', () => {
-    const input = { expiresAt: null, fetchedAtMs, refreshAfterSeconds: 10, nowMs: fetchedAtMs + 9500 };
+    const input = {
+      expiresAt: null,
+      fetchedAtMs,
+      refreshAfterSeconds: 10,
+      nowMs: fetchedAtMs + 9500,
+    };
     expect(displayCountdownSeconds(input)).toBe(1);
     expect(displayRefreshDue({ ...input, nowMs: fetchedAtMs + 10_001 })).toBe(true);
   });
@@ -196,9 +221,9 @@ describe('school location (hard geofence)', () => {
     expect(
       validateSchoolLocationInput({ latitude: '25.5941', longitude: '85.1376', radiusMeters: 200 }),
     ).toEqual({ ok: true, latitude: 25.5941, longitude: 85.1376, radiusMeters: 200 });
-    expect(
-      validateSchoolLocationInput({ latitude: '', longitude: '', radiusMeters: 200 }).ok,
-    ).toBe(false);
+    expect(validateSchoolLocationInput({ latitude: '', longitude: '', radiusMeters: 200 }).ok).toBe(
+      false,
+    );
     expect(
       validateSchoolLocationInput({ latitude: '91', longitude: '85', radiusMeters: 200 }).ok,
     ).toBe(false);
@@ -219,5 +244,67 @@ describe('school location (hard geofence)', () => {
       'Ask Admin or Principal to set school location',
     );
     expect(scanGeofenceErrorCopy(null, 'QR expired')).toBeNull();
+  });
+});
+
+describe('display QR gate (school location first)', () => {
+  it('unset location shows setup, never the QR', () => {
+    expect(resolveDisplayQrGate({ locationConfigured: false })).toBe('setup');
+    expect(
+      resolveDisplayQrGate({ locationConfigured: true, qrSchoolLocationConfigured: false }),
+    ).toBe('setup');
+  });
+
+  it('set location shows the QR', () => {
+    expect(resolveDisplayQrGate({ locationConfigured: true })).toBe('show_qr');
+    expect(
+      resolveDisplayQrGate({ locationConfigured: true, qrSchoolLocationConfigured: true }),
+    ).toBe('show_qr');
+    expect(
+      resolveDisplayQrGate({ locationConfigured: true, qrSchoolLocationConfigured: null }),
+    ).toBe('show_qr');
+  });
+
+  it('SCHOOL_LOCATION_NOT_SET error shows setup, even if location looked set', () => {
+    expect(
+      resolveDisplayQrGate({
+        locationConfigured: true,
+        backendCode: 'SCHOOL_LOCATION_NOT_SET',
+      }),
+    ).toBe('setup');
+    expect(
+      resolveDisplayQrGate({
+        locationConfigured: null,
+        errorMessage: 'error: SCHOOL_LOCATION_NOT_SET',
+      }),
+    ).toBe('setup');
+    expect(isSchoolLocationNotSetCode('SCHOOL_LOCATION_NOT_SET', null)).toBe(true);
+    expect(isSchoolLocationNotSetCode(null, 'School location is not set yet')).toBe(false);
+    expect(isSchoolLocationNotSetCode('OUTSIDE_SCHOOL_LOCATION', null)).toBe(false);
+  });
+
+  it('unknown location state is still checking, never a QR', () => {
+    expect(resolveDisplayQrGate({ locationConfigured: null })).toBe('checking');
+    expect(resolveDisplayQrGate({ locationConfigured: undefined })).toBe('checking');
+  });
+
+  it('summarises the saved location under the QR', () => {
+    expect(
+      schoolLocationSummary({
+        latitude: 25.5941,
+        longitude: 85.1376,
+        radiusMeters: 200,
+        configured: true,
+      }),
+    ).toBe('25.594100, 85.137600 · within 200 m');
+    expect(
+      schoolLocationSummary({
+        latitude: null,
+        longitude: null,
+        radiusMeters: 200,
+        configured: false,
+      }),
+    ).toBeNull();
+    expect(schoolLocationSummary(null)).toBeNull();
   });
 });

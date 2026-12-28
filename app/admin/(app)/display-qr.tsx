@@ -7,7 +7,7 @@ import { ThemeProvider as StaffThemeProvider } from '@staff/theme';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Screen } from '@teacher/components/ui/screen';
 
-/** Display Attendance QR: Principal/Admin shows the changing QR for staff. */
+/** Display Attendance QR: school location first, then the changing QR for staff. */
 export default function AdminDisplayQrScreen() {
   const router = useRouter();
   const back = () =>
@@ -17,7 +17,7 @@ export default function AdminDisplayQrScreen() {
       <View style={{ paddingHorizontal: 24, paddingTop: 16 }}>
         <AppHeader
           title="Display Attendance QR"
-          subtitle="Staff scan this QR. It changes every 10 seconds."
+          subtitle="Set school location first. Then staff scan the QR."
           onBack={back}
         />
       </View>

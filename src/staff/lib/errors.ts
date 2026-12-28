@@ -1,5 +1,5 @@
 import { ApiError } from '@staff/api/client';
-import { scanGeofenceErrorCopy } from '@staff/lib/attendance-qr';
+import { isSchoolLocationNotSetCode, scanGeofenceErrorCopy } from '@staff/lib/attendance-qr';
 
 /** Message for the person. Backend text is shown only for 4xx answers, which are written for people. */
 export const friendlyError = (error: unknown, fallback = 'Something went wrong. Please try again.'): string => {
@@ -14,3 +14,11 @@ export const friendlyError = (error: unknown, fallback = 'Something went wrong. 
 };
 
 export const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
+
+/** True when the backend blocked display/scan because school location is not set. */
+export const isSchoolLocationNotSet = (error: unknown): boolean =>
+  error instanceof ApiError
+    ? isSchoolLocationNotSetCode(error.backendCode, error.message)
+    : error instanceof Error
+      ? isSchoolLocationNotSetCode(null, error.message)
+      : false;

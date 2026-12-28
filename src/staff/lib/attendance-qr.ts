@@ -391,7 +391,8 @@ export function validateSchoolLocationInput(input: {
   if (latitude === null || longitude === null) {
     return {
       ok: false,
-      error: 'Set the school point first. Tap the map, use current location, or enter latitude and longitude.',
+      error:
+        'Set the school point first. Tap the map, use current location, or enter latitude and longitude.',
     };
   }
   if (latitude < -90 || latitude > 90) {
@@ -420,9 +421,7 @@ export function validateSchoolLocationInput(input: {
 
 /** Backend scan error codes for the hard geofence. */
 export type GeofenceErrorCode =
-  | 'LOCATION_REQUIRED'
-  | 'SCHOOL_LOCATION_NOT_SET'
-  | 'OUTSIDE_SCHOOL_LOCATION';
+  'LOCATION_REQUIRED' | 'SCHOOL_LOCATION_NOT_SET' | 'OUTSIDE_SCHOOL_LOCATION';
 
 const GEOFENCE_CODES: readonly GeofenceErrorCode[] = [
   'LOCATION_REQUIRED',
@@ -466,4 +465,44 @@ export function scanGeofenceErrorCopy(
       return `You are outside school location${distance}. Attendance not marked.`;
     }
   }
+}
+
+/** True only for the backend SCHOOL_LOCATION_NOT_SET block. */
+export function isSchoolLocationNotSetCode(
+  backendCode: string | null | undefined,
+  message: string | null | undefined,
+): boolean {
+  return geofenceErrorCode(backendCode, message) === 'SCHOOL_LOCATION_NOT_SET';
+}
+
+export type DisplayQrGate = 'setup' | 'show_qr' | 'checking';
+
+/**
+ * Display QR gate (fail closed): the QR is shown only after the saved
+ * school location is confirmed. Unset location, a display-qr payload
+ * saying location is not configured, or a SCHOOL_LOCATION_NOT_SET error
+ * all mean setup first — no QR, token, or countdown. Unknown state is
+ * still checking, never a QR on guesswork.
+ */
+export function resolveDisplayQrGate(input: {
+  locationConfigured: boolean | null | undefined;
+  qrSchoolLocationConfigured?: boolean | null;
+  backendCode?: string | null;
+  errorMessage?: string | null;
+}): DisplayQrGate {
+  if (isSchoolLocationNotSetCode(input.backendCode, input.errorMessage)) return 'setup';
+  if (input.locationConfigured === false || input.qrSchoolLocationConfigured === false) {
+    return 'setup';
+  }
+  if (input.locationConfigured === true) return 'show_qr';
+  return 'checking';
+}
+
+/** Short saved-location line shown under the QR. Null when not set. */
+export function schoolLocationSummary(location: SchoolLocation | null | undefined): string | null {
+  if (!location?.configured) return null;
+  if (location.latitude !== null && location.longitude !== null) {
+    return `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)} · within ${location.radiusMeters} m`;
+  }
+  return `Within ${location.radiusMeters} m`;
 }
