@@ -112,6 +112,7 @@ type ScanOutcome =
   | { kind: 'error'; message: string; expired: boolean };
 
 function ScanPanel() {
+  const { colors } = useTheme();
   const attendance = useMyAttendance();
   const [permission, requestPermission] = useCameraPermissions();
   const [manual, setManual] = useState(false);
@@ -249,6 +250,16 @@ function ScanPanel() {
           ? 'You are checked in. Scan the Principal QR again when you leave.'
           : 'Scan the QR on the Principal screen. It changes every 10 seconds.'}
       </AppText>
+      <Card style={{ gap: 4 }}>
+        <Row style={{ gap: 8 }}>
+          <Ionicons name="location-outline" size={18} color={colors.accent} />
+          <AppText variant="caption" style={{ flex: 1, lineHeight: 18 }}>
+            Your location is checked when you scan, to confirm you are at school. Please allow
+            location for accurate attendance. If location is off, attendance may be marked with a
+            location note.
+          </AppText>
+        </Row>
+      </Card>
       {outcome?.kind === 'error' ? <ErrorBanner message={outcome.message} /> : null}
       {busy ? (
         <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
