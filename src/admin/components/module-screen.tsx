@@ -19,6 +19,12 @@ import {
 import type { AdminAction, AdminModule } from '@admin/modules';
 import { humanizeValue, rowTitle } from '@admin/format';
 import { ADMIN_PATHS } from '@admin/navigation';
+import {
+  buildStaffCreateBody,
+  staffJobById,
+  STAFF_JOBS,
+  SUPPORT_STAFF_DESIGNATIONS,
+} from '@admin/staff-jobs';
 import { usePreviewStore } from '@admin/preview-store';
 import { AppHeader } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
@@ -56,6 +62,9 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [staffJobId, setStaffJobId] = useState('teacher');
+  const [supportDesignation, setSupportDesignation] = useState<string>('Helper');
+  const [createLogin, setCreateLogin] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const previewActive = usePreviewStore((state) => state.preview !== null);
 
@@ -113,6 +122,18 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
 
   const createMutation = useMutation({
     mutationFn: async () => {
+      if (module.key === 'staff') {
+        return postRecord(module.createPath ?? '', buildStaffCreateBody({
+          fullName: form.full_name ?? '',
+          phone: form.phone ?? '',
+          email: form.email ?? '',
+          jobId: staffJobId,
+          supportDesignation,
+          vehicleRoute: form.assigned_area ?? '',
+          monthlySalary: form.monthly_salary ?? '',
+          createLogin,
+        }));
+      }
       const body: Record<string, unknown> = {};
       for (const field of module.createFields ?? []) {
         const raw = (form[field.key] ?? '').trim();
@@ -194,7 +215,44 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
       {showCreate && module.createPath && !previewActive ? (
         <Card style={styles.createCard}>
           <Text variant="title">{module.createLabel ?? 'Add'}</Text>
-          {(module.createFields ?? []).map((field) => (
+          {module.key === 'staff' ? (
+            <>
+              <Input label="Full name *" value={form.full_name ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, full_name: text }))} placeholder="Raju Kumar" autoCapitalize="words" />
+              <Input label="Mobile" value={form.phone ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, phone: text }))} placeholder="9876543210" keyboardType="phone-pad" />
+              <Input label="Email" value={form.email ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, email: text }))} placeholder="email@example.com" keyboardType="email-address" autoCapitalize="none" />
+              <Text variant="label">Job</Text>
+              <View style={styles.chipRow}>
+                {STAFF_JOBS.map((job) => (
+                  <Pressable key={job.id} accessibilityRole="button" accessibilityLabel={job.label} accessibilityState={{ selected: staffJobId === job.id }} onPress={() => setStaffJobId(job.id)} style={[styles.chip, staffJobId === job.id && { backgroundColor: colors.accent }]}>
+                    <Text variant="label" style={staffJobId === job.id ? { color: colors.onAccent } : undefined}>{job.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text variant="caption">
+                {`Auto set: ${staffJobById(staffJobId).category} · ${staffJobById(staffJobId).department} · Access: ${staffJobById(staffJobId).accessSummary}`}
+              </Text>
+              {staffJobId === 'support_staff' ? (
+                <>
+                  <Text variant="label">Designation</Text>
+                  <View style={styles.chipRow}>
+                    {SUPPORT_STAFF_DESIGNATIONS.map((name) => (
+                      <Pressable key={name} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: supportDesignation === name }} onPress={() => setSupportDesignation(name)} style={[styles.chip, supportDesignation === name && { backgroundColor: colors.accent }]}>
+                        <Text variant="label" style={supportDesignation === name ? { color: colors.onAccent } : undefined}>{name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+              {staffJobById(staffJobId).needsVehicleRoute ? (
+                <Input label="Vehicle / Route" value={form.assigned_area ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, assigned_area: text }))} placeholder="e.g. Bus 3 · Route A" autoCapitalize="words" />
+              ) : null}
+              <Input label="Monthly salary" value={form.monthly_salary ?? ''} onChangeText={(text) => setForm((prev) => ({ ...prev, monthly_salary: text }))} placeholder="e.g. 15000" keyboardType="numeric" />
+              <Pressable accessibilityRole="checkbox" accessibilityLabel="Create login" accessibilityState={{ checked: createLogin }} onPress={() => setCreateLogin((value) => !value)} style={styles.chip}>
+                <Text variant="label">{createLogin ? '✓ Create login — invite by email' : 'Create login — invite by email'}</Text>
+              </Pressable>
+              <Text variant="caption">They set their own password. Access follows the job.</Text>
+            </>
+          ) : (module.createFields ?? []).map((field) => (
             <Input
               key={field.key}
               label={field.required ? `${field.label} *` : field.label}
@@ -364,6 +422,15 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
 const createStyles = ({ colors }: Theme) =>
   StyleSheet.create({
     createCard: { marginTop: spacing.lg, gap: spacing.md },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    chip: {
+      borderRadius: 999,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.card,
+    },
     list: { marginTop: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
     rowCard: { gap: spacing.sm },
     rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
