@@ -20,9 +20,58 @@ export interface PreviewMenuItem {
 export interface PreviewTarget {
   kind: PreviewKind;
   label: string;
-  /** Permission payload for custom roles, in any shape /auth/me may send. */
+  /** Permission payload for custom roles, in any shape /roles may send. */
   permissions?: unknown;
+  /** Backend RBAC details: [{ module, actions, scope }]. */
+  permissionDetails?: unknown;
+  /** Backend module levels: { finance: 'view' | 'manage' | 'off' }. */
+  moduleLevels?: unknown;
   roleCode?: string;
+}
+
+const FULL_ACCESS_ROLE_CODES = new Set(['admin', 'super_admin', 'institution_admin']);
+
+/** Action keys from permission_details / module_levels payloads. */
+export function actionKeysFromRolePayload(target: PreviewTarget): string[] {
+  const keys: string[] = [];
+  if (Array.isArray(target.permissionDetails)) {
+    for (const entry of target.permissionDetails) {
+      if (entry === null || typeof entry !== 'object') continue;
+      const record = entry as Record<string, unknown>;
+      const moduleId = typeof record.module === 'string' ? record.module : '';
+      const actions = Array.isArray(record.actions) ? record.actions : [];
+      for (const action of actions) {
+        if (moduleId && typeof action === 'string') keys.push(`${moduleId}.${action}`);
+      }
+    }
+  }
+  if (
+    target.moduleLevels !== null &&
+    typeof target.moduleLevels === 'object' &&
+    !Array.isArray(target.moduleLevels)
+  ) {
+    for (const [moduleId, level] of Object.entries(target.moduleLevels as Record<string, unknown>)) {
+      const value = typeof level === 'string' ? level.toLowerCase() : '';
+      if (value === 'view') keys.push(`${moduleId}.view`);
+      else if (value && value !== 'off') keys.push(`${moduleId}.manage`);
+    }
+  }
+  return keys;
+}
+
+function isFullAccessTarget(target: PreviewTarget): boolean {
+  const code = (target.roleCode ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (FULL_ACCESS_ROLE_CODES.has(code)) return true;
+  const label = target.label.trim().toLowerCase();
+  if (label === 'institution admin' || label === 'admin' || label === 'super admin') return true;
+  const raw = target.permissions;
+  if (raw === '*' || raw === 'all') return true;
+  if (Array.isArray(raw) && raw.some((entry) => entry === '*' || entry === 'all')) return true;
+  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    if (record['*'] || record.all === true || record.all === 'full') return true;
+  }
+  return false;
 }
 
 export const PREVIEW_TARGETS: readonly PreviewTarget[] = [
@@ -220,8 +269,23 @@ const SUPPORT_MENU: readonly PreviewMenuItem[] = [
 ];
 
 /** Menu a custom/office role sees: the admin registry filtered by its permissions. */
-export function customPreviewMenu(permissions: unknown): PreviewMenuItem[] {
-  const set = permissionSetOf({ effective_permissions: permissions } as AuthLike);
+export function customPreviewMenu(
+  permissions: unknown,
+  target?: PreviewTarget,
+): PreviewMenuItem[] {
+  if (target && isFullAccessTarget(target)) {
+    return ADMIN_MODULES.map((entry) => ({
+      key: entry.key,
+      label: entry.title,
+      subtitle: entry.subtitle,
+      icon: entry.icon,
+      group: entry.group,
+    }));
+  }
+  const extraKeys = target ? actionKeysFromRolePayload(target) : [];
+  const set = permissionSetOf({
+    effective_permissions: [permissions, ...extraKeys],
+  } as AuthLike);
   return ADMIN_MODULES.filter((entry) => permissionSetAllows(set, entry.permission)).map(
     (entry) => ({
       key: entry.key,
@@ -244,7 +308,7 @@ export function previewMenuFor(target: PreviewTarget): PreviewMenuItem[] {
     case 'support':
       return [...SUPPORT_MENU];
     case 'custom':
-      return customPreviewMenu(target.permissions);
+      return customPreviewMenu(target.permissions, target);
   }
 }
 

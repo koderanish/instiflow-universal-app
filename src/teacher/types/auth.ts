@@ -56,6 +56,8 @@ export interface AuthUser {
   roles: string[];
   /** May be string[], {key,scope,effect}[] or an object map — see @shared/auth/permissions. */
   effective_permissions?: unknown;
+  /** Central RBAC: { action_permissions, scopes, channel, enabled_modules }. */
+  effective_access?: unknown;
   permissions?: unknown;
   /** 'mobile' | 'web' | 'both' style access channel, when the backend sends it. */
   channel?: string | null;

@@ -47,11 +47,17 @@ export default function AdminAdmissionScreen() {
   const classes = useQuery({
     queryKey: ['admin', 'admission', 'classes'],
     queryFn: () => fetchRows('/classes', { limit: 100 }),
+    // One quick retry, then a clear error with a Try again button —
+    // never an endless "Loading classes…" on a slow backend.
+    retry: 1,
+    staleTime: 60_000,
   });
   const sections = useQuery({
     queryKey: ['admin', 'admission', 'sections', classId],
-    queryFn: () => fetchRows('/sections', { class_id: classId ?? undefined, limit: 100 }),
+    queryFn: () =>
+      fetchRows(`/classes/${encodeURIComponent(classId ?? '')}/sections`, { limit: 100 }),
     enabled: !!classId,
+    retry: 1,
   });
   const feePreview = useQuery({
     queryKey: ['admin', 'admission', 'fee-preview', classId, sectionId, mobile, dob],
@@ -249,9 +255,25 @@ export default function AdminAdmissionScreen() {
         <Text variant="title">3. Class & section</Text>
         {classes.isPending ? <Text variant="caption">Loading classes…</Text> : null}
         {classes.isError ? (
-          <Text variant="caption" color="danger">
-            Classes could not load. Pull back and try again.
-          </Text>
+          <>
+            <Text variant="caption" color="danger">
+              Classes could not load. {adminErrorMessage(classes.error)}
+            </Text>
+            <Button
+              label="Try again"
+              variant="secondary"
+              loading={classes.isRefetching}
+              onPress={() => void classes.refetch()}
+            />
+          </>
+        ) : null}
+        {!classes.isPending && !classes.isError && (classes.data ?? []).length === 0 ? (
+          <>
+            <Text variant="caption">
+              No classes yet. Add a class on the web panel first, then admit.
+            </Text>
+            <Button label="Try again" variant="secondary" onPress={() => void classes.refetch()} />
+          </>
         ) : null}
         <View style={styles.chips}>
           {(classes.data ?? []).map((row) => {
@@ -261,7 +283,7 @@ export default function AdminAdmissionScreen() {
               <Pressable
                 key={id}
                 accessibilityRole="button"
-                accessibilityLabel={pickText(row, ['name']) ?? 'Class'}
+                accessibilityLabel={pickText(row, ['name', 'class_name']) ?? 'Class'}
                 onPress={() => {
                   setClassId(id);
                   setSectionId(null);
@@ -271,13 +293,27 @@ export default function AdminAdmissionScreen() {
                   { backgroundColor: classId === id ? colors.accentTint : colors.card },
                 ]}
               >
-                <Text variant="label">{pickText(row, ['name']) ?? `Class ${id}`}</Text>
+                <Text variant="label">{pickText(row, ['name', 'class_name']) ?? `Class ${id}`}</Text>
               </Pressable>
             );
           })}
         </View>
         {classId ? (
-          sectionRows.length > 0 ? (
+          sections.isPending && sectionRows.length === 0 ? (
+            <Text variant="caption">Loading sections…</Text>
+          ) : sections.isError && sectionRows.length === 0 ? (
+            <>
+              <Text variant="caption" color="danger">
+                Sections could not load. {adminErrorMessage(sections.error)}
+              </Text>
+              <Button
+                label="Try again"
+                variant="secondary"
+                loading={sections.isRefetching}
+                onPress={() => void sections.refetch()}
+              />
+            </>
+          ) : sectionRows.length > 0 ? (
             <View style={styles.chips}>
               {sectionRows.map((row) => {
                 const id = pickText(row, ['id']);
@@ -286,14 +322,14 @@ export default function AdminAdmissionScreen() {
                   <Pressable
                     key={id}
                     accessibilityRole="button"
-                    accessibilityLabel={`Section ${pickText(row, ['name']) ?? id}`}
+                    accessibilityLabel={`Section ${pickText(row, ['name', 'section_name']) ?? id}`}
                     onPress={() => setSectionId(id)}
                     style={[
                       styles.chip,
                       { backgroundColor: sectionId === id ? colors.accentTint : colors.card },
                     ]}
                   >
-                    <Text variant="label">Section {pickText(row, ['name']) ?? id}</Text>
+                    <Text variant="label">Section {pickText(row, ['name', 'section_name']) ?? id}</Text>
                   </Pressable>
                 );
               })}

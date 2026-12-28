@@ -19,6 +19,7 @@ export interface AuthLike {
   role?: unknown;
   primary_role?: unknown;
   effective_permissions?: unknown;
+  effective_access?: unknown;
   permissions?: unknown;
   permission_keys?: unknown;
   channel?: unknown;
@@ -33,7 +34,7 @@ export interface AuthLike {
   institution_id?: number | string | null;
 }
 
-export const ADMIN_ROLE_CODES: readonly string[] = ['admin', 'super_admin'];
+export const ADMIN_ROLE_CODES: readonly string[] = ['admin', 'super_admin', 'institution_admin'];
 
 /** Normalize a role/permission code: ' Bus Attendant ' -> 'bus_attendant'. */
 export function normalizeCode(value: unknown): string {
@@ -144,7 +145,9 @@ function collectPermissions(
 
   if (Array.isArray(input)) {
     for (const entry of input) {
-      if (typeof entry === 'string') {
+      if (Array.isArray(entry)) {
+        collectPermissions(entry, allow, deny, depth + 1);
+      } else if (typeof entry === 'string') {
         collectPermissions(entry, allow, deny, depth + 1);
       } else if (entry !== null && typeof entry === 'object') {
         const record = entry as Record<string, unknown>;
@@ -196,6 +199,16 @@ export function permissionSetOf(user: AuthLike | null | undefined): PermissionSe
   const deny = new Set<string>();
   if (!user) return { allow, deny };
   collectPermissions(user.effective_permissions, allow, deny, 0);
+  // Backend RBAC engine: action keys (students.view, finance.edit, ...)
+  // live under effective_access.action_permissions. Deny overrides are
+  // already applied server-side there; legacy deny words still win here.
+  if (user.effective_access !== null && typeof user.effective_access === 'object') {
+    const access = user.effective_access as Record<string, unknown>;
+    collectPermissions(access.action_permissions, allow, deny, 0);
+    collectPermissions(access.permissions, allow, deny, 0);
+    collectPermissions(access.denied_action_keys, deny, deny, 0);
+    collectPermissions(access.deniedActionKeys, deny, deny, 0);
+  }
   collectPermissions(user.permissions, allow, deny, 0);
   collectPermissions(user.permission_keys, allow, deny, 0);
   return { allow, deny };
@@ -277,6 +290,14 @@ const MODULE_ALIASES: Record<string, string> = {
   academic: 'academics',
   report: 'reports',
   salary: 'payroll',
+  fee_management: 'finance',
+  fees_management: 'finance',
+  student_academic: 'students',
+  students_academic: 'students',
+  daily_academic: 'academics',
+  operations_communication: 'communication',
+  staff_payroll: 'staff',
+  reports_advanced: 'reports',
 };
 
 export function normalizeModuleKey(value: unknown): string {
@@ -295,7 +316,12 @@ export function enabledModulesOf(user: AuthLike | null | undefined): ReadonlySet
     user.institution !== null && typeof user.institution === 'object'
       ? (user.institution as Record<string, unknown>)
       : {};
+  const access =
+    user.effective_access !== null && typeof user.effective_access === 'object'
+      ? (user.effective_access as Record<string, unknown>)
+      : {};
   const sources = [
+    access.enabled_modules,
     user.enabled_modules,
     user.module_entitlements,
     user.modules,
@@ -338,10 +364,20 @@ export function enabledModulesOf(user: AuthLike | null | undefined): ReadonlySet
 /** Permission + bought-module gate for one menu entry / deep link. */
 export function canAccessModule(
   user: AuthLike | null | undefined,
-  module: { key: string; group?: string; permission: string },
+  module: {
+    key: string;
+    group?: string;
+    permission: string;
+    permissionAlternatives?: readonly string[];
+  },
 ): boolean {
   if (!user) return false;
-  if (!hasPermission(user, module.permission)) return false;
+  if (
+    !hasPermission(user, module.permission) &&
+    !(module.permissionAlternatives ?? []).some((key) => hasPermission(user, key))
+  ) {
+    return false;
+  }
   if (hasAdminRole(user)) return true;
   const enabled = enabledModulesOf(user);
   if (enabled === null) return true;

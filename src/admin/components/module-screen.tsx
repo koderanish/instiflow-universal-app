@@ -50,11 +50,15 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   const query = useQuery({
     queryKey: ['admin', module.key, module.searchParam ? search.trim() : ''],
     queryFn: () =>
-      fetchRows(module.listPath ?? '', {
-        ...(module.fixedQuery ?? {}),
-        ...(module.searchParam && search.trim() ? { [module.searchParam]: search.trim() } : {}),
-        limit: 100,
-      }),
+      fetchRows(
+        module.listPath ?? '',
+        {
+          ...(module.fixedQuery ?? {}),
+          ...(module.searchParam && search.trim() ? { [module.searchParam]: search.trim() } : {}),
+          limit: 100,
+        },
+        module.rowsKey,
+      ),
     enabled: !!module.listPath,
   });
 
@@ -212,7 +216,14 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
                   onPress={() => {
                     const id = pickText(row, ['id']);
                     if (module.rowHref && id) {
-                      router.push(module.rowHref.replace(':id', encodeURIComponent(id)) as Href);
+                      router.push(
+                        module.rowHref.includes('[id]')
+                          ? ({
+                              pathname: module.rowHref,
+                              params: { id },
+                            } as Href)
+                          : (module.rowHref.replace(':id', encodeURIComponent(id)) as Href),
+                      );
                     } else if (module.detailPath && id) {
                       setOpenId((prev) => (prev === id ? null : id));
                     }

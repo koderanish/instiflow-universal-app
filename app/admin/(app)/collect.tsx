@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
   adminErrorMessage,
+  fetchObject,
   fetchRows,
   formatMoney,
   pickNumber,
@@ -50,24 +51,35 @@ export default function AdminCollectScreen() {
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<AdminRecord | null>(null);
 
+  // Canonical dues (fee-engine + legacy, balance > 0): the same source
+  // behind the dashboard pending total, so Collect can never say
+  // "all clear" while the dashboard shows money pending.
   const fees = useQuery({
     queryKey: ['admin', 'collect', 'pending', search.trim()],
     queryFn: () =>
-      fetchRows('/fees', {
+      fetchRows('/fee-engine/dues', {
         status: 'pending',
         ...(search.trim() ? { search: search.trim() } : {}),
-        limit: 100,
       }),
   });
+  const dashboard = useQuery({
+    queryKey: ['admin', 'dashboard'],
+    queryFn: () => fetchObject('/dashboard'),
+  });
+  const dashboardPending = (() => {
+    const feesObj =
+      typeof dashboard.data?.fees === 'object' && dashboard.data.fees !== null
+        ? (dashboard.data.fees as AdminRecord)
+        : {};
+    return pickNumber(feesObj, ['total_pending']);
+  })();
 
   const rows = useMemo(() => fees.data ?? [], [fees.data]);
-  const balance = selected ? pickNumber(selected, ['balance', 'due_amount', 'amount']) : null;
+  const balance = selected ? pickNumber(selected, ['balance', 'total_outstanding', 'due_amount']) : null;
 
   const collect = useMutation({
     mutationFn: async () => {
       if (!selected) throw new Error('Choose a student fee first.');
-      const feeId = pickText(selected, ['id']);
-      if (!feeId) throw new Error('This fee record has no id.');
       const value = Number(amount);
       if (!Number.isFinite(value) || value <= 0) throw new Error('Enter a valid amount.');
       if (balance !== null && value > balance) {
@@ -76,19 +88,51 @@ export default function AdminCollectScreen() {
       if (method !== 'cash' && !reference.trim()) {
         throw new Error('Enter the payment reference for non-cash payment.');
       }
-      return postRecord(`/fees/${encodeURIComponent(feeId)}/payments`, {
-        amount: value,
-        method,
-        paid_at: todayIST(),
-        ...(reference.trim() ? { reference: reference.trim() } : {}),
-      });
+      const items = Array.isArray(selected.items)
+        ? selected.items.filter(
+            (item): item is AdminRecord =>
+              item !== null && typeof item === 'object' && !Array.isArray(item),
+          )
+        : [];
+      const scheduleIds = items
+        .map((item) => pickNumber(item, ['id', 'schedule_id']))
+        .filter((id): id is number => id !== null && id > 0);
+      const studentId = pickNumber(selected, ['student_id', 'id']);
+      if (scheduleIds.length > 0 && studentId) {
+        return postRecord(`/fee-engine/students/${studentId}/payments`, {
+          amount: value,
+          method,
+          payment_date: todayIST(),
+          schedule_ids: scheduleIds,
+          ...(reference.trim() ? { reference: reference.trim() } : {}),
+        });
+      }
+      // Legacy fee row (no schedule): pay the oldest legacy fee item.
+      const legacyFeeId = items.length > 0 ? pickNumber(items[0] ?? {}, ['invoice_id']) : null;
+      if (legacyFeeId) {
+        const legacyBalance = pickNumber(items[0] ?? {}, ['balance', 'due']);
+        if (legacyBalance !== null && value > legacyBalance) {
+          throw new Error(
+            `This fee item balance is ${formatMoney(legacyBalance)}. Collect that first, then the next item.`,
+          );
+        }
+        return postRecord(`/fees/${legacyFeeId}/payments`, {
+          amount: value,
+          method,
+          paid_at: todayIST(),
+          ...(reference.trim() ? { reference: reference.trim() } : {}),
+        });
+      }
+      throw new Error('This fee record cannot be collected from the app. Use the web panel.');
     },
     onSuccess: async (result) => {
       setError(null);
       const receiptObject =
         typeof result.receipt === 'object' && result.receipt !== null
           ? (result.receipt as AdminRecord)
-          : result;
+          : typeof result.payment === 'object' && result.payment !== null
+            ? { ...(result.payment as AdminRecord), receipt_no: result.receiptNo }
+            : result;
       setReceipt(receiptObject);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'collect'] });
       await queryClient.invalidateQueries({ queryKey: ['admin', 'dues'] });
@@ -110,11 +154,17 @@ export default function AdminCollectScreen() {
             {pickText(receipt, ['student_name']) ?? pickText(selected ?? {}, ['student_name']) ?? ''}
           </Text>
           <Text variant="label">
-            Paid: {formatMoney(pickNumber(receipt, ['amount', 'amount_paid']))}
+            Paid: {formatMoney(pickNumber(receipt, ['amount', 'amount_paid']) ?? Number(amount))}
           </Text>
-          <Text variant="caption">
-            Balance left: {formatMoney(pickNumber(receipt, ['balance_after', 'balanceAfter']))}
-          </Text>
+          {pickNumber(receipt, ['balance_after', 'balanceAfter']) !== null ? (
+            <Text variant="caption">
+              Balance left: {formatMoney(pickNumber(receipt, ['balance_after', 'balanceAfter']))}
+            </Text>
+          ) : balance !== null ? (
+            <Text variant="caption">
+              Balance left: {formatMoney(Math.max(balance - Number(amount || 0), 0))}
+            </Text>
+          ) : null}
           <Button
             label="Done"
             fullWidth
@@ -146,7 +196,7 @@ export default function AdminCollectScreen() {
           </Text>
           <Text variant="caption">
             Balance: {formatMoney(balance)}
-            {pickText(selected, ['fee_type', 'fee_head']) ? ` · ${pickText(selected, ['fee_type', 'fee_head'])}` : ''}
+            {pickText(selected, ['class_name']) ? ` · ${pickText(selected, ['class_name'])}` : ''}
           </Text>
           <Input
             label="Amount"
@@ -195,11 +245,24 @@ export default function AdminCollectScreen() {
         ) : fees.isError ? (
           <ErrorState error={fees.error} onRetry={() => void fees.refetch()} />
         ) : rows.length === 0 ? (
-          <EmptyState title="All clear" message="No pending fees found." icon="checkmark-circle-outline" />
+          !search.trim() && dashboardPending !== null && dashboardPending > 0 ? (
+            <Card style={styles.card}>
+              <Text variant="label" numberOfLines={2}>
+                Pending fees could not load
+              </Text>
+              <Text variant="caption" numberOfLines={3}>
+                Dashboard shows {formatMoney(dashboardPending)} pending, but the dues list came
+                back empty. Pull down to try again.
+              </Text>
+              <Button label="Try again" variant="secondary" fullWidth onPress={() => void fees.refetch()} />
+            </Card>
+          ) : (
+            <EmptyState title="All clear" message="No pending fees found." icon="checkmark-circle-outline" />
+          )
         ) : (
           rows.map((row, index) => {
             const title = pickText(row, ['student_name', 'full_name', 'name']) ?? 'Student';
-            const rowBalance = pickNumber(row, ['balance', 'due_amount', 'amount']);
+            const rowBalance = pickNumber(row, ['balance', 'total_outstanding', 'due_amount']);
             return (
               <Pressable
                 key={pickText(row, ['id']) ?? `${title}-${index}`}
@@ -220,8 +283,9 @@ export default function AdminCollectScreen() {
                       {[
                         pickText(row, ['admission_no']),
                         pickText(row, ['class_name']),
-                        pickText(row, ['fee_type', 'fee_head']),
-                        pickText(row, ['due_date']),
+                        pickText(row, ['section']),
+                        pickText(row, ['due_date', 'earliest_due']),
+                        pickText(row, ['status']),
                       ]
                         .filter(Boolean)
                         .join(' · ')}

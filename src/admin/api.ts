@@ -11,16 +11,59 @@ import { toUserFacingError } from '@teacher/utils/errors';
 
 export type AdminRecord = Record<string, unknown>;
 
-export function extractRows(payload: unknown): AdminRecord[] {
+const ROW_ARRAY_KEYS = [
+  // Specific collections first: an aggregate payload must never shadow the
+  // per-student dues list it also carries.
+  'pendingDues',
+  'pending_dues',
+  'feeCollection',
+  'recentActivity',
+  'rows',
+  'items',
+  'results',
+  'records',
+  'list',
+  'classes',
+  'sections',
+  'students',
+  'parents',
+  'guardians',
+  'employees',
+  'staff',
+  'fees',
+  'receipts',
+  'invoices',
+  'dues',
+  'conversations',
+  'notices',
+  'subjects',
+  'slots',
+  'logs',
+  'roles',
+] as const;
+
+export function extractRows(payload: unknown, rowsKey?: string): AdminRecord[] {
   if (Array.isArray(payload)) return payload.filter(isRecord);
   if (!isRecord(payload)) return [];
-  for (const key of ['rows', 'items', 'results', 'records', 'list', 'pendingDues', 'pending_dues', 'recentActivity']) {
+  if (rowsKey) {
+    const value = payload[rowsKey];
+    if (Array.isArray(value)) return value.filter(isRecord);
+    const data = payload.data;
+    if (isRecord(data)) return extractRows(data, rowsKey);
+    return [];
+  }
+  for (const key of ROW_ARRAY_KEYS) {
     const value = payload[key];
     if (Array.isArray(value)) return value.filter(isRecord);
   }
   const data = payload.data;
   if (Array.isArray(data)) return data.filter(isRecord);
   if (isRecord(data)) return extractRows(data);
+  // Last resort: the first array-of-records value, so a new named
+  // collection from the backend is a list, not a silent empty screen.
+  for (const value of Object.values(payload)) {
+    if (Array.isArray(value) && value.some(isRecord)) return value.filter(isRecord);
+  }
   return [];
 }
 
@@ -52,13 +95,14 @@ export function pickNumber(row: AdminRecord, keys: readonly string[]): number | 
 export async function fetchRows(
   path: string,
   query?: Record<string, string | number | undefined>,
+  rowsKey?: string,
 ): Promise<AdminRecord[]> {
   const clean: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== '') clean[key] = value;
   }
   const payload = await apiClient.get<unknown>(path, clean);
-  return extractRows(payload);
+  return extractRows(payload, rowsKey);
 }
 
 export async function fetchObject(path: string): Promise<AdminRecord> {
@@ -124,57 +168,44 @@ export interface DetailLine {
   value: string;
 }
 
-const DETAIL_SKIP_KEYS = new Set([
-  'id',
-  'institution_id',
-  'user_id',
-  'student_id',
-  'parent_id',
-  'guardian_id',
-  'class_id',
-  'section_id',
-  'academic_year_id',
-  'deleted_at',
-  'custom_fields',
-  'photo_url',
-  'profile_photo',
-  'degradedSections',
-  'invoice_count',
-  'has_fee_structure',
-  'has_overdue_invoice',
-  'att_present',
-  'att_absent',
-  'att_late',
-  'att_leave',
-  'att_marked_days',
-  'attendance_marked_days',
-  'fee_status',
-]);
-
-const DETAIL_PREFERRED_KEYS = [
-  'full_name',
-  'admission_no',
-  'class_name',
-  'section_name',
-  'roll_number',
-  'status',
-  'gender',
-  'date_of_birth',
-  'dob',
-  'enrollment_no',
-  'guardian_name',
-  'guardian_relation',
-  'parent_phone',
-  'phone',
-  'mobile',
-  'email',
-  'fee_status_label',
-  'fees_pending',
-  'combined_dues',
-  'attendance_percent',
-  'enrollment_date',
-  'previous_school',
-  'address',
+/**
+ * Clean profile lines only: an allowlist with human labels. Raw backend
+ * columns (student_id, class_section_id, guardian_user_id, timestamps,
+ * flags) must never reach a phone screen, whatever the endpoint returns.
+ */
+const DETAIL_FIELDS: readonly (readonly [string, string])[] = [
+  ['full_name', 'Name'],
+  ['name', 'Name'],
+  ['admission_no', 'Admission No'],
+  ['class_name', 'Class'],
+  ['section_name', 'Section'],
+  ['section', 'Section'],
+  ['roll_number', 'Roll No'],
+  ['status', 'Status'],
+  ['gender', 'Gender'],
+  ['date_of_birth', 'Date of Birth'],
+  ['dob', 'Date of Birth'],
+  ['enrollment_no', 'Enrollment No'],
+  ['guardian_name', 'Guardian'],
+  ['guardian_relation', 'Relation'],
+  ['relation', 'Relation'],
+  ['parent_phone', 'Parent Mobile'],
+  ['phone', 'Mobile'],
+  ['mobile', 'Mobile'],
+  ['email', 'Email'],
+  ['occupation', 'Occupation'],
+  ['designation', 'Designation'],
+  ['department', 'Department'],
+  ['employee_code', 'Staff Code'],
+  ['fee_status_label', 'Fees'],
+  ['fees_pending', 'Fees Pending'],
+  ['combined_dues', 'Fees Pending'],
+  ['attendance_percent', 'Attendance'],
+  ['enrollment_date', 'Admission Date'],
+  ['previous_school', 'Previous School'],
+  ['address', 'Address'],
+  ['room_name', 'Room'],
+  ['teacher_name', 'Class Teacher'],
 ];
 
 function detailLabel(key: string): string {
@@ -207,18 +238,20 @@ export function flattenDetailLines(detail: AdminRecord | undefined, limit = 18):
   const seen = new Set<string>();
 
   const addRecord = (record: AdminRecord) => {
-    const keys = [
-      ...DETAIL_PREFERRED_KEYS.filter((key) => key in record),
-      ...Object.keys(record).filter((key) => !DETAIL_PREFERRED_KEYS.includes(key)),
-    ];
-    for (const key of keys) {
-      if (lines.length >= limit || DETAIL_SKIP_KEYS.has(key)) continue;
+    for (const [key, label] of DETAIL_FIELDS) {
+      if (lines.length >= limit || seen.has(label)) continue;
       const value = detailValue(record[key]);
       if (value === null) continue;
-      const label = detailLabel(key);
-      if (seen.has(label)) continue;
       seen.add(label);
-      lines.push({ label, value });
+      lines.push({
+        label,
+        value:
+          key === 'fees_pending' || key === 'combined_dues'
+            ? formatMoney(Number(value))
+            : key === 'attendance_percent'
+              ? `${value}%`
+              : value,
+      });
     }
   };
 
@@ -233,7 +266,7 @@ export function flattenDetailLines(detail: AdminRecord | undefined, limit = 18):
     const nested = detail[key];
     if (isRecord(nested)) addRecord(nested);
   }
-  for (const key of ['guardians', 'siblings']) {
+  for (const key of ['guardians', 'siblings', 'children', 'linked_students', 'linkedStudents']) {
     const list = detail[key];
     if (Array.isArray(list) && list.length > 0 && isRecord(list[0])) {
       const first = list[0];

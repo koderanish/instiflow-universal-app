@@ -103,7 +103,12 @@ export function ModuleHub({
                   key={module.key}
                   accessibilityRole="button"
                   accessibilityLabel={module.title}
-                  onPress={() => router.push(`/admin/(app)/module/${module.key}` as Href)}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/admin/(app)/module/[key]',
+                      params: { key: module.key },
+                    } as Href)
+                  }
                   style={[styles.row, index > 0 && styles.rowBorder]}
                 >
                   <Ionicons name={module.icon} size={20} color={colors.accentInk} />

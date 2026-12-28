@@ -4,7 +4,7 @@ import { useRouter, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { fetchObject, fetchRows, formatCount, formatMoney, pickNumber } from '@admin/api';
-import type { IoniconName } from '@admin/modules';
+import { canOpenModule, type IoniconName } from '@admin/modules';
 import { hasAnyPermission } from '@shared/auth/permissions';
 import { getAvailableRoles } from '@shared/auth/roles';
 import { useAuthStore } from '@shared/stores/auth-store';
@@ -25,6 +25,8 @@ interface QuickAction {
   icon: IoniconName;
   href: Href;
   permissions: readonly string[];
+  /** When set, the action opens a registry module and needs module access. */
+  moduleKey?: string;
 }
 
 const QUICK_ACTIONS: readonly QuickAction[] = [
@@ -38,19 +40,20 @@ const QUICK_ACTIONS: readonly QuickAction[] = [
     label: 'Collect fees',
     icon: 'cash-outline',
     href: '/admin/(app)/collect' as Href,
-    permissions: ['finance.collect', 'finance.manage', 'finance.edit'],
+    permissions: ['finance.collect', 'finance.manage', 'finance.edit', 'finance.create'],
   },
   {
     label: 'Leave approvals',
     icon: 'calendar-outline',
-    href: '/admin/(app)/module/leave' as Href,
-    permissions: ['staff.leave'],
+    href: { pathname: '/admin/(app)/module/[key]', params: { key: 'leave' } } as Href,
+    permissions: ['staff.leave', 'staff.manage', 'attendance.approve'],
+    moduleKey: 'leave',
   },
   {
     label: 'Send update',
     icon: 'megaphone-outline',
     href: '/admin/(app)/send-update' as Href,
-    permissions: ['communication.send', 'communication.manage', 'communication.create'],
+    permissions: ['communication.send', 'communication.manage', 'communication.create', 'communication.edit'],
   },
 ];
 
@@ -109,6 +112,7 @@ export default function AdminTodayScreen() {
     icon: IoniconName;
     href: Href;
     permissions: readonly string[];
+    moduleKey?: string;
   }[] = [
     {
       label: 'Students',
@@ -122,14 +126,16 @@ export default function AdminTodayScreen() {
       permissions: ['staff.view'],
       value: formatCount(staff),
       icon: 'briefcase-outline',
-      href: '/admin/(app)/module/staff' as Href,
+      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'staff' } } as Href,
+      moduleKey: 'staff',
     },
     {
       label: 'Present today',
       permissions: ['attendance.view'],
       value: formatCount(presentToday),
       icon: 'checkmark-circle-outline',
-      href: '/admin/(app)/module/attendance' as Href,
+      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'attendance' } } as Href,
+      moduleKey: 'attendance',
     },
     {
       label: 'Fees collected',
@@ -143,19 +149,31 @@ export default function AdminTodayScreen() {
       permissions: ['finance.view'],
       value: formatMoney(feesPending),
       icon: 'alert-circle-outline',
-      href: '/admin/(app)/module/dues' as Href,
+      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'dues' } } as Href,
+      moduleKey: 'dues',
     },
     {
       label: 'Leave pending',
       permissions: ['staff.leave'],
       value: leavePendingCount === null ? '…' : formatCount(leavePendingCount),
       icon: 'calendar-outline',
-      href: '/admin/(app)/module/leave' as Href,
+      href: { pathname: '/admin/(app)/module/[key]', params: { key: 'leave' } } as Href,
+      moduleKey: 'leave',
     },
   ];
 
-  const statCards = allStatCards.filter((card) => hasAnyPermission(user, card.permissions));
-  const quickActions = QUICK_ACTIONS.filter((action) => hasAnyPermission(user, action.permissions));
+  // A visible card must open: module cards also need module access
+  // (permission + bought module), not just the headline permission.
+  const statCards = allStatCards.filter(
+    (card) =>
+      hasAnyPermission(user, card.permissions) &&
+      (!card.moduleKey || canOpenModule(user, card.moduleKey)),
+  );
+  const quickActions = QUICK_ACTIONS.filter(
+    (action) =>
+      hasAnyPermission(user, action.permissions) &&
+      (!action.moduleKey || canOpenModule(user, action.moduleKey)),
+  );
   const isAdmin = getAvailableRoles(user).includes('admin');
 
   return (

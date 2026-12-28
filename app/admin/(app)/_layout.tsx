@@ -1,7 +1,6 @@
 import { Redirect, Stack, useSegments, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
-import { canOpenModule } from '@admin/modules';
 import { usePreviewStore } from '@admin/preview-store';
 import { hasAnyPermission, hasPermission } from '@shared/auth/permissions';
 import { getAvailableRoles } from '@shared/auth/roles';
@@ -22,8 +21,8 @@ import { lightPalette, ThemeProvider, useTheme } from '@teacher/theme';
 /** Deep-link permission for write screens outside the module registry. */
 const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   admission: ['students.create', 'admissions.create', 'students.manage', 'admissions.manage'],
-  collect: ['finance.collect', 'finance.manage', 'finance.edit'],
-  'send-update': ['communication.send', 'communication.manage', 'communication.create'],
+  collect: ['finance.collect', 'finance.manage', 'finance.edit', 'finance.create'],
+  'send-update': ['communication.send', 'communication.manage', 'communication.create', 'communication.edit'],
   chat: ['communication.view'],
   'scan-staff': ['staff_attendance.scan'],
   preview: ['roles.view', 'staff.view', 'settings.view'],
@@ -80,10 +79,8 @@ function AdminShell() {
 
   // Deep-link guard: module routes and write screens check permission +
   // bought module, not just menu visibility.
-  const moduleIndex = segments.indexOf('module');
-  if (moduleIndex >= 0 && !canOpenModule(user, segments[moduleIndex + 1])) {
-    return <Redirect href={'/admin/(app)/(tabs)/more' as Href} />;
-  }
+  // Module routes render their own clear no-access screen (see
+  // module/[key].tsx) instead of silently bouncing to another tab.
   for (const [screen, permissions] of Object.entries(SCREEN_PERMISSIONS)) {
     if (screen !== 'preview' && segments.includes(screen) && !hasAnyPermission(user, permissions)) {
       return <Redirect href={'/admin/(app)/(tabs)/more' as Href} />;

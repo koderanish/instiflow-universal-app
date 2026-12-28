@@ -5,6 +5,15 @@ describe('admin api helpers', () => {
   it('extracts rows from bare arrays and nested envelopes', () => {
     expect(extractRows([{ id: 1 }])).toHaveLength(1);
     expect(extractRows({ pendingDues: [{ id: 2 }] })).toHaveLength(1);
+    // Named collections and aggregate payloads: dues never shadowed.
+    expect(extractRows({ classes: [{ id: 4 }] })).toHaveLength(1);
+    expect(extractRows({ fees: [{ id: 5 }] })).toHaveLength(1);
+    expect(extractRows({ receipts: [{ id: 6 }] })).toHaveLength(1);
+    expect(
+      extractRows({ rows: [{ feeHead: 'Tuition' }], pendingDues: [{ student_id: 7 }] }),
+    ).toEqual([{ student_id: 7 }]);
+    expect(extractRows({ feeCollection: [{ feeHead: 'Tuition' }], pendingDues: [] }, 'feeCollection')).toHaveLength(1);
+    expect(extractRows({ locations: [{ route: 'Route 1' }] }, 'locations')).toHaveLength(1);
     expect(extractRows({ data: [{ id: 3 }] })).toHaveLength(1);
     expect(extractRows(null)).toEqual([]);
     expect(extractRows({ nope: true })).toEqual([]);
@@ -38,10 +47,10 @@ describe('admin api helpers', () => {
       enrollments: [{ id: 1 }],
     });
     const text = lines.map((line) => `${line.label}: ${line.value}`).join('\n');
-    expect(text).toContain('Full Name: Anish Kumar');
+    expect(text).toContain('Name: Anish Kumar');
     expect(text).toContain('Admission No: DMPS-2026-0006');
-    expect(text).toContain('Class Name: Class 1');
-    expect(text).toContain('Guardian Name: Amitesh');
+    expect(text).toContain('Class: Class 1');
+    expect(text).toContain('Guardian: Amitesh');
     expect(text).not.toContain('Institution Id');
     expect(flattenDetailLines(undefined)).toEqual([]);
   });
@@ -58,7 +67,7 @@ describe('admin module registry', () => {
     expect(moduleByKey('students')?.title).toBe('Students');
     // Light endpoint, not the heavy /profile aggregate that timed out.
     expect(moduleByKey('students')?.detailPath).toBe('/students/:id');
-    expect(moduleByKey('dues')?.listPath).toBe('/finance/reports');
+    expect(moduleByKey('dues')?.listPath).toBe('/fee-engine/dues');
     expect(moduleByKey('receipts')?.listPath).toBe('/fee-engine/receipts');
     expect(moduleByKey('report-finance')).toBeTruthy();
     expect(moduleByKey('vehicles')).toBeTruthy();
@@ -108,8 +117,28 @@ describe('student profile fallback lines', () => {
       invoice_count: 0,
     });
     const text = lines.map((line) => `${line.label}: ${line.value}`).join('\n');
-    expect(text).toContain('Full Name: priya');
+    expect(text).toContain('Name: priya');
     expect(text).toContain('Admission No: DMPS-2026-0007');
     expect(text).not.toContain('Invoice Count');
+  });
+
+  it('never shows raw technical fields in a profile', () => {
+    const lines = flattenDetailLines({
+      id: 7,
+      student_id: 7,
+      class_section_id: 3,
+      guardian_user_id: 9,
+      institution_id: 1,
+      created_at: '2026-12-01T10:00:00Z',
+      full_name: 'Priya Sharma',
+      admission_no: 'DMPS-2026-0007',
+      class_name: 'Class 1',
+      section_name: 'A',
+      fees_pending: 1500,
+    });
+    const text = lines.map((line) => `${line.label}: ${line.value}`).join('\n');
+    expect(text).toContain('Name: Priya Sharma');
+    expect(text).toContain('Fees Pending: ₹1,500');
+    expect(text).not.toMatch(/student_id|class_section|guardian_user|institution|created/i);
   });
 });

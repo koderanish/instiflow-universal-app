@@ -13,7 +13,7 @@ import { useAuthStore } from '@staff/stores/auth-store';
  * GET /staff-attendance/my-qr and is shown only as a picture. When the
  * endpoint is not live yet, say so honestly instead of inventing a code.
  */
-export function MyQrView() {
+export function MyQrView({ onBack }: { onBack?: () => void } = {}) {
   const user = useAuthStore((state) => state.user);
   const query = useQuery({
     queryKey: ['my-qr', user?.id ?? 'anon'],
@@ -23,6 +23,7 @@ export function MyQrView() {
 
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
+      {onBack ? <Button label="Back" tone="outline" onPress={onBack} /> : null}
       <AppText variant="display" style={{ fontSize: 32, lineHeight: 36 }}>
         My QR
       </AppText>
@@ -50,18 +51,23 @@ export function MyQrView() {
           </AppText>
         </Card>
       ) : (
-        <Card>
-          <Row>
-            <IconTile name="qr-code" tone="warn" />
-            <View style={{ flex: 1 }}>
-              <AppText variant="heading">QR not ready yet</AppText>
-              <AppText variant="caption" style={{ marginTop: 2 }}>
-                Your school has not set up staff QR codes. Scan the gate QR for attendance instead,
-                or ask the school office.
-              </AppText>
-            </View>
-          </Row>
-        </Card>
+        <View style={{ gap: 12 }}>
+          <Card>
+            <Row>
+              <IconTile name="qr-code" tone="warn" />
+              <View style={{ flex: 1 }}>
+                <AppText variant="heading">QR not ready yet</AppText>
+                <AppText variant="caption" style={{ marginTop: 2 }}>
+                  This account is not linked to a staff profile, so there is no staff QR yet.
+                  Add this person in Staff on the web panel with the same email, then tap Try
+                  again. Scanning staff QR still works from the menu.
+                </AppText>
+              </View>
+            </Row>
+          </Card>
+          <Button label="Try again" tone="outline" onPress={() => void query.refetch()} />
+          {onBack ? <Button label="Back" tone="outline" onPress={onBack} /> : null}
+        </View>
       )}
     </Screen>
   );

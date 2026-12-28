@@ -47,10 +47,14 @@ export interface AdminModule {
   subtitle: string;
   icon: IoniconName;
   group: 'School' | 'Academics' | 'People' | 'Finance' | 'Transport' | 'Communication' | 'Reports';
-  /** Permission key for the future RBAC filter. Admin always passes. */
+  /** Permission key for the RBAC filter. Admin always passes. */
   permission: string;
+  /** Any one of these also opens the module (read surfaces). */
+  permissionAlternatives?: readonly string[];
   /** GET list endpoint. Omit for hub-only entries that route elsewhere. */
   listPath?: string;
+  /** Named array inside the payload that holds this module's rows. */
+  rowsKey?: string;
   searchParam?: string;
   /** Fixed query params always sent with the list request. */
   fixedQuery?: Record<string, string>;
@@ -249,6 +253,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     icon: 'calendar-outline',
     group: 'People',
     permission: 'staff.leave',
+    permissionAlternatives: ['staff.manage', 'attendance.approve', 'staff.approve'],
     listPath: '/leave-requests',
     fixedQuery: { type: 'staff' },
     titleKeys: ['employee_name', 'full_name', 'name', 'leave_type'],
@@ -300,12 +305,16 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     icon: 'alert-circle-outline',
     group: 'Finance',
     permission: 'finance.view',
-    listPath: '/finance/reports',
+    permissionAlternatives: ['finance.collect', 'finance.manage', 'finance.edit'],
+    // Canonical dues: fee-engine + legacy balance > 0, the exact source
+    // behind the dashboard pending total. /finance/reports is the
+    // fee-head aggregate (Finance Report below), not per-student dues.
+    listPath: '/fee-engine/dues',
     searchParam: 'search',
-    titleKeys: ['student_name', 'full_name', 'name'],
-    subtitleKeys: ['admission_no', 'class_name', 'dueDate', 'feeHead', 'status'],
+    titleKeys: ['student_name', 'full_name', 'name', 'student'],
+    subtitleKeys: ['admission_no', 'class_name', 'section', 'due_date', 'status'],
     badgeKeys: ['status'],
-    amountKeys: ['balance', 'due_amount', 'pending_amount', 'amount_due'],
+    amountKeys: ['balance', 'total_outstanding', 'due_amount', 'pending_amount', 'amount_due'],
     emptyText: 'No dues. All clear.',
   },
   {
@@ -315,6 +324,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     icon: 'receipt-outline',
     group: 'Finance',
     permission: 'finance.view',
+    permissionAlternatives: ['finance.collect', 'finance.manage', 'finance.edit'],
     listPath: '/fee-engine/receipts',
     searchParam: 'search',
     titleKeys: ['student_name', 'receipt_no', 'receipt_number', 'name'],
@@ -372,6 +382,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     group: 'Transport',
     permission: 'transport.view',
     listPath: '/transport/report',
+    rowsKey: 'locations',
     titleKeys: ['route', 'routeId'],
     subtitleKeys: ['lastLocationAt', 'ageSeconds'],
     emptyText: 'No bus location yet.',
@@ -384,7 +395,7 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     group: 'Communication',
     permission: 'communication.view',
     listPath: '/conversations',
-    rowHref: '/admin/(app)/chat/:id',
+    rowHref: '/admin/(app)/chat/[id]',
     titleKeys: ['name', 'title', 'participant_name'],
     subtitleKeys: ['last_message', 'parent_name', 'member_count'],
     emptyText: 'No chats yet.',
@@ -448,9 +459,10 @@ export const ADMIN_MODULES: readonly AdminModule[] = [
     group: 'Reports',
     permission: 'finance.view',
     listPath: '/finance/reports',
+    rowsKey: 'feeCollection',
     titleKeys: ['feeHead', 'feeHeadId'],
     subtitleKeys: ['studentsTotal', 'studentsPaid', 'studentsPending', 'collectionRate'],
-    amountKeys: ['pending', 'collected', 'expected'],
+    amountKeys: ['pendingVal', 'pending', 'collectedVal', 'expectedVal'],
     emptyText: 'No finance report data.',
   },
 ];

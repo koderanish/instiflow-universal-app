@@ -51,6 +51,8 @@ export default function RolePreviewScreen() {
             label,
             roleCode: pickText(row, ['code', 'key']) ?? label,
             permissions,
+            permissionDetails: row.permission_details,
+            moduleLevels: row.module_levels,
           } satisfies PreviewTarget;
         })
         .filter((entry): entry is PreviewTarget => entry !== null);
@@ -64,8 +66,10 @@ export default function RolePreviewScreen() {
   };
 
   const exit = () => {
+    // Back to the role list on this screen, so checking several roles
+    // does not mean reopening Role preview from More every time.
     exitPreview();
-    router.replace('/admin/(app)/(tabs)/more' as Href);
+    setNote(null);
   };
 
   if (preview) {
