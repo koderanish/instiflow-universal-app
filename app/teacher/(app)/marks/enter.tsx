@@ -225,7 +225,7 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
   const editable = viewSheet.subjects.filter((s) => s.editable);
   const entries = buildEntries(viewSheet, drafts);
   const bad = invalidCells(viewSheet, drafts);
-  const { order, total, entered } = entryProgress(viewSheet, drafts);
+  const { order, total, entered, allTotal, allEntered } = entryProgress(viewSheet, drafts);
   const needle = search.trim().toLowerCase();
   const shownStudents = needle === '' ? viewSheet.students : viewSheet.students.filter((st) => st.student.toLowerCase().includes(needle) || (st.admissionNo ?? '').toLowerCase().includes(needle));
   const complete = total > 0 && entered >= total && bad.length === 0;
@@ -325,16 +325,17 @@ function SheetEditor({ sheet, subtitle, focusSubjectId, onSaved }: { sheet: Mark
       });
   };
 
+  // Save Draft may be partial: blanks stay blank. Only invalid typed marks block it.
   const canSave = entries.length > 0 && bad.length === 0 && !save.isPending;
-  const progress = total > 0 ? Math.min(1, entered / total) : 0;
+  const progress = allTotal > 0 ? Math.min(1, allEntered / allTotal) : 0;
   const problem = bad.length > 0 ? t('marks.enter.fix', { count: bad.length }) : save.isError ? saveErrorText(save.error, t) : null;
 
   const bar = (
     <SlideUpBar style={[styles.saveBar, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
       <View style={styles.progressRow} accessibilityLiveRegion="polite">
         <View style={styles.progressCount}>
-          <CountPop value={entered} style={styles.progressNumber} />
-          <Text style={styles.progressText}>{t('marks.enter.progressOf', { total })}</Text>
+          <CountPop value={allEntered} style={styles.progressNumber} />
+          <Text style={styles.progressText}>{t('marks.enter.progressOf', { total: allTotal })}</Text>
         </View>
         {submittedView ? (
           <Text variant="caption" style={styles.submitted}>

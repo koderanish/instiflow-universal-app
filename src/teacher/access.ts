@@ -29,7 +29,7 @@ import {
  */
 
 /** Build stamp shown in Teacher profile footer for live verification. */
-export const TEACHER_BUILD = 'teacher-stable-5';
+export const TEACHER_BUILD = 'teacher-stable-6';
 
 export type TeacherFeature =
   | 'today'

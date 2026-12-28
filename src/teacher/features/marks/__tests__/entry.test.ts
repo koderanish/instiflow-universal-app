@@ -90,6 +90,39 @@ describe('marks entry', () => {
     expect(invalidCells(s, drafts)).toEqual([cellKey(2, 10)]);
   });
 
+  it('partial draft: blanks are fine, hidden subjects never block Save Draft', () => {
+    // Focused one-subject view: subjects filtered, students still carry the
+    // other subject's saved marks. Those must not validate against max 0.
+    const full = sheet();
+    full.subjects[1]!.editable = true;
+    full.students[0]!.marks[1] = { examScheduleId: 11, marksObtained: 40, absent: false, remarks: '', editable: true };
+    const focused: MarksSheet = { ...full, subjects: [full.subjects[0]!] };
+    const drafts = draftsFrom(full);
+    drafts[cellKey(2, 10)] = { text: '', absent: false }; // blank stays blank
+    expect(invalidCells(focused, drafts)).toEqual([]);
+    drafts[cellKey(2, 10)] = { text: '72', absent: false };
+    expect(invalidCells(focused, drafts)).toEqual([]);
+    expect(buildEntries(focused, drafts)).toEqual([{ studentId: 2, examScheduleId: 10, marksObtained: 72 }]);
+    // Invalid typed marks still block, per student.
+    drafts[cellKey(2, 10)] = { text: '150', absent: false };
+    expect(invalidCells(focused, drafts)).toEqual([cellKey(2, 10)]);
+    drafts[cellKey(2, 10)] = { text: '-3', absent: false };
+    expect(invalidCells(focused, drafts)).toEqual([cellKey(2, 10)]);
+  });
+
+  it('footer count includes published read-only rows', () => {
+    const s = sheet();
+    s.students[0]!.marks[0] = { examScheduleId: 10, marksObtained: 85, absent: false, remarks: '', editable: false };
+    s.students[0]!.published = true;
+    const drafts = draftsFrom(s);
+    drafts[cellKey(2, 10)] = { text: '72', absent: false };
+    const progress = entryProgress({ ...s, subjects: [s.subjects[0]!] }, drafts);
+    expect(progress.allTotal).toBe(2);
+    expect(progress.allEntered).toBe(2);
+    expect(progress.total).toBe(1);
+    expect(progress.entered).toBe(1);
+  });
+
   it('moves on by itself only when the number cannot get longer', () => {
     expect(shouldAutoAdvance('6', 50)).toBe(true);
     expect(shouldAutoAdvance('4', 50)).toBe(false);
@@ -107,7 +140,13 @@ describe('marks entry', () => {
   it('counts entered cells among the ones the teacher can edit', () => {
     const s = sheet();
     const drafts = draftsFrom(s);
-    expect(entryProgress(s, drafts)).toEqual({ order: [cellKey(1, 10), cellKey(2, 10)], total: 2, entered: 1 });
+    expect(entryProgress(s, drafts)).toEqual({
+      order: [cellKey(1, 10), cellKey(2, 10)],
+      total: 2,
+      entered: 1,
+      allTotal: 4,
+      allEntered: 1,
+    });
     drafts[cellKey(2, 10)] = { text: '', absent: true };
     drafts[cellKey(1, 11)] = { text: '5', absent: false };
     expect(entryProgress(s, drafts).entered).toBe(2);

@@ -121,16 +121,24 @@ export const validateCell = (text: string, maxMarks: number): string | null => {
   return null;
 };
 
-/** Cells that would be rejected, so the Save button can stay off. */
+/**
+ * Cells that would be rejected, so the Save button can stay off. Only the
+ * subjects on this sheet count: a focused one-subject view still carries the
+ * other subjects' marks on each student, and validating those against a
+ * missing maximum (0) blocked partial Save Draft with a phantom error.
+ * Blank cells are fine — Save Draft may be partial.
+ */
 export const invalidCells = (sheet: MarksSheet, drafts: Drafts): string[] => {
   const maxBySchedule = new Map(sheet.subjects.map((s) => [s.examScheduleId, s.maxMarks]));
   const bad: string[] = [];
   for (const student of sheet.students) {
     for (const mark of student.marks) {
+      const max = maxBySchedule.get(mark.examScheduleId);
+      if (max === undefined) continue;
       const key = cellKey(student.studentId, mark.examScheduleId);
       const draft = drafts[key];
       if (!draft || draft.absent || !mark.editable) continue;
-      if (validateCell(draft.text, maxBySchedule.get(mark.examScheduleId) ?? 0) !== null) bad.push(key);
+      if (validateCell(draft.text, max) !== null) bad.push(key);
     }
   }
   return bad;
@@ -141,10 +149,11 @@ export const invalidCells = (sheet: MarksSheet, drafts: Drafts): string[] => {
  * An emptied cell clears that paper (`marksObtained: null`). Read-only cells are never sent.
  */
 export const buildEntries = (sheet: MarksSheet, drafts: Drafts): MarkPayload[] => {
+  const onSheet = new Set(sheet.subjects.map((s) => s.examScheduleId));
   const entries: MarkPayload[] = [];
   for (const student of sheet.students) {
     for (const mark of student.marks) {
-      if (!mark.editable) continue;
+      if (!mark.editable || !onSheet.has(mark.examScheduleId)) continue;
       const draft = drafts[cellKey(student.studentId, mark.examScheduleId)];
       if (!draft) continue;
       const unchanged = draft.absent === mark.absent && (draft.absent || draft.text.trim() === textOf(mark));
@@ -184,23 +193,35 @@ export const shouldAutoAdvance = (text: string, maxMarks: number): boolean => {
 export interface EntryProgress {
   /** Keys of every cell the teacher can type into, in reading order. */
   order: string[];
+  /** Editable cells — the Submit gate. */
   total: number;
-  /** Cells that have a number typed or are marked Absent. */
+  /** Editable cells that have a number typed or are marked Absent. */
   entered: number;
+  /** Every cell on this sheet, published/read-only rows included — the honest footer count. */
+  allTotal: number;
+  /** Every cell with a mark or Absent, read-only rows included. */
+  allEntered: number;
 }
 
 export const entryProgress = (sheet: MarksSheet, drafts: Drafts): EntryProgress => {
+  const onSheet = new Set(sheet.subjects.map((s) => s.examScheduleId));
   const editableSchedules = new Set(sheet.subjects.filter((s) => s.editable).map((s) => s.examScheduleId));
   const order: string[] = [];
   let entered = 0;
+  let allTotal = 0;
+  let allEntered = 0;
   for (const student of sheet.students) {
     for (const mark of student.marks) {
-      if (!mark.editable || !editableSchedules.has(mark.examScheduleId)) continue;
+      if (!onSheet.has(mark.examScheduleId)) continue;
+      allTotal += 1;
       const key = cellKey(student.studentId, mark.examScheduleId);
-      order.push(key);
       const draft = drafts[key];
-      if (draft && (draft.absent || draft.text.trim() !== '')) entered += 1;
+      const filled = draft ? draft.absent || draft.text.trim() !== '' : mark.absent || mark.marksObtained !== null;
+      if (filled) allEntered += 1;
+      if (!mark.editable || !editableSchedules.has(mark.examScheduleId)) continue;
+      order.push(key);
+      if (filled) entered += 1;
     }
   }
-  return { order, total: order.length, entered };
+  return { order, total: order.length, entered, allTotal, allEntered };
 };

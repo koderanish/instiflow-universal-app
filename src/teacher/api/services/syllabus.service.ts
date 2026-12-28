@@ -93,5 +93,43 @@ export function createSyllabusService(client: ApiClient) {
     async completeTopic(topicId: string): Promise<void> {
       await client.patch<unknown>(`/subjects/topics/${encodeSegment(topicId)}`, { status: 'completed' });
     },
+
+    /** POST /api/subjects/:subjectId/units — teacher adds a unit to own subject. */
+    async addUnit(subjectId: number, title: string): Promise<void> {
+      await client.post<unknown>(`/subjects/${encodeSegment(subjectId)}/units`, { title });
+    },
+
+    /** POST /api/subjects/units/:unitId/topics — teacher adds a topic to own subject's unit. */
+    async addTopic(unitId: string, title: string): Promise<void> {
+      await client.post<unknown>(`/subjects/units/${encodeSegment(unitId)}/topics`, { title });
+    },
+
+    /** PUT /api/subjects/units/:unitId { title } — rename own subject's unit. */
+    async renameUnit(unitId: string, title: string): Promise<void> {
+      await client.put<unknown>(`/subjects/units/${encodeSegment(unitId)}`, { title });
+    },
+
+    /** POST /api/subjects/units/:unitId/topics/bulk — paste topics into own unit. */
+    async pasteTopics(unitId: string, titles: string[]): Promise<{ added: number; skipped: number }> {
+      const data = await client.post<{ added: number; skipped: number }>(
+        `/subjects/units/${encodeSegment(unitId)}/topics/bulk`,
+        { titles }
+      );
+      return data ?? { added: 0, skipped: titles.length };
+    },
+
+    /** POST /api/subjects/:subjectId/curriculum/copy — merge copy from own other subject. */
+    async copySyllabus(subjectId: number, fromSubjectId: number): Promise<{ unitsAdded: number; topicsAdded: number; topicsSkipped: number }> {
+      const data = await client.post<{ unitsAdded: number; topicsAdded: number; topicsSkipped: number }>(
+        `/subjects/${encodeSegment(subjectId)}/curriculum/copy`,
+        { fromSubjectId }
+      );
+      return data ?? { unitsAdded: 0, topicsAdded: 0, topicsSkipped: 0 };
+    },
+
+    /** PUT /api/subjects/topics/:topicId { title } — rename own subject's topic. */
+    async renameTopic(topicId: string, title: string): Promise<void> {
+      await client.put<unknown>(`/subjects/topics/${encodeSegment(topicId)}`, { title });
+    },
   };
 }

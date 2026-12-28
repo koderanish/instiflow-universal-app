@@ -14,10 +14,10 @@ import { LoadingState } from '@teacher/components/ui/loading-state';
 import { Modal } from '@teacher/components/ui/modal';
 import { Text } from '@teacher/components/ui/text';
 import { FieldInput } from '@teacher/components/form/field-input';
-import { syllabusChapterKey, taughtChapters } from '@teacher/features/class-log/day-log';
+import { taughtTopicKeys } from '@teacher/features/class-log/progress';
 import { useClassLogs, useSaveDailyLog } from '@teacher/features/class-log/hooks';
 import { usePeriods, useTimetable } from '@teacher/features/schedule/hooks';
-import { useSyllabus } from '@teacher/features/syllabus/hooks';
+import { useSyllabus, useSyllabusWrite } from '@teacher/features/syllabus/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
 import { teachingTargets, type AssignedTarget } from '@teacher/features/classes/roles';
 import { buildDayPeriods, displayTime, weekdayKey } from '@teacher/features/today/plan';
@@ -65,17 +65,10 @@ export default function SyllabusScreen() {
   const periodsQuery = usePeriods();
   const now = useNow();
 
-  // Evidence: chapters this teacher has taught and logged as completed.
+  // Evidence: topics this teacher has taught and logged as completed.
   // Ticks derive from these class logs (source of truth), not only the
-  // stored syllabus status — logging a class ticks its chapter here.
+  // stored syllabus status — logging a class ticks its topic here.
   const logsQuery = useClassLogs();
-  const taught = useMemo(() => taughtChapters(logsQuery.data ?? []), [logsQuery.data]);
-  const isTaught = useCallback(
-    (unit: SyllabusUnit, chapter: SyllabusChapter): boolean =>
-      isChapterDone(chapter) ||
-      taught.has(syllabusChapterKey(unit.subjectName, unit.className, unit.title, chapter.title) ?? ''),
-    [taught]
-  );
 
   const [selectedTargetKey, setSelectedTargetKey] = useState<string | null>(null);
   const [activeSubject, setActiveSubject] = useState<string | null>(null);
@@ -182,6 +175,107 @@ export default function SyllabusScreen() {
   const activeClassKey = activeTarget
     ? `${activeTarget.className}${activeTarget.sectionName ? ` · ${activeTarget.sectionName}` : ''}`
     : null;
+
+  // Same counting rule as the Diary progress card (section-aware, deduped).
+  const taught = useMemo(
+    () => (activeTarget ? taughtTopicKeys(logsQuery.data ?? [], activeTarget) : new Set<string>()),
+    [logsQuery.data, activeTarget]
+  );
+  const isTaught = useCallback(
+    (unit: SyllabusUnit, chapter: SyllabusChapter): boolean =>
+      isChapterDone(chapter) ||
+      taught.has(`${unit.title.trim().replace(/\s+/g, ' ').toLowerCase()}|${chapter.title.trim().replace(/\s+/g, ' ').toLowerCase()}`),
+    [taught]
+  );
+
+  // Syllabus self-entry: add units/topics to own assigned subject.
+  const writeSyllabus = useSyllabusWrite();
+  const [writing, setWriting] = useState<
+    | { kind: 'addUnit' }
+    | { kind: 'addTopic'; unit: SyllabusUnit }
+    | { kind: 'renameUnit'; unit: SyllabusUnit }
+    | { kind: 'renameTopic'; unit: SyllabusUnit; chapter: SyllabusChapter }
+    | { kind: 'pasteTopics'; unit: SyllabusUnit }
+    | { kind: 'copy' }
+    | null
+  >(null);
+  const [pasteText, setPasteText] = useState('');
+  const [copyFromKey, setCopyFromKey] = useState<string | null>(null);
+  const [copyDone, setCopyDone] = useState<string | null>(null);
+  const [writeTitle, setWriteTitle] = useState('');
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const realUnitId = (unit: SyllabusUnit): string | null =>
+    unit.id.includes(':') ? unit.id.split(':')[0] ?? null : null;
+  const openWrite = (next: NonNullable<typeof writing>) => {
+    setWriteTitle(
+      next.kind === 'renameUnit' ? next.unit.title : next.kind === 'renameTopic' ? next.chapter.title : ''
+    );
+    setPasteText('');
+    setCopyFromKey(null);
+    setCopyDone(null);
+    setWriteError(null);
+    setWriting(next);
+  };
+  const pasteTitles = useMemo(() => {
+    const seen = new Set<string>();
+    return pasteText
+      .split('\n')
+      .map((line) => line.trim().replace(/\s+/g, ' '))
+      .filter((line) => {
+        if (!line || seen.has(line.toLowerCase())) return false;
+        seen.add(line.toLowerCase());
+        return true;
+      });
+  }, [pasteText]);
+  const copySources = targets.filter(
+    (target) => target.subjectId !== null && target.subjectId !== activeTarget?.subjectId
+  );
+  const submitWrite = () => {
+    if (!writing || writeSyllabus.isPending) return;
+    const title = writeTitle.trim();
+    if (!title && writing.kind !== 'pasteTopics' && writing.kind !== 'copy') return;
+    const done = {
+      onSuccess: () => setWriting(null),
+      onError: () => setWriteError(t('syllabus.saveFailed')),
+    };
+    if (writing.kind === 'addUnit') {
+      if (!activeTarget?.subjectId) {
+        setWriteError(t('syllabus.noSubjectId'));
+        return;
+      }
+      writeSyllabus.mutate({ kind: 'addUnit', subjectId: activeTarget.subjectId, title }, done);
+    } else if (writing.kind === 'addTopic') {
+      const unitId = realUnitId(writing.unit);
+      if (!unitId) return;
+      writeSyllabus.mutate({ kind: 'addTopic', unitId, title }, done);
+    } else if (writing.kind === 'renameUnit') {
+      const unitId = realUnitId(writing.unit);
+      if (!unitId) return;
+      writeSyllabus.mutate({ kind: 'renameUnit', unitId, title }, done);
+    } else if (writing.kind === 'pasteTopics') {
+      const unitId = realUnitId(writing.unit);
+      if (!unitId || pasteTitles.length === 0) return;
+      writeSyllabus.mutate({ kind: 'pasteTopics', unitId, titles: pasteTitles }, done);
+    } else if (writing.kind === 'copy') {
+      const from = copySources.find((target) => target.key === copyFromKey) ?? copySources[0];
+      if (!activeTarget?.subjectId || !from?.subjectId) {
+        setWriteError(t('syllabus.noSubjectId'));
+        return;
+      }
+      writeSyllabus.mutate(
+        { kind: 'copySyllabus', subjectId: activeTarget.subjectId, fromSubjectId: from.subjectId },
+        {
+          onSuccess: (data) => {
+            const result = data as { unitsAdded: number; topicsAdded: number };
+            setCopyDone(t('syllabus.copyDone', { units: result?.unitsAdded ?? 0, topics: result?.topicsAdded ?? 0 }));
+          },
+          onError: () => setWriteError(t('syllabus.saveFailed')),
+        }
+      );
+    } else {
+      writeSyllabus.mutate({ kind: 'renameTopic', topicId: writing.chapter.id, title }, done);
+    }
+  };
 
   // Units for the selected assigned target only. Legacy/curriculum rows may
   // omit section (class-wide syllabus) or class/subject labels; those are
@@ -315,6 +409,15 @@ export default function SyllabusScreen() {
         ) : null}
       </Reveal>
 
+      {activeTarget ? (
+        <View style={styles.unitActions}>
+          <Button label={t('syllabus.addUnit')} variant="secondary" onPress={() => openWrite({ kind: 'addUnit' })} />
+          {copySources.length > 0 ? (
+            <Button label={t('syllabus.copy')} variant="secondary" onPress={() => openWrite({ kind: 'copy' })} />
+          ) : null}
+        </View>
+      ) : null}
+
       {syllabusQuery.isPending || classesQuery.isPending ? (
         <LoadingState />
       ) : (syllabusQuery.isError && syllabusQuery.data === undefined) || (classesQuery.isError && classesQuery.data === undefined) ? (
@@ -403,6 +506,20 @@ export default function SyllabusScreen() {
 
                     {isExpanded ? (
                       <View style={styles.chapterList}>
+                        {realUnitId(unit) ? (
+                          <View style={styles.unitActions}>
+                            <Button label={t('syllabus.addTopic')} variant="secondary" onPress={() => openWrite({ kind: 'addTopic', unit })} />
+                            <Button label={t('syllabus.pasteTopics')} variant="secondary" onPress={() => openWrite({ kind: 'pasteTopics', unit })} />
+                            <PressableScale
+                              accessibilityRole="button"
+                              accessibilityLabel={`${t('syllabus.unitTitle')}: ${unit.title}`}
+                              hitSlop={10}
+                              onPress={() => openWrite({ kind: 'renameUnit', unit })}
+                            >
+                              <Ionicons name="pencil-outline" size={18} color={colors.faint} />
+                            </PressableScale>
+                          </View>
+                        ) : null}
                         {unit.chapters.map((chapter) => {
                           const done = isTaught(unit, chapter);
                           if (done) {
@@ -417,22 +534,43 @@ export default function SyllabusScreen() {
                                   <Ionicons name="checkmark" size={14} color={colors.onAccent} />
                                 </View>
                                 <Text style={[styles.chapterTitle, styles.chapterTitleDone]}>{chapter.title}</Text>
+                                {realUnitId(unit) ? (
+                                  <PressableScale
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${t('syllabus.topicTitle')}: ${chapter.title}`}
+                                    hitSlop={10}
+                                    onPress={() => openWrite({ kind: 'renameTopic', unit, chapter })}
+                                  >
+                                    <Ionicons name="pencil-outline" size={16} color={colors.faint} />
+                                  </PressableScale>
+                                ) : null}
                               </View>
                             );
                           }
                           return (
-                            <PressableScale
-                              key={chapter.id}
-                              scaleTo={0.985}
-                              style={styles.chapterRow}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: false }}
-                              accessibilityLabel={`${chapter.title}, ${t('syllabus.chapterPending')}. ${t('syllabus.markTaughtHint')}`}
-                              onPress={() => openMark(unit, chapter)}
-                            >
-                              <View style={styles.checkbox} />
-                              <Text style={styles.chapterTitle}>{chapter.title}</Text>
-                            </PressableScale>
+                            <View key={chapter.id} style={styles.chapterRow}>
+                              <PressableScale
+                                scaleTo={0.985}
+                                style={styles.chapterMain}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: false }}
+                                accessibilityLabel={`${chapter.title}, ${t('syllabus.chapterPending')}. ${t('syllabus.markTaughtHint')}`}
+                                onPress={() => openMark(unit, chapter)}
+                              >
+                                <View style={styles.checkbox} />
+                                <Text style={styles.chapterTitle}>{chapter.title}</Text>
+                              </PressableScale>
+                              {realUnitId(unit) ? (
+                                <PressableScale
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`${t('syllabus.topicTitle')}: ${chapter.title}`}
+                                  hitSlop={10}
+                                  onPress={() => openWrite({ kind: 'renameTopic', unit, chapter })}
+                                >
+                                  <Ionicons name="pencil-outline" size={16} color={colors.faint} />
+                                </PressableScale>
+                              ) : null}
+                            </View>
                           );
                         })}
                         {unit.chapters.length === 0 ? (
@@ -476,6 +614,84 @@ export default function SyllabusScreen() {
         </Card>
       )}
     </CollapsingScreen>
+
+      <Modal
+        visible={writing !== null}
+        onClose={() => {
+          if (!writeSyllabus.isPending) setWriting(null);
+        }}
+        title={
+          writing?.kind === 'addTopic'
+            ? t('syllabus.addTopic')
+            : writing?.kind === 'pasteTopics'
+              ? t('syllabus.pasteTopics')
+              : writing?.kind === 'copy'
+                ? t('syllabus.copy')
+                : writing?.kind === 'renameTopic'
+                  ? t('syllabus.topicTitle')
+                  : writing?.kind === 'renameUnit'
+                    ? t('syllabus.unitTitle')
+                    : t('syllabus.addUnit')
+        }
+      >
+        {writing ? (
+          <View style={styles.sheetBody}>
+            <Text variant="caption">{activeTarget?.label}</Text>
+            {writing.kind === 'pasteTopics' ? (
+              <>
+                <FieldInput
+                  label={t('syllabus.pasteHint')}
+                  value={pasteText}
+                  onChangeText={setPasteText}
+                  placeholder={t('syllabus.pasteHint')}
+                  multiline
+                  minHeight={140}
+                />
+                <Text variant="caption" tabular>
+                  {t('syllabus.pastePreview', { count: pasteTitles.length })}
+                </Text>
+              </>
+            ) : writing.kind === 'copy' ? (
+              <>
+                <Text variant="caption">{t('syllabus.copyFrom')}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  {copySources.map((target) => (
+                    <ChoiceChip
+                      key={target.key}
+                      label={target.label}
+                      selected={target.key === (copyFromKey ?? copySources[0]?.key)}
+                      onPress={() => setCopyFromKey(target.key)}
+                    />
+                  ))}
+                </ScrollView>
+                <Text variant="caption">{t('syllabus.copyConfirm', { target: activeTarget?.label ?? '' })}</Text>
+                {copyDone ? <Text variant="caption">{copyDone}</Text> : null}
+              </>
+            ) : (
+            <FieldInput
+              label={writing.kind === 'addTopic' || writing.kind === 'renameTopic' ? t('syllabus.topicTitle') : t('syllabus.unitTitle')}
+              value={writeTitle}
+              onChangeText={setWriteTitle}
+              placeholder={writing.kind === 'addTopic' || writing.kind === 'renameTopic' ? t('syllabus.topicTitle') : t('syllabus.unitTitle')}
+            />
+            )}
+            {writeError ? (
+              <Text variant="caption" style={styles.formError}>
+                {writeError}
+              </Text>
+            ) : null}
+            <View style={styles.sheetActions}>
+              <Button label={t('classlog.modal.cancel')} variant="secondary" onPress={() => setWriting(null)} disabled={writeSyllabus.isPending} />
+              <Button
+                label={writeSyllabus.isPending ? t('classlog.modal.saving') : t('classlog.modal.save')}
+                onPress={submitWrite}
+                loading={writeSyllabus.isPending}
+                disabled={writeSyllabus.isPending || (writing.kind === 'pasteTopics' ? pasteTitles.length === 0 : writing.kind === 'copy' ? copySources.length === 0 : writeTitle.trim().length === 0)}
+              />
+            </View>
+          </View>
+        ) : null}
+      </Modal>
 
       <Modal visible={marking !== null} onClose={closeMark} title={t('syllabus.markTaught')}>
         {marking && currentSubject ? (
@@ -537,6 +753,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
     searchInput: { ...fonts.body, flex: 1, paddingVertical: 10, fontSize: 15, color: colors.ink },
     filterRow: { marginTop: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     unitList: { gap: 10 },
+    unitActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 6 },
     unitCard: { backgroundColor: colors.card, borderRadius: radius.card, overflow: 'hidden', ...shadow.card },
     unitHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 16, paddingVertical: 12 },
     unitDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
@@ -544,6 +761,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
     unitFraction: { ...fonts.semibold },
     chapterList: { paddingHorizontal: 16, paddingBottom: 12, paddingTop: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
     chapterRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 40, paddingVertical: 8 },
+    chapterMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
     checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
     checkboxDone: { backgroundColor: colors.goodDot, borderColor: colors.goodDot },
     chapterTitle: { flex: 1, fontSize: 15 },

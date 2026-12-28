@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useSubmitLock } from '@shared/hooks/use-submit-lock';
 import { CollapsingScreen } from '@teacher/components/collapsing-screen';
 import { BackButton } from '@teacher/components/ui/app-header';
 import { Button } from '@teacher/components/ui/button';
 import { Card } from '@teacher/components/ui/card';
+import { ChoiceChip } from '@teacher/components/ui/choice-chip';
 import { EmptyState } from '@teacher/components/ui/empty-state';
 import { ErrorState } from '@teacher/components/ui/error-state';
 import { Modal } from '@teacher/components/ui/modal';
@@ -18,16 +19,15 @@ import {
   datesWithLogs,
   dayRows,
   daySummary,
-  effectiveProgress,
   groupLogsBySubject,
   logForSlot,
   monthGrid,
   monthRange,
   progressPercent,
   syllabusLines,
-  taughtChapters,
   type DayLogRow,
 } from '@teacher/features/class-log/day-log';
+import { allTargetProgress, setupChecklist, taughtTopicKeys, unitsForTarget, type TargetProgress } from '@teacher/features/class-log/progress';
 import { useSaveAssignment } from '@teacher/features/assignments/hooks';
 import { useSaveDailyLog, useUpdateDailyLog, useClassLogs } from '@teacher/features/class-log/hooks';
 import { useClasses } from '@teacher/features/dashboard/hooks';
@@ -41,7 +41,7 @@ import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { nowIST, todayIST } from '@teacher/utils/date-ist';
 import { fonts, radius, spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
-import type { ClassLogEntry, SyllabusUnit } from '@teacher/types/models';
+import type { ClassLogEntry } from '@teacher/types/models';
 type Tab = 'today' | 'history';
 
 /**
@@ -68,6 +68,8 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const timetableQuery = useTimetable();
   const periodsQuery = usePeriods();
   const todayLogsQuery = useClassLogs(todayISO, todayISO);
+  // Every log, for syllabus progress evidence (same read as the Syllabus screen).
+  const allLogsQuery = useClassLogs();
   const syllabusQuery = useSyllabus();
   const classesQuery = useClasses();
 
@@ -81,6 +83,10 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const month = useMemo(() => monthRange(viewYear, viewMonth), [viewYear, viewMonth]);
   const historyQuery = useClassLogs(month.from, month.to, 500, tab === 'history');
   const [completing, setCompleting] = useState<DayLogRow | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addTargetKey, setAddTargetKey] = useState<string | null>(null);
+  const [pickedUnitId, setPickedUnitId] = useState<string | null>(null);
+  const [pickedChapterId, setPickedChapterId] = useState<string | null>(null);
   const [editing, setEditing] = useState<ClassLogEntry | null>(null);
   const [topic, setTopic] = useState('');
   const [topicDone, setTopicDone] = useState(true);
@@ -127,16 +133,22 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     return { total: planned.length, completed, percentage: progressPercent(completed, planned.length) };
   }, [timetableSlots, periodDefs, historyLogs, selectedISO, classesQuery.data, myTargets]);
 
-  // Coverage evidence from every loaded log: the same rule behind the
-  // Syllabus screen ticks, so preview bars can never disagree with it.
-  const evidence = useMemo(() => taughtChapters([...logs, ...historyLogs]), [logs, historyLogs]);
-
-  // Per-subject syllabus progress, scoped to the selected day's subjects when known.
-  const historySubjects = useMemo(
-    () => subjectsForEntries(syllabusUnits, historyEntries, evidence),
-    [syllabusUnits, historyEntries, evidence]
+  // Syllabus progress for EVERY assigned class/section/subject, not only
+  // today's periods — one shared counting rule with the Syllabus screen.
+  const myTeachingTargets = useMemo(() => teachingTargets(classesQuery.data ?? []), [classesQuery.data]);
+  const progressList = useMemo(
+    () => allTargetProgress(myTeachingTargets, syllabusUnits, allLogsQuery.data ?? []),
+    [myTeachingTargets, syllabusUnits, allLogsQuery.data]
   );
-  const todaySubjects = useMemo(() => subjectsForRows(syllabusUnits, rows, evidence), [syllabusUnits, rows, evidence]);
+  const setup = useMemo(() => {
+    const sections = (classesQuery.data ?? []).flatMap((c) =>
+      (c.class_teacher_sections ?? []).map((sec) => ({
+        label: `${c.name} ${sec.name}`,
+        studentCount: sec.student_count ?? 0,
+      }))
+    );
+    return setupChecklist(progressList, sections);
+  }, [classesQuery.data, progressList]);
 
   const loading = timetableQuery.isPending || periodsQuery.isPending || todayLogsQuery.isPending;
   const failed =
@@ -157,8 +169,35 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setSelectedISO(todayISO);
   };
 
+  const normText = (v: string | null | undefined) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const resetPicker = () => {
+    setPickedUnitId(null);
+    setPickedChapterId(null);
+  };
+
+  /** Next incomplete topic for a target, pre-picked in the log form. */
+  const suggestNext = (target: (typeof myTeachingTargets)[number] | null) => {
+    if (!target) return;
+    const taught = taughtTopicKeys(allLogsQuery.data ?? [], target);
+    for (const unit of unitsForTarget(syllabusUnits, target)) {
+      for (const chapter of unit.chapters) {
+        const done =
+          String(chapter.status ?? '').toLowerCase() === 'completed' ||
+          taught.has(`${unit.title.trim().toLowerCase()}|${chapter.title.trim().toLowerCase()}`);
+        if (!done) {
+          setPickedUnitId(unit.id);
+          setPickedChapterId(chapter.id);
+          setTopic(chapter.title);
+          return;
+        }
+      }
+    }
+  };
+
   const openComplete = (row: DayLogRow) => {
     setEditing(null);
+    setAdding(false);
+    resetPicker();
     setTopic(row.log?.topic ?? '');
     setTopicDone(true);
     setHomework(row.log?.homework ?? '');
@@ -166,10 +205,35 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     setRemarks(row.log?.notes ?? '');
     setFormError(null);
     setCompleting(row);
+    if (!row.log) {
+      const target = myTeachingTargets.find(
+        (tg) =>
+          normText(tg.subjectName) === normText(row.subject) &&
+          normText(`${tg.className}${tg.sectionName ? ` · ${tg.sectionName}` : ''}`) === normText(row.classLabel)
+      );
+      suggestNext(target ?? null);
+    }
+  };
+
+  /** Log any assigned class/section/subject, even with no period today. */
+  const openAdd = () => {
+    setEditing(null);
+    setCompleting(null);
+    resetPicker();
+    setAddTargetKey((prev) => prev ?? myTeachingTargets[0]?.key ?? null);
+    setTopic('');
+    setTopicDone(true);
+    setHomework('');
+    setPublishAsAssignment(false);
+    setRemarks('');
+    setFormError(null);
+    setAdding(true);
+    suggestNext(myTeachingTargets.find((tg) => tg.key === (addTargetKey ?? myTeachingTargets[0]?.key)) ?? myTeachingTargets[0] ?? null);
   };
 
   const openEdit = (entry: ClassLogEntry) => {
     setCompleting(null);
+    setAdding(false);
     setTopic(entry.topic);
     setTopicDone(entry.topicProgress >= 100 || entry.completedTopics.length > 0);
     setHomework(entry.homework ?? '');
@@ -181,9 +245,27 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
   const closeModal = () => {
     if (busy) return;
     setCompleting(null);
+    setAdding(false);
     setEditing(null);
     setFormError(null);
   };
+
+  // The assigned target the open modal is about (Add chooser or timetable row).
+  const addTarget = myTeachingTargets.find((target) => target.key === addTargetKey) ?? myTeachingTargets[0] ?? null;
+  const completingTarget = completing
+    ? myTeachingTargets.find(
+        (target) =>
+          normText(target.subjectName) === normText(completing.subject) &&
+          normText(`${target.className}${target.sectionName ? ` · ${target.sectionName}` : ''}`) === normText(completing.classLabel)
+      ) ?? null
+    : null;
+  const modalTarget = adding ? addTarget : completingTarget;
+  const modalUnits = useMemo(
+    () => (modalTarget ? unitsForTarget(syllabusUnits, modalTarget) : []),
+    [modalTarget, syllabusUnits]
+  );
+  const pickedUnit = modalUnits.find((u) => u.id === pickedUnitId) ?? modalUnits[0] ?? null;
+  const pickedChapter = pickedUnit?.chapters.find((c) => c.id === pickedChapterId) ?? null;
 
   const submit = () => {
     if (busy) return;
@@ -205,13 +287,77 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
       );
       return;
     }
+    if (adding) {
+      if (!addTarget) return;
+      if (topic.trim() === '') {
+        setFormError(t('classlog.modal.topicRequired'));
+        return;
+      }
+      const already = logs.some(
+        (l) =>
+          normText(l.className) === normText(addTarget.className) &&
+          normText(l.section) === normText(addTarget.sectionName) &&
+          normText(l.subject) === normText(addTarget.subjectName)
+      );
+      if (already) {
+        setFormError(t('classlog.modal.alreadyLogged'));
+        return;
+      }
+      if (!submitLock.acquire()) return;
+      save.mutate(
+        {
+          entry: {
+            date: todayISO,
+            time: '',
+            className: addTarget.className,
+            section: addTarget.sectionName ?? '',
+            subject: addTarget.subjectName ?? '',
+            timetableSlotId: null,
+            homework: homework.trim(),
+            unitTitle: pickedChapter ? (pickedUnit?.title ?? '') : '',
+            chapterTitle: pickedChapter?.title ?? '',
+            topic: topic.trim(),
+            completedTopics: topicDone ? [pickedChapter?.title ?? topic.trim()] : [],
+            topicProgress: topicDone ? 100 : 0,
+            notes: remarks.trim(),
+          },
+        },
+        {
+          onSuccess: () => {
+            const trimmedHomework = homework.trim();
+            if (publishAsAssignment && trimmedHomework.length > 0) {
+              const tomorrowDate = new Date(ist.year, ist.month - 1, ist.day + 1);
+              const tomorrowISO = `${tomorrowDate.getFullYear()}-${String(tomorrowDate.getMonth() + 1).padStart(2, '0')}-${String(tomorrowDate.getDate()).padStart(2, '0')}`;
+              saveAssignment.mutate(
+                {
+                  input: {
+                    title: `${addTarget.subjectName ? `${addTarget.subjectName}: ` : ''}${topic.trim()}`.slice(0, 120),
+                    description: trimmedHomework,
+                    class_id: addTarget.classId,
+                    subject_id: addTarget.subjectId,
+                    due_date: tomorrowISO,
+                    status: 'active',
+                  },
+                },
+                { onSettled: () => closeModal() }
+              );
+            } else {
+              closeModal();
+            }
+          },
+          onError: () => setFormError(t('classlog.modal.failed')),
+          onSettled: () => {
+            submitLock.release();
+          },
+        }
+      );
+      return;
+    }
     if (!completing) return;
     if (topic.trim() === '') {
       setFormError(t('classlog.modal.topicRequired'));
       return;
     }
-    // Easy flow: the teacher just types what was taught. Structured
-    // ticks (Unit/Chapter) happen from the Syllabus screen instead.
     const trimmedTopic = topic.trim();
     const trimmedHomework = homework.trim();
     const shouldPublishHomework = publishAsAssignment && trimmedHomework.length > 0;
@@ -230,10 +376,10 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
           subject: completing.subject,
           timetableSlotId: completing.slotId,
           homework: trimmedHomework,
-          unitTitle: '',
-          chapterTitle: '',
+          unitTitle: pickedChapter ? (pickedUnit?.title ?? '') : '',
+          chapterTitle: pickedChapter?.title ?? '',
           topic: trimmedTopic,
-          completedTopics: topicDone ? [trimmedTopic] : [],
+          completedTopics: topicDone ? [pickedChapter?.title ?? trimmedTopic] : [],
           topicProgress: topicDone ? 100 : 0,
           notes: remarks.trim(),
         },
@@ -266,12 +412,14 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
     );
   };
 
-  const modalTitle = editing ?? completing;
+  const modalOpen = editing !== null || completing !== null || adding;
   const modalInfo = editing
     ? { classLabel: `${editing.className}${editing.section ? ` · ${editing.section}` : ''}`, subject: editing.subject, time: editing.time || editing.date }
     : completing
       ? { classLabel: completing.classLabel, subject: completing.subject, time: `${displayTime(completing.startTime)} - ${displayTime(completing.endTime)}` }
-      : null;
+      : adding && addTarget
+        ? { classLabel: `${addTarget.className}${addTarget.sectionName ? ` · ${addTarget.sectionName}` : ''}`, subject: addTarget.subjectName ?? '', time: todayISO }
+        : null;
 
   const openSyllabus = (classLabel?: string) => {
     if (classLabel) {
@@ -286,6 +434,7 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
       timetableQuery.refetch(),
       periodsQuery.refetch(),
       todayLogsQuery.refetch(),
+      allLogsQuery.refetch(),
       syllabusQuery.refetch(),
     ];
     if (tab === 'history') tasks.push(historyQuery.refetch());
@@ -343,20 +492,33 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
               <ErrorState error={timetableQuery.error ?? periodsQuery.error ?? todayLogsQuery.error} onRetry={refetchAll} />
             </Card>
           ) : rows.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon="calendar-outline"
-                title={t('classlog.noClasses')}
-                message={t('classlog.noClassesHint')}
-                actionLabel={t('classlog.viewSchedule')}
-                onAction={() => router.push('/teacher/(app)/(tabs)/schedule')}
+            <View style={styles.list}>
+              <Card>
+                <EmptyState
+                  icon="calendar-outline"
+                  title={t('classlog.noClasses')}
+                  message={t('classlog.noClassesHint')}
+                  actionLabel={t('classlog.viewSchedule')}
+                  onAction={() => router.push('/teacher/(app)/(tabs)/schedule')}
+                />
+              </Card>
+              {myTeachingTargets.length > 0 ? <Button label={t('classlog.addLog')} onPress={openAdd} /> : null}
+              <SetupChecklistCard setup={setup} />
+              <SyllabusProgressCard
+                title={t('classlog.progress.overall')}
+                subjects={progressList}
+                emptyMessage={t('classlog.progress.noSyllabusYet')}
+                viewLabel={t('classlog.progress.viewSyllabus')}
+                onView={() => openSyllabus()}
               />
-            </Card>
+            </View>
           ) : (
             <View style={styles.list}>
               <Text variant="caption">
                 {t('classlog.summary', { total: summary.total, completed: summary.completed, pending: summary.pending, upcoming: summary.upcoming })}
               </Text>
+              {myTeachingTargets.length > 0 ? <Button label={t('classlog.addLog')} onPress={openAdd} /> : null}
+              <SetupChecklistCard setup={setup} />
               {rows.map((row, i) => (
                 <Reveal key={row.key} index={i}>
                   <View style={styles.rowCard}>
@@ -385,10 +547,10 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
               ))}
               <SyllabusProgressCard
                 title={t('classlog.progress.overall')}
-                subjects={todaySubjects}
-                emptyMessage={t('classlog.progress.noSyllabus')}
+                subjects={progressList}
+                emptyMessage={t('classlog.progress.noSyllabusYet')}
                 viewLabel={t('classlog.progress.viewSyllabus')}
-                onView={() => openSyllabus(rows[0]?.classLabel)}
+                onView={() => openSyllabus()}
               />
             </View>
           )
@@ -525,27 +687,90 @@ export default function ClassLogScreen({ showBack = true }: { showBack?: boolean
             )}
             <SyllabusProgressCard
               title={t('classlog.progress.overall')}
-              subjects={historySubjects}
-              emptyMessage={t('classlog.progress.noSyllabus')}
+              subjects={progressList}
+              emptyMessage={t('classlog.progress.noSyllabusYet')}
               viewLabel={t('classlog.progress.viewSyllabus')}
-              onView={() => openSyllabus(historyEntries[0] ? `${historyEntries[0].className}${historyEntries[0].section ? ` · ${historyEntries[0].section}` : ''}` : undefined)}
+              onView={() => openSyllabus()}
             />
           </View>
         )}
       </CollapsingScreen>
 
-      <Modal visible={modalTitle !== null} onClose={closeModal} title={t('classlog.complete')}>
+      <Modal visible={modalOpen} onClose={closeModal} title={adding ? t('classlog.addLog') : t('classlog.complete')}>
         {modalInfo ? (
           <View style={styles.modalBody}>
-            <Text variant="caption">
-              {t('classlog.modal.class')}: {modalInfo.classLabel}
-            </Text>
-            <Text variant="caption">
-              {t('classlog.modal.subject')}: {modalInfo.subject}
-            </Text>
-            <Text variant="caption">
-              {t('classlog.modal.time')}: {modalInfo.time}
-            </Text>
+            {adding ? (
+              <>
+                <Text variant="caption">{t('classlog.modal.pickClassSubject')}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  {myTeachingTargets.map((target) => (
+                    <ChoiceChip
+                      key={target.key}
+                      label={target.label}
+                      selected={target.key === addTarget?.key}
+                      onPress={() => {
+                        setAddTargetKey(target.key);
+                        resetPicker();
+                        setTopic('');
+                        suggestNext(target);
+                      }}
+                    />
+                  ))}
+                </ScrollView>
+              </>
+            ) : (
+              <>
+                <Text variant="caption">
+                  {t('classlog.modal.class')}: {modalInfo.classLabel}
+                </Text>
+                <Text variant="caption">
+                  {t('classlog.modal.subject')}: {modalInfo.subject}
+                </Text>
+                <Text variant="caption">
+                  {t('classlog.modal.time')}: {modalInfo.time}
+                </Text>
+              </>
+            )}
+            {!editing ? (
+              modalUnits.length === 0 ? (
+                <Text variant="caption">{t('classlog.modal.noSyllabusYet')}</Text>
+              ) : (
+                <>
+                  <Text variant="caption">{t('classlog.modal.pickUnit')}</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {modalUnits.map((unit) => (
+                      <ChoiceChip
+                        key={unit.id}
+                        label={unit.title}
+                        selected={unit.id === pickedUnit?.id}
+                        onPress={() => {
+                          setPickedUnitId(unit.id);
+                          setPickedChapterId(null);
+                        }}
+                      />
+                    ))}
+                  </ScrollView>
+                  {pickedUnit && pickedUnit.chapters.length > 0 ? (
+                    <>
+                      <Text variant="caption">{t('classlog.modal.pickTopic')}</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                        {pickedUnit.chapters.map((chapter) => (
+                          <ChoiceChip
+                            key={chapter.id}
+                            label={chapter.title}
+                            selected={chapter.id === pickedChapterId}
+                            onPress={() => {
+                              setPickedChapterId(chapter.id);
+                              setTopic(chapter.title);
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    </>
+                  ) : null}
+                </>
+              )
+            ) : null}
             {editing && (editing.unitTitle || editing.chapterTitle) ? (
               <Text variant="caption">
                 {t('classlog.modal.savedUnit')}: {editing.unitTitle || '—'}
@@ -623,56 +848,6 @@ function LogSyllabusLines({ log }: { log: ClassLogEntry }) {
   );
 }
 
-export interface SubjectProgress {
-  name: string;
-  total: number;
-  completed: number;
-  percentage: number;
-}
-
-/** Per-subject syllabus progress for the given log entries' subjects (all subjects when entries are empty). */
-function subjectsForEntries(
-  units: readonly SyllabusUnit[],
-  entries: readonly ClassLogEntry[],
-  evidence: ReadonlySet<string> = new Set()
-): SubjectProgress[] {
-  const names = Array.from(new Set(entries.map((e) => e.subject).filter(Boolean)));
-  return subjectsForNames(units, names.length > 0 ? names : null, evidence);
-}
-
-/** Per-subject syllabus progress for the given timetable rows' subjects. */
-function subjectsForRows(
-  units: readonly SyllabusUnit[],
-  rows: readonly DayLogRow[],
-  evidence: ReadonlySet<string> = new Set()
-): SubjectProgress[] {
-  const names = Array.from(new Set(rows.map((r) => r.subject).filter(Boolean)));
-  return subjectsForNames(units, names.length > 0 ? names : null, evidence);
-}
-
-function subjectsForNames(
-  units: readonly SyllabusUnit[],
-  names: readonly string[] | null,
-  evidence: ReadonlySet<string> = new Set()
-): SubjectProgress[] {
-  const norm = (v: string) => v.trim().toLowerCase();
-  const groups = new Map<string, SyllabusUnit[]>();
-  for (const u of units) {
-    const name = (u.subjectName ?? '').trim();
-    if (!name) continue;
-    if (names && !names.some((n) => norm(n) === norm(name))) continue;
-    groups.set(name, [...(groups.get(name) ?? []), u]);
-  }
-  // Every requested subject appears, even without syllabus units, so the
-  // teacher sees all of today's subjects instead of a silent subset.
-  if (names) {
-    for (const n of names) {
-      if (!Array.from(groups.keys()).some((g) => norm(g) === norm(n))) groups.set(n.trim(), []);
-    }
-  }
-  return Array.from(groups.entries()).map(([name, subjectUnits]) => ({ name, ...effectiveProgress(subjectUnits, evidence) }));
-}
-
 /** "3 of 4 topics · 75%" card with a progress bar. */
 function DayProgressCard({ title, total, completed, percentage, topicsLabel }: { title: string; total: number; completed: number; percentage: number; topicsLabel: string }) {
   const styles = useStyles(createStyles);
@@ -697,9 +872,45 @@ function DayProgressCard({ title, total, completed, percentage, topicsLabel }: {
   );
 }
 
-/** Compact per-subject syllabus bars with a link to the full syllabus screen. */
-function SyllabusProgressCard({ title, subjects, emptyMessage, viewLabel, onView }: { title: string; subjects: SubjectProgress[]; emptyMessage: string; viewLabel: string; onView: () => void }) {
+/** Own-scope setup: syllabus per subject + students per class-teacher section. */
+function SetupChecklistCard({ setup }: { setup: ReturnType<typeof setupChecklist> }) {
   const styles = useStyles(createStyles);
+  const t = useT();
+  const { colors } = useTheme();
+  if (setup.items.length === 0) return null;
+  return (
+    <Card>
+      <View style={styles.progressHead}>
+        <Text variant="label">{t('classlog.setup.title')}</Text>
+        <Text variant="label" tabular>
+          {t('classlog.setup.ready', { percent: setup.percentage })}
+        </Text>
+      </View>
+      <View accessible accessibilityRole="progressbar" style={styles.progressTrack}>
+        <View style={[styles.progressFill, { width: `${setup.percentage}%` }]} />
+      </View>
+      {setup.items.map((item) => (
+        <View key={item.key} style={styles.checkRow}>
+          <Ionicons
+            name={item.done ? 'checkmark-circle' : 'ellipse-outline'}
+            size={18}
+            color={item.done ? colors.goodDot : colors.faint}
+          />
+          <Text variant="caption">
+            {item.key.startsWith('syllabus-')
+              ? t('classlog.setup.syllabus', { label: item.label })
+              : t('classlog.setup.students', { label: item.label })}
+          </Text>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+/** Per assigned class/section/subject: percent, current unit, last and next topic. */
+function SyllabusProgressCard({ title, subjects, emptyMessage, viewLabel, onView }: { title: string; subjects: TargetProgress[]; emptyMessage: string; viewLabel: string; onView: () => void }) {
+  const styles = useStyles(createStyles);
+  const t = useT();
   return (
     <Card>
       <View style={styles.progressHead}>
@@ -715,22 +926,29 @@ function SyllabusProgressCard({ title, subjects, emptyMessage, viewLabel, onView
       {subjects.length === 0 ? (
         <Text variant="caption">{emptyMessage}</Text>
       ) : (
-        subjects.slice(0, 6).map((s) => (
-          <View key={s.name} style={styles.subjectBar}>
+        subjects.map((s) => (
+          <View key={s.key} style={styles.subjectBar}>
             <View style={styles.progressHead}>
               <Text variant="caption" numberOfLines={1} style={styles.subjectName}>
-                {s.name}
+                {s.label}
               </Text>
-              {s.total > 0 ? (
+              {s.percentage !== null ? (
                 <Text variant="caption" tabular>
                   {s.percentage}% · {s.completed}/{s.total}
                 </Text>
               ) : null}
             </View>
-            {s.total > 0 ? (
-              <View accessible accessibilityRole="progressbar" style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${s.percentage}%` }]} />
-              </View>
+            {s.percentage !== null ? (
+              <>
+                <View accessible accessibilityRole="progressbar" style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${s.percentage}%` }]} />
+                </View>
+                {s.currentUnit ? <Text variant="caption">{t('classlog.progress.currentUnit', { unit: s.currentUnit })}</Text> : null}
+                {s.lastTopic ? <Text variant="caption">{t('classlog.progress.lastTopic', { topic: s.lastTopic })}</Text> : null}
+                <Text variant="caption">
+                  {s.nextTopic ? t('classlog.progress.nextTopic', { topic: s.nextTopic }) : t('classlog.progress.allDone')}
+                </Text>
+              </>
             ) : (
               <Text variant="caption">{emptyMessage}</Text>
             )}
@@ -805,6 +1023,7 @@ const createStyles = ({ colors, shadow }: Theme) =>
     dotActive: { backgroundColor: colors.onAccent },
     dotIdle: { width: 5, height: 5 },
     modalBody: { gap: spacing.md },
+    chipRow: { gap: 8, paddingRight: 8 },
     modalActions: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end' },
     formError: { ...fonts.semibold, color: colors.badFg },
     syllabusLines: { gap: 2 },
