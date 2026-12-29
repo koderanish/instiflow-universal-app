@@ -44,3 +44,7 @@ coverage/
 # generated native folders
 /ios
 /android
+
+# Firebase service-account keys are SECRETS — never commit (google-services.json is public config, fine to commit)
+*firebase-adminsdk*.json
+service-account*.json

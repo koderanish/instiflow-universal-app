@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import school from './school.config.json';
@@ -39,6 +42,18 @@ const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY?.trim() || undefined
 const projectId = process.env.EAS_PROJECT_ID?.trim() || '39ce206b-92dd-494e-b08d-762e5215c002';
 const owner = process.env.EAS_OWNER?.trim() || 'anishkumar101';
 
+/**
+ * Push credentials files (see docs/PUSH_SETUP.md). These are public client config, not secrets.
+ * Picked up automatically once present in the repo root, or via EAS file env vars
+ * (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST). Absent = app still builds, inbox-only.
+ */
+const googleServicesFile =
+  process.env.GOOGLE_SERVICES_JSON?.trim() ||
+  (existsSync(join(__dirname, 'google-services.json')) ? './google-services.json' : undefined);
+const googleServiceInfoPlist =
+  process.env.GOOGLE_SERVICE_INFO_PLIST?.trim() ||
+  (existsSync(join(__dirname, 'GoogleService-Info.plist')) ? './GoogleService-Info.plist' : undefined);
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: `InstiFlow${variant.nameSuffix}`,
@@ -63,6 +78,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier,
     supportsTablet: false,
+    ...(googleServiceInfoPlist ? { googleServicesFile: googleServiceInfoPlist } : {}),
     infoPlist: {
       NSCameraUsageDescription: 'Scan the Principal attendance QR code to mark attendance.',
       NSLocationWhenInUseUsageDescription:
@@ -74,6 +90,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: bundleIdentifier,
+    ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {
       backgroundColor: school.accent,
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -112,6 +129,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-notifications',
       {
+        icon: './assets/images/android-icon-monochrome.png',
         color: school.accent,
         defaultChannel: 'default',
       },
