@@ -1,0 +1,68 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# environment files — NEVER commit real env values, tokens, or credentials
+.env
+.env.*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+
+# test coverage
+coverage/
+
+# generated native folders
+/ios
+/android
+
+# Firebase service-account keys are SECRETS — never commit (google-services.json is public config, fine to commit)
+*firebase-adminsdk*.json
+service-account*.json
+
+# EAS local credentials file (points at keystores/certs) — never commit.
+# Per-school generated artwork in assets/schools/<id>/ IS meant to be
+# committed once generated (scripts/generate-school-assets.py), and
+# schools/<id>/google-services.json + GoogleService-Info.plist are
+# public Firebase client config, also committable.
+credentials.json
+
+# .easignore replaces .gitignore for the EAS upload archive, so the rules
+# above are copied from .gitignore. Generated school-build files below are
+# untracked in CI and MUST reach the EAS builder: google-services.json is
+# public Firebase client config (not a secret) and app.config.ts fails a
+# production build without it; assets/schools/** is the generated artwork.
+!schools/*.config.json
+!schools/*/google-services.json
+!schools/*/GoogleService-Info.plist
+!schools/*/logo.*.b64
+!assets/schools/**

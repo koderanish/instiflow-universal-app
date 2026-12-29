@@ -21,7 +21,12 @@
  *   2. Registers the school in src/shared/config/school.ts (static import —
  *      without this the app crashes at launch with "Unknown SCHOOL_ID").
  *   3. Upserts eas.json profiles <id>-internal (APK) and <id>-production
- *      (AAB), both credentialsSource "remote" on the requested channel.
+ *      (AAB). A committed profile is preserved as-is (channel, environment,
+ *      credentialsSource, autoIncrement) so CI builds exactly like local;
+ *      only missing fields are filled (credentialsSource "remote"). The
+ *      reported channel is the profile's real channel.
+ *   5. Ensures .easignore un-ignores generated school files
+ *      (google-services.json, artwork, config) so they reach the builder.
  *   4. Fetches the logo when LOGO_URL is given; otherwise the build uses
  *      the shared InstiFlow artwork + initials tile as placeholder.
  *
@@ -142,28 +147,112 @@ export function upsertEasProfiles(eas, id, channel) {
     EXPO_PUBLIC_APP_ENV: 'production',
     EXPO_PUBLIC_API_URL: API_URL,
   };
+  eas.cli ??= {};
+  // Remote version source + autoIncrement is how local builds get their
+  // versionCode; never let a generated profile fall back to a local
+  // versionCode that app.config.ts does not set.
+  eas.cli.appVersionSource ??= 'remote';
   eas.build ??= {};
   eas.submit ??= {};
   // Internal APK and production AAB share one channel (same as DMPS), so an
   // OTA published to that channel reaches both binaries.
-  eas.build[`${id}-internal`] = {
+  //
+  // An existing committed profile wins over the dispatched inputs: CI must
+  // build with exactly the profile that works locally (same channel,
+  // environment, credentialsSource, autoIncrement, buildType). The backend
+  // dispatched channel "dmps-internal" for DMPS while the committed
+  // delhi-model-internal profile uses "delhi-model-production" — overwriting
+  // it made the CI binary listen on a channel no OTA is published to, and
+  // diverged from every local build. Only missing fields are filled in;
+  // env identity (SCHOOL_ID etc.) is always forced to this school.
+  const mergeProfile = (existing, defaults) => ({
+    ...defaults,
+    ...(existing ?? {}),
+    android: { ...defaults.android, ...(existing?.android ?? {}) },
+    env: { ...(existing?.env ?? {}), ...env },
+  });
+  eas.build[`${id}-internal`] = mergeProfile(eas.build[`${id}-internal`], {
     distribution: 'internal',
     autoIncrement: true,
     credentialsSource: 'remote',
     channel,
     environment: 'production',
     android: { buildType: 'apk' },
-    env,
-  };
-  eas.build[`${id}-production`] = {
+  });
+  eas.build[`${id}-production`] = mergeProfile(eas.build[`${id}-production`], {
     autoIncrement: true,
     credentialsSource: 'remote',
-    channel,
+    channel: eas.build[`${id}-internal`].channel,
+    environment: 'production',
     android: { buildType: 'app-bundle' },
-    env,
-  };
+  });
   eas.submit[`${id}-production`] ??= {};
   return eas;
+}
+
+/**
+ * Files generated in the CI checkout that MUST reach the EAS builder:
+ * the Firebase client config app.config.ts requires for production builds,
+ * the generated school artwork, and the school config/logo they came from.
+ * They are untracked in CI, and EAS decides the upload archive from
+ * .easignore (or .gitignore when no .easignore exists) — an ignore rule
+ * matching any of them silently drops it and the build only fails on the
+ * builder, after queueing. .easignore replaces .gitignore for EAS, so it
+ * starts as a copy of .gitignore and then explicitly un-ignores these.
+ */
+export const EASIGNORE_UNIGNORE = [
+  '!schools/*.config.json',
+  '!schools/*/google-services.json',
+  '!schools/*/GoogleService-Info.plist',
+  '!schools/*/logo.*.b64',
+  '!assets/schools/**',
+];
+
+const EASIGNORE_DEFAULT_EXCLUDES = [
+  'node_modules/',
+  '.expo/',
+  'dist/',
+  'web-build/',
+  'expo-env.d.ts',
+  '.env',
+  '.env.*',
+  '!.env.example',
+  '/ios',
+  '/android',
+  'credentials.json',
+  '*.jks',
+  '*.p8',
+  '*.p12',
+  '*.key',
+  '*.mobileprovision',
+  '*.pem',
+  '*firebase-adminsdk*.json',
+  'service-account*.json',
+];
+
+export function ensureEasignore(root) {
+  const easignorePath = join(root, '.easignore');
+  let content;
+  if (existsSync(easignorePath)) {
+    content = readFileSync(easignorePath, 'utf8');
+  } else if (existsSync(join(root, '.gitignore'))) {
+    content = readFileSync(join(root, '.gitignore'), 'utf8');
+  } else {
+    content = EASIGNORE_DEFAULT_EXCLUDES.join('\n') + '\n';
+  }
+  const present = new Set(content.split('\n').map((line) => line.trim()));
+  const missing = EASIGNORE_UNIGNORE.filter((line) => !present.has(line));
+  if (missing.length > 0) {
+    content =
+      content.replace(/\n*$/, '\n') +
+      '\n# Generated school-build files must reach the EAS builder (see\n' +
+      '# scripts/prepare-school-build.mjs ensureEasignore). google-services.json\n' +
+      '# is public Firebase client config, not a secret.\n' +
+      missing.join('\n') +
+      '\n';
+  }
+  writeFileSync(easignorePath, content);
+  return easignorePath;
 }
 
 function registryVarName(id) {
@@ -279,12 +368,6 @@ async function main() {
   const existing = findExistingSchool(configs, inputs);
   const id = existing?.id ?? deriveSchoolId(inputs.schoolCode);
   const channel = inputs.channel || `${id}-production`;
-  if (channel !== `${id}-production`)
-    console.warn(
-      `Warning: channel "${channel}" is not "${id}-production". OTA publishing ` +
-        `(scripts/ota-all.mjs) expects <school-id>-production; updates must be ` +
-        `published to branch "${channel}" for this binary to receive them.`,
-    );
 
   const easOwner =
     existing?.easOwner || configs.find((c) => c.easOwner)?.easOwner || 'anishkumar101';
@@ -333,11 +416,34 @@ async function main() {
   const eas = upsertEasProfiles(readJson(easPath), id, channel);
   writeFileSync(easPath, JSON.stringify(eas, null, 2) + '\n');
 
+  // The channel the binary will actually listen on: a committed profile's
+  // channel wins over the dispatched one (see upsertEasProfiles). Report
+  // the real one in outputs/state/callback, never the dispatched guess.
+  const profileName = `${id}-${inputs.profile}`;
+  const actualChannel = eas.build[profileName]?.channel ?? channel;
+  if (actualChannel !== channel)
+    console.warn(
+      `Warning: dispatched channel "${channel}" differs from committed profile ` +
+        `"${profileName}" channel "${actualChannel}"; building with "${actualChannel}" ` +
+        'so CI matches local builds and OTA publishing. Fix the backend channel ' +
+        `for ${inputs.schoolCode} to "${actualChannel}".`,
+    );
+  if (actualChannel !== `${id}-production`)
+    console.warn(
+      `Warning: channel "${actualChannel}" is not "${id}-production". OTA publishing ` +
+        `(scripts/ota-all.mjs) expects <school-id>-production; updates must be ` +
+        `published to branch "${actualChannel}" for this binary to receive them.`,
+    );
+
+  // Generated google-services.json / artwork / config are untracked in CI;
+  // make sure the EAS upload archive cannot ignore them away.
+  ensureEasignore(root);
+
   const outputs = {
     school_id: id,
     school_slug: config.slug,
-    profile_name: `${id}-${inputs.profile}`,
-    channel,
+    profile_name: profileName,
+    channel: actualChannel,
     eas_owner: config.easOwner,
     eas_project_id: config.easProjectId ?? '',
     has_logo: String(hasLogo),
@@ -350,7 +456,8 @@ async function main() {
     school_id: id,
     school_slug: config.slug,
     profile_name: outputs.profile_name,
-    channel,
+    channel: actualChannel,
+    dispatched_channel: channel,
     eas_project_id: config.easProjectId ?? null,
   });
   console.log(

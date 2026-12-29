@@ -8,13 +8,16 @@
  *   GOOGLE_SERVICES_JSON_BASE64  base64 of google-services.json (secret;
  *                                raw JSON is also accepted)
  *   PACKAGE_NAME                 package that must be registered
- *   SCHOOL_ID                    writes schools/<id>/google-services.json
+ *   SCHOOL_ID                    writes the exact path app.config.ts reads:
+ *                                firebase.androidGoogleServicesFile from
+ *                                schools/<id>.config.json (canonical
+ *                                schools/<id>/google-services.json too)
  *
  * Fails with a clear, actionable message when the package is not in the
  * file — the workflow cannot register Firebase apps by itself.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function decodeGoogleServices(raw) {
@@ -59,6 +62,30 @@ export function assertPackageRegistered(parsed, packageName) {
   return packages;
 }
 
+/**
+ * The path app.config.ts will look for on the EAS builder. Writing only a
+ * hardcoded schools/<id>/google-services.json breaks any school whose
+ * config points elsewhere: config verification in CI would pass/fail on a
+ * different file than the builder needs, and a production EAS build throws
+ * on the missing file only after queueing. Resolve from the school config,
+ * refuse paths escaping the repo, and write both locations.
+ */
+export function resolveGoogleServicesPaths(root, schoolId, schoolConfig) {
+  const canonical = join('schools', schoolId, 'google-services.json');
+  const configured = schoolConfig?.firebase?.androidGoogleServicesFile?.trim();
+  const paths = [canonical];
+  if (configured) {
+    const rel = configured.replace(/^\.\//, '');
+    const abs = resolve(root, rel);
+    if (relative(resolve(root), abs).startsWith('..'))
+      throw new Error(
+        `firebase.androidGoogleServicesFile "${configured}" for ${schoolId} escapes the repo; refusing.`,
+      );
+    if (rel !== canonical) paths.unshift(rel);
+  }
+  return paths;
+}
+
 function mergeState(patch) {
   const statePath = process.env.SCHOOL_BUILD_STATE;
   if (!statePath) return;
@@ -84,11 +111,30 @@ function main() {
   const parsed = decodeGoogleServices(process.env.GOOGLE_SERVICES_JSON_BASE64);
   const packages = assertPackageRegistered(parsed, packageName);
 
-  const dir = join(root, 'schools', schoolId);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'google-services.json'), JSON.stringify(parsed, null, 2) + '\n');
+  let schoolConfig = null;
+  const configPath = join(root, 'schools', `${schoolId}.config.json`);
+  if (existsSync(configPath)) {
+    try {
+      schoolConfig = JSON.parse(readFileSync(configPath, 'utf8'));
+    } catch {
+      throw new Error(`schools/${schoolId}.config.json is not valid JSON; cannot resolve Firebase path.`);
+    }
+    if (schoolConfig.bundleId && schoolConfig.bundleId !== packageName)
+      throw new Error(
+        `PACKAGE_NAME "${packageName}" does not match schools/${schoolId}.config.json ` +
+          `bundleId "${schoolConfig.bundleId}". Refusing to write google-services.json ` +
+          'for the wrong package.',
+      );
+  }
+  const paths = resolveGoogleServicesPaths(root, schoolId, schoolConfig);
+  for (const rel of paths) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), JSON.stringify(parsed, null, 2) + '\n');
+  }
+  mergeState({ google_services_file: paths[0] });
   console.log(
-    `google-services.json written for ${schoolId}; package ${packageName} is registered ` +
+    `google-services.json written for ${schoolId} at ${paths.join(' and ')}; ` +
+      `package ${packageName} is registered ` +
       `(${packages.length} Android app(s) in shared Firebase project).`,
   );
 }

@@ -57,6 +57,7 @@ export function buildPayload(env, state) {
     eas_project_id: state.eas_project_id ?? null,
     eas_build_id: state.eas_build_id ?? null,
     eas_build_url: state.eas_build_url ?? null,
+    eas_build_status: state.eas_build_status ?? null,
     artifact_url: state.artifact_url ?? null,
     github_run_id: env.GITHUB_RUN_ID ?? null,
     github_run_url: runUrl,

@@ -27,10 +27,23 @@ What the workflow does:
    with a stable `error_code` and the exact owner action needed.
 
 Generated files live only in the CI runner — **the workflow does not commit
-anything back to the repo**. EAS Build's default upload includes
-uncommitted/untracked working-directory files (except gitignored ones), so
-the generated config, registry entry, profiles, artwork and
-`google-services.json` all reach the builder. Re-running for the same school is safe: the
+anything back to the repo**. EAS Build's upload archive is decided by
+`.easignore` (which replaces `.gitignore` for EAS): the committed
+`.easignore` copies `.gitignore` and explicitly un-ignores the generated
+school files (`schools/*/google-services.json`, `assets/schools/**`, school
+config/logo), and `prepare-school-build.mjs` re-ensures those lines in the
+runner, so the generated config, registry entry, profiles, artwork and
+`google-services.json` all reach the builder. `google-services.json` is
+written to the exact `firebase.androidGoogleServicesFile` path from the
+school config — the path `app.config.ts` requires on the builder.
+
+A committed EAS profile is never overwritten by dispatched inputs: channel,
+environment, `credentialsSource` and `autoIncrement` stay exactly as in
+local builds (e.g. DMPS dispatched with channel `dmps-internal` still builds
+`delhi-model-internal` on `delhi-model-production`, and the callback reports
+that real channel). Only a school with no committed profile gets a generated
+one from the dispatched channel. Fix the backend to dispatch
+`<school-id>-production` so inputs match reality. Re-running for the same school is safe: the
 school id, slug and profiles are derived deterministically, `eas init`
 re-links the same project, and the callback returns `eas_project_id` so the
 backend can store it and pass it back as the `eas_project_id` input next

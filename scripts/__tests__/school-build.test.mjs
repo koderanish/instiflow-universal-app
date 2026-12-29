@@ -10,6 +10,8 @@ import {
   buildSchoolConfig,
   deriveSchoolId,
   deriveScheme,
+  EASIGNORE_UNIGNORE,
+  ensureEasignore,
   findExistingSchool,
   upsertEasProfiles,
   upsertRegistry,
@@ -18,8 +20,9 @@ import {
 import {
   assertPackageRegistered,
   decodeGoogleServices,
+  resolveGoogleServicesPaths,
 } from '../prepare-google-services.mjs';
-import { classifyEasFailure, parseEasBuildJson } from '../parse-eas-build.mjs';
+import { classifyEasFailure, logTail, parseEasBuildJson } from '../parse-eas-build.mjs';
 import { buildPayload, validateCallbackUrl } from '../app-build-callback.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -281,4 +284,162 @@ test('prepare CLI: DMPS reuses delhi-model and keeps appName/project', () => {
   assert.equal(existsSync(join(root, 'schools', 'dmps.config.json')), false);
   const config = JSON.parse(readFileSync(join(root, 'schools', 'delhi-model.config.json'), 'utf8'));
   assert.equal(config.appName, 'Delhi Model');
+});
+
+test('eas profiles: committed profile preserved over dispatched channel', () => {
+  // DMPS regression: backend dispatched channel dmps-internal, committed
+  // delhi-model-internal uses delhi-model-production (local builds + OTA).
+  const eas = upsertEasProfiles(
+    {
+      cli: { appVersionSource: 'remote' },
+      build: {
+        'delhi-model-internal': {
+          distribution: 'internal',
+          autoIncrement: true,
+          credentialsSource: 'remote',
+          channel: 'delhi-model-production',
+          environment: 'production',
+          android: { buildType: 'apk' },
+          env: { SCHOOL_ID: 'delhi-model' },
+        },
+      },
+      submit: {},
+    },
+    'delhi-model',
+    'dmps-internal',
+  );
+  assert.equal(eas.build['delhi-model-internal'].channel, 'delhi-model-production');
+  assert.equal(eas.build['delhi-model-production'].channel, 'delhi-model-production');
+  assert.equal(eas.build['delhi-model-internal'].env.EXPO_PUBLIC_SCHOOL_ID, 'delhi-model');
+  assert.equal(eas.cli.appVersionSource, 'remote');
+});
+
+test('ensureEasignore un-ignores generated school files, keeps secrets out', () => {
+  const root = mkdtempSync(join(tmpdir(), 'school-easignore-'));
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n.env\ncredentials.json\n');
+  ensureEasignore(root);
+  const once = readFileSync(join(root, '.easignore'), 'utf8');
+  for (const line of EASIGNORE_UNIGNORE) assert.ok(once.includes(line), line);
+  assert.ok(once.includes('credentials.json'));
+  assert.ok(once.includes('.env'));
+  ensureEasignore(root);
+  assert.equal(readFileSync(join(root, '.easignore'), 'utf8'), once);
+});
+
+test('google-services paths follow school config firebase path', () => {
+  assert.deepEqual(resolveGoogleServicesPaths('/repo', 'dmps', null), [
+    'schools/dmps/google-services.json',
+  ]);
+  assert.deepEqual(
+    resolveGoogleServicesPaths('/repo', 'dmps', {
+      firebase: { androidGoogleServicesFile: './firebase/dmps.json' },
+    }),
+    ['firebase/dmps.json', 'schools/dmps/google-services.json'],
+  );
+  assert.throws(
+    () =>
+      resolveGoogleServicesPaths('/repo', 'dmps', {
+        firebase: { androidGoogleServicesFile: '../outside.json' },
+      }),
+    /escapes the repo/,
+  );
+});
+
+test('eas failure: real error, build url and log tail reach the callback', () => {
+  const build = parseEasBuildJson(
+    JSON.stringify([
+      {
+        id: 'b-9',
+        status: 'errored',
+        buildDetailsPageUrl: 'https://expo.dev/builds/b-9',
+        error: { message: 'Gradle build failed with unknown error', errorCode: 'EAS_BUILD_UNKNOWN_GRADLE_ERROR' },
+      },
+    ]),
+  );
+  assert.equal(build.eas_error, 'Gradle build failed with unknown error');
+  const failure = classifyEasFailure('\u001b[31mBuild failed\u001b[0m\nsee logs above', build);
+  assert.equal(failure.error_code, 'eas_build_failed');
+  assert.match(failure.error, /expo\.dev\/builds\/b-9/);
+  assert.match(failure.error, /Gradle build failed/);
+  assert.match(failure.error, /see logs above/);
+  assert.ok(!failure.error.includes('\u001b'));
+  const firebase = classifyEasFailure(
+    '[white-label] Firebase android file is MISSING for Delhi Model: ' +
+      './schools/delhi-model/google-services.json does not exist',
+  );
+  assert.equal(firebase.error_code, 'firebase_setup_failed');
+  assert.match(firebase.error, /Last log lines/);
+  assert.equal(logTail('a\n\n\nb'), 'a\nb');
+});
+
+test('parse CLI: log mode merges sibling eas-build.json into state', () => {
+  const root = mkdtempSync(join(tmpdir(), 'school-parse-'));
+  writeFileSync(join(root, 'eas-build.log'), 'remote build errored\n');
+  writeFileSync(
+    join(root, 'eas-build.json'),
+    JSON.stringify([
+      {
+        id: 'b-42',
+        status: 'errored',
+        buildDetailsPageUrl: 'https://expo.dev/builds/b-42',
+        error: { message: 'google-services.json does not exist on builder' },
+      },
+    ]),
+  );
+  const statePath = join(root, 'state.json');
+  writeFileSync(statePath, JSON.stringify({ school_id: 'delhi-model' }));
+  try {
+    execFileSync('node', [join(SCRIPTS, 'parse-eas-build.mjs'), '--log-file', join(root, 'eas-build.log')], {
+      env: { ...process.env, SCHOOL_BUILD_STATE: statePath },
+      encoding: 'utf8',
+    });
+  } catch {
+    // parse script exits 0 in log mode; stderr carries the classification
+  }
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  assert.equal(state.eas_build_id, 'b-42');
+  assert.equal(state.eas_build_url, 'https://expo.dev/builds/b-42');
+  assert.equal(state.eas_build_status, 'errored');
+  assert.equal(state.error_code, 'firebase_setup_failed');
+  assert.match(state.error, /b-42/);
+});
+
+test('prepare CLI: DMPS dispatched dmps-internal keeps committed channel', () => {
+  const root = makeTempRepo();
+  writeFileSync(
+    join(root, 'eas.json'),
+    JSON.stringify(
+      {
+        cli: { appVersionSource: 'remote' },
+        build: {
+          'delhi-model-internal': {
+            distribution: 'internal',
+            autoIncrement: true,
+            credentialsSource: 'remote',
+            channel: 'delhi-model-production',
+            environment: 'production',
+            android: { buildType: 'apk' },
+            env: { SCHOOL_ID: 'delhi-model' },
+          },
+        },
+        submit: {},
+      },
+      null,
+      2,
+    ),
+  );
+  const out = JSON.parse(
+    runPrepare(root, {
+      SCHOOL_CODE: 'DMPS',
+      SCHOOL_NAME: 'Delhi Model Public School',
+      PACKAGE_NAME: 'com.instiflow.dmps',
+      CHANNEL: 'dmps-internal',
+      PROFILE: 'internal',
+    }),
+  );
+  assert.equal(out.channel, 'delhi-model-production');
+  assert.equal(out.profile_name, 'delhi-model-internal');
+  const easignore = readFileSync(join(root, '.easignore'), 'utf8');
+  assert.ok(easignore.includes('!schools/*/google-services.json'));
+  assert.ok(easignore.includes('!assets/schools/**'));
 });
