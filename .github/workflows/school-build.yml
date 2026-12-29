@@ -1,0 +1,286 @@
+name: School build (white-label Android)
+
+# Automated per-school Android build, dispatched by the InstiFlow backend
+# (or manually). Internal = APK, production = AAB. Status is reported to
+# callback_url (running / succeeded / failed) with header
+# x-app-build-secret. Owner setup + limitations: docs/AUTOMATED_SCHOOL_BUILDS.md
+#
+# Inputs are only ever passed to steps through env vars, never interpolated
+# into shell commands.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Backend build job id (echoed in callbacks)
+        required: true
+        type: string
+      institution_id:
+        description: Backend institution id (echoed in callbacks)
+        required: true
+        type: string
+      school_code:
+        description: Backend school_code, e.g. DMPS
+        required: true
+        type: string
+      school_name:
+        description: School display name, e.g. Delhi Model Public School
+        required: true
+        type: string
+      package_name:
+        description: Android package, e.g. com.instiflow.dmps (must be registered in Firebase)
+        required: true
+        type: string
+      channel:
+        description: EAS Update channel, e.g. delhi-model-production
+        required: true
+        type: string
+      profile:
+        description: internal = APK, production = AAB
+        required: true
+        type: choice
+        options:
+          - internal
+          - production
+        default: internal
+      callback_url:
+        description: Backend callback URL (https). Empty = manual run, no callbacks.
+        required: false
+        type: string
+        default: ''
+      logo_url:
+        description: Optional https logo image URL (png/jpg/webp)
+        required: false
+        type: string
+        default: ''
+      accent_color:
+        description: Optional accent colour #RRGGBB
+        required: false
+        type: string
+        default: ''
+      eas_project_id:
+        description: Optional existing EAS project id (skips eas init)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One build per school+profile at a time; queue, never cancel a running build.
+concurrency:
+  group: school-build-${{ inputs.school_code }}-${{ inputs.profile }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      INSTITUTION_ID: ${{ inputs.institution_id }}
+      SCHOOL_CODE: ${{ inputs.school_code }}
+      SCHOOL_NAME: ${{ inputs.school_name }}
+      PACKAGE_NAME: ${{ inputs.package_name }}
+      CHANNEL: ${{ inputs.channel }}
+      PROFILE: ${{ inputs.profile }}
+      CALLBACK_URL: ${{ inputs.callback_url }}
+      LOGO_URL: ${{ inputs.logo_url }}
+      ACCENT_COLOR: ${{ inputs.accent_color }}
+      EAS_PROJECT_ID: ${{ inputs.eas_project_id }}
+      APP_BUILD_CALLBACK_SECRET: ${{ secrets.APP_BUILD_CALLBACK_SECRET }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Init build state
+        run: echo "SCHOOL_BUILD_STATE=$RUNNER_TEMP/school-build-state.json" >> "$GITHUB_ENV"
+
+      - name: Callback running
+        continue-on-error: true
+        env:
+          CALLBACK_STATUS: running
+        run: node scripts/app-build-callback.mjs
+
+      - name: Check required secrets
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          missing=""
+          [ -z "$EXPO_TOKEN" ] && missing="$missing EXPO_TOKEN"
+          [ -z "$GOOGLE_SERVICES_JSON_BASE64" ] && missing="$missing GOOGLE_SERVICES_JSON_BASE64"
+          if [ -n "$CALLBACK_URL" ] && [ -z "$APP_BUILD_CALLBACK_SECRET" ]; then
+            missing="$missing APP_BUILD_CALLBACK_SECRET"
+          fi
+          if [ -n "$missing" ]; then
+            ERROR_CODE=secrets_not_configured \
+            ERROR_MESSAGE="Missing GitHub Actions secret(s):$missing. Add them in repo Settings > Secrets and variables > Actions. See docs/AUTOMATED_SCHOOL_BUILDS.md." \
+              node scripts/app-build-callback.mjs --record-error
+            exit 1
+          fi
+          echo "Required secrets are present (values not printed)."
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install EAS CLI
+        run: |
+          npm install --global eas-cli@latest
+          eas --version
+
+      - name: Prepare school config, registry and EAS profiles
+        id: prepare
+        run: node scripts/prepare-school-build.mjs
+
+      - name: Decode and validate Firebase google-services.json
+        env:
+          SCHOOL_ID: ${{ steps.prepare.outputs.school_id }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: node scripts/prepare-google-services.mjs
+
+      - name: Generate school artwork from logo
+        if: steps.prepare.outputs.has_logo == 'true'
+        env:
+          SCHOOL_ID: ${{ steps.prepare.outputs.school_id }}
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 scripts/generate-school-assets.py "$SCHOOL_ID"
+
+      - name: Ensure EAS project exists
+        id: eas-project
+        env:
+          SCHOOL_ID: ${{ steps.prepare.outputs.school_id }}
+          EAS_OWNER: ${{ steps.prepare.outputs.eas_owner }}
+          EXISTING_PROJECT_ID: ${{ steps.prepare.outputs.eas_project_id }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$EXISTING_PROJECT_ID" ]; then
+            echo "EAS project already configured: $EXISTING_PROJECT_ID"
+            exit 0
+          fi
+          # Create or link @<owner>/<slug> without prompts. app.config.ts is
+          # dynamic, so eas init cannot write the project id into it; we
+          # parse the JSON result and pin it into the school config instead.
+          had_app_json=false
+          [ -f app.json ] && had_app_json=true
+          if ! SCHOOL_ID="$SCHOOL_ID" EXPO_PUBLIC_SCHOOL_ID="$SCHOOL_ID" \
+               APP_ENV=production EXPO_PUBLIC_APP_ENV=production \
+               eas init --account "$EAS_OWNER" --json --non-interactive \
+               > "$RUNNER_TEMP/eas-init.json" 2> "$RUNNER_TEMP/eas-init.log"; then
+            cat "$RUNNER_TEMP/eas-init.log"
+            ERROR_CODE=eas_project_setup_failed \
+            ERROR_MESSAGE="eas init could not create/link the EAS project for $SCHOOL_ID (see workflow log). Owner may need to create the project once at expo.dev and pass eas_project_id. See docs/AUTOMATED_SCHOOL_BUILDS.md." \
+              node scripts/app-build-callback.mjs --record-error
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/eas-init.log" || true
+          project_id="$(jq -r '.id // .projectId // .project.id // empty' "$RUNNER_TEMP/eas-init.json")"
+          if [ -z "$project_id" ]; then
+            cat "$RUNNER_TEMP/eas-init.json"
+            ERROR_CODE=eas_project_setup_failed \
+            ERROR_MESSAGE="eas init succeeded but returned no project id for $SCHOOL_ID (see workflow log). Pass eas_project_id explicitly. See docs/AUTOMATED_SCHOOL_BUILDS.md." \
+              node scripts/app-build-callback.mjs --record-error
+            exit 1
+          fi
+          # Undo any config file eas init touched; the school config is the
+          # single source of truth for the project id in this repo.
+          git checkout -- app.config.ts 2>/dev/null || true
+          if [ "$had_app_json" = "false" ] && [ -f app.json ]; then rm app.json; fi
+          SCHOOL_ID="$SCHOOL_ID" node scripts/prepare-school-build.mjs \
+            --set-eas-project-id "$project_id"
+          echo "EAS project ready: $project_id"
+
+      - name: Verify Expo config for this school
+        env:
+          SCHOOL_ID: ${{ steps.prepare.outputs.school_id }}
+        run: |
+          SCHOOL_ID="$SCHOOL_ID" EXPO_PUBLIC_SCHOOL_ID="$SCHOOL_ID" \
+          APP_ENV=production EXPO_PUBLIC_APP_ENV=production \
+            npx expo config --json > "$RUNNER_TEMP/expo-config.json"
+          node -e '
+            const fs = require("fs");
+            const config = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/expo-config.json", "utf8"));
+            const expo = config.expo ?? config;
+            const problems = [];
+            if (expo.android?.package !== process.env.PACKAGE_NAME)
+              problems.push(`android.package is "${expo.android?.package}", expected "${process.env.PACKAGE_NAME}"`);
+            if (!expo.extra?.eas?.projectId)
+              problems.push("extra.eas.projectId is missing");
+            if (!expo.android?.googleServicesFile)
+              problems.push("android.googleServicesFile is missing (push would not work)");
+            if (problems.length) {
+              console.error("Expo config check failed: " + problems.join("; "));
+              process.exit(1);
+            }
+            console.log(`Expo config OK: ${expo.name} (${expo.slug}) package=${expo.android.package} projectId=${expo.extra.eas.projectId}`);
+          '
+
+      # No full-repo typecheck gate here: a school build must not be blocked
+      # by unrelated type errors on main. The generated registry/config are
+      # covered by the script tests + Expo config verification above.
+      - name: Script tests
+        run: npm run test:scripts
+
+      - name: EAS build (Android)
+        env:
+          SCHOOL_ID: ${{ steps.prepare.outputs.school_id }}
+          PROFILE_NAME: ${{ steps.prepare.outputs.profile_name }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set +e
+          SCHOOL_ID="$SCHOOL_ID" EXPO_PUBLIC_SCHOOL_ID="$SCHOOL_ID" \
+          APP_ENV=production EXPO_PUBLIC_APP_ENV=production \
+            eas build --profile "$PROFILE_NAME" --platform android \
+              --non-interactive --json --wait \
+              --message "Automated school build $SCHOOL_CODE ($PROFILE) job $JOB_ID" \
+              > "$RUNNER_TEMP/eas-build.json" 2> "$RUNNER_TEMP/eas-build.log"
+          build_exit=$?
+          set -e
+          cat "$RUNNER_TEMP/eas-build.log" || true
+          if [ "$build_exit" -ne 0 ]; then
+            node scripts/parse-eas-build.mjs --log-file "$RUNNER_TEMP/eas-build.log" || true
+            exit "$build_exit"
+          fi
+          node scripts/parse-eas-build.mjs --json-file "$RUNNER_TEMP/eas-build.json"
+
+      - name: Upload build metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-build-${{ inputs.school_code }}-${{ inputs.profile }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/eas-build.json
+            ${{ runner.temp }}/school-build-state.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Callback succeeded
+        env:
+          CALLBACK_STATUS: succeeded
+        run: node scripts/app-build-callback.mjs
+
+      - name: Callback failed
+        if: failure()
+        continue-on-error: true
+        env:
+          CALLBACK_STATUS: failed
+        run: |
+          # If the build itself succeeded, a failed "succeeded" callback must
+          # not be followed by a false "failed" callback.
+          if [ -f "$SCHOOL_BUILD_STATE" ] && grep -q '"artifact_url": "http' "$SCHOOL_BUILD_STATE"; then
+            echo "Build succeeded but its callback failed; not sending a failed callback."
+            exit 0
+          fi
+          if [ ! -f "$SCHOOL_BUILD_STATE" ] || ! grep -q '"error_code"' "$SCHOOL_BUILD_STATE"; then
+            ERROR_CODE=workflow_failed \
+            ERROR_MESSAGE="School build workflow failed before EAS build completed. See the GitHub Actions run log." \
+              node scripts/app-build-callback.mjs --record-error
+          fi
+          node scripts/app-build-callback.mjs
