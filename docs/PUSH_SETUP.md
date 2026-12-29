@@ -4,46 +4,74 @@ App code is ready: presence + Expo push token register on login for every role,
 in-app inbox works without push. Pop-up push needs the two credential setups
 below plus a **new native build** (OTA alone cannot add push credentials).
 
-Identifiers in this app (variants install side by side):
+Push is **per school** (white-label): each school has its own bundle
+id/package, scheme, EAS project, signing credentials and Firebase app.
+See `docs/WHITE_LABEL.md`.
 
-| Profile | Android package / iOS bundle id |
-| --- | --- |
-| production | `com.instiflow.greenfield` |
-| preview | `com.instiflow.greenfield.preview` |
-| development | `com.instiflow.greenfield.dev` |
+## Delhi Model Public School (default school)
 
-EAS project: `@anishkumar101/instiflow-greenfield`
-(`39ce206b-92dd-494e-b08d-762e5215c002`, already in `app.config.ts`).
+Production identity — the Firebase Android app is registered with exactly
+this package name:
+
+- Android package / iOS bundle id: `com.instiflow.dmps`
+- Deep-link scheme: `dmps`
+- App nickname in Firebase: `Delhi Model Public School`
+- school_code: `DMPS`
+
+Non-production variants install side by side, so they need their own
+Firebase apps before push works on those builds:
+
+| EAS profile              | Android package / iOS bundle id | Scheme        |
+| ------------------------ | ------------------------------- | ------------- |
+| `delhi-model-production` | `com.instiflow.dmps`            | `dmps`        |
+| `delhi-model-preview`    | `com.instiflow.dmps.preview`    | `dmpspreview` |
+| `development`            | `com.instiflow.dmps.dev`        | `dmpsdev`     |
+
+Delhi Model still needs its own EAS project (`easProjectId: null` in
+`schools/delhi-model.config.json`) before EAS build/OTA can run for it —
+see `docs/WHITE_LABEL.md`.
+
+The legacy Greenfield build is preserved unchanged
+(`com.instiflow.greenfield`, scheme `instiflow`, EAS project
+`@anishkumar101/instiflow-greenfield`, profiles `preview` / `production`).
 
 ## 1. Android — Firebase (FCM)
 
 1. https://console.firebase.google.com → **Add project** → name `InstiFlow`
    (Analytics optional, can skip).
-2. **Add app → Android** three times, one per package name above
-   (at minimum production + preview). Nickname e.g. `InstiFlow`, `InstiFlow Preview`.
-3. Download **google-services.json** (one file covers all Android apps in the
-   project) and put it in the repo root. It is public client config, safe to
-   commit. `app.config.ts` picks it up automatically.
+2. **Add app → Android** with package name `com.instiflow.dmps`,
+   nickname `Delhi Model Public School`. Add
+   `com.instiflow.dmps.preview` (and `.dev` if needed) the same way
+   before testing push on a preview/dev build — a build whose package
+   name is not registered in Firebase gets no push token.
+3. Download **google-services.json** (one file covers all Android apps in
+   the project) and put it at `schools/delhi-model/google-services.json`.
+   It is public client config, safe to commit. `app.config.ts` picks it
+   up from the school config (or the `GOOGLE_SERVICES_JSON` EAS file
+   env var).
 4. Firebase Console → Project settings → **Service accounts** →
-   **Generate new private key**. This JSON is a **secret**: never commit it,
-   never paste it in chat. `.gitignore` blocks `*firebase-adminsdk*.json`.
+   **Generate new private key**. This JSON is a **secret**: never commit
+   it, never paste it in chat. `.gitignore` blocks
+   `*firebase-adminsdk*.json`.
 5. Upload it to EAS (from the app folder):
 
    ```bash
-   eas credentials
-   # Android → production → Push Notifications: Manage your FCM V1 credentials
+   eas credentials --profile delhi-model-production
+   # Android → Push Notifications: Manage your FCM V1 credentials
    # → Upload a new service account key → select the downloaded JSON
    ```
 
-   Repeat for the preview profile if EAS asks per profile. Verify with
+   Repeat for `delhi-model-preview` if EAS asks per profile. Verify with
    `eas credentials` → Android → each profile shows FCM V1 key present.
 
 ## 2. iOS — APNs (needs paid Apple Developer account)
 
 1. https://console.firebase.google.com → same project → **Add app → iOS**
-   for each bundle id above, download **GoogleService-Info.plist** to repo
-   root (public config, safe to commit; auto-detected by `app.config.ts`).
-2. APNs key: `eas credentials` → iOS → production →
+   with bundle id `com.instiflow.dmps` (plus `.preview` / `.dev`
+   variants), download **GoogleService-Info.plist** to
+   `schools/delhi-model/GoogleService-Info.plist` (public config, safe to
+   commit; picked up by `app.config.ts`).
+2. APNs key: `eas credentials --profile delhi-model-production` → iOS →
    **Push Notifications: Manage your Apple Push Notifications Key** →
    let EAS create/upload the `.p8` key (EAS logs into Apple for you), or
    upload an existing key from developer.apple.com → Keys.
@@ -55,21 +83,26 @@ EAS project: `@anishkumar101/instiflow-greenfield`
 ```bash
 cd ~/Desktop/Desktop/InstiFlow/InstiFlow-Mobile-App
 git pull && npm install
+python3 scripts/generate-school-assets.py delhi-model
 
-# Preview APK for phone testing (internal distribution)
-eas build --profile preview --platform android
+# Delhi Model preview APK for phone testing (internal distribution)
+npm run build:dmps:preview
+# = eas build --profile delhi-model-preview --platform android
 
-# Production
-eas build --profile production --platform android
-eas build --profile production --platform ios
+# Delhi Model production
+npm run build:dmps:production
+eas build --profile delhi-model-production --platform ios
 ```
 
 Install the new build on the phone (old build will not get pop-up push).
-After that, OTA updates work as before on the same runtime version.
+After that, OTA updates work on the same runtime version via
+`npm run ota:dmps:preview` / `npm run ota:dmps:production`
+(aliases of `ota:delhi-model:*`).
 
 ## 4. Test checklist
 
-1. Install preview build, login as parent (Rajesh) → allow notifications.
+1. Install the Delhi Model preview build, login as parent (Rajesh) →
+   allow notifications.
 2. Admin Panel → Communication → Send Update: count shows
    `with app ≥ 1 · push-ready ≥ 1`.
 3. Send update with app in background → pop-up notification appears.
@@ -78,6 +111,8 @@ After that, OTA updates work as before on the same runtime version.
 6. Kill app fully, send again → pop-up still arrives.
 7. Logout, send again → no pop-up for the logged-out user on that phone.
 
-If `push-ready` stays 0: check notification permission is granted, the build
-is the new native build (not Expo Go / old APK), and `eas credentials` shows
-the FCM V1 key / APNs key for that profile.
+If `push-ready` stays 0: check notification permission is granted, the
+build is the new native build (not Expo Go / old APK), the build's
+package name (`com.instiflow.dmps` / `.preview` / `.dev`) is registered
+in Firebase, and `eas credentials` shows the FCM V1 key / APNs key for
+that profile.

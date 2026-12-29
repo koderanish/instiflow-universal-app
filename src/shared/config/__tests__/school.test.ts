@@ -10,8 +10,8 @@ describe('white-label school registry', () => {
     expect(SCHOOL.shortName).toBe('DMPS');
     expect(SCHOOL.code).toBe('DMPS');
     expect(SCHOOL.appName).toBe('Delhi Model');
-    expect(SCHOOL.bundleId).toBe('com.instiflow.delhimodel');
-    expect(SCHOOL.scheme).toBe('delhimodel');
+    expect(SCHOOL.bundleId).toBe('com.instiflow.dmps');
+    expect(SCHOOL.scheme).toBe('dmps');
     expect(SCHOOL.logoDataUri).toMatch(/^data:image\/webp;base64,/);
   });
 

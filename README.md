@@ -77,7 +77,8 @@ npx expo-doctor
 White-label: one native app per school (name, icon, splash, bundle id,
 scheme, EAS project, OTA channels, credentials, Firebase). Identity
 lives in `schools/<id>.config.json`; `delhi-model` (Delhi Model Public
-School, `DMPS`) is the default and `greenfield` is preserved. Select a
+School, `DMPS`, package/bundle `com.instiflow.dmps`, scheme `dmps`)
+is the default and `greenfield` is preserved. Select a
 school with `SCHOOL_ID` + `EXPO_PUBLIC_SCHOOL_ID` (EAS profiles and
 `ota:<school>:*` scripts set both); unknown ids fail loudly.
 

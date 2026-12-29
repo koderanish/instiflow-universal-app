@@ -11,8 +11,16 @@ field for the user to type.
 
 | School id     | App name    | school_code | Bundle id / package        | Scheme       | EAS slug                | EAS project                                |
 | ------------- | ----------- | ----------- | -------------------------- | ------------ | ----------------------- | ------------------------------------------ |
-| `delhi-model` | Delhi Model | `DMPS`      | `com.instiflow.delhimodel` | `delhimodel` | `instiflow-delhi-model` | **not created yet** (`easProjectId: null`) |
+| `delhi-model` | Delhi Model | `DMPS`      | `com.instiflow.dmps`       | `dmps`       | `instiflow-delhi-model` | **not created yet** (`easProjectId: null`) |
 | `greenfield`  | InstiFlow   | `GIS`       | `com.instiflow.greenfield` | `instiflow`  | `instiflow-greenfield`  | existing project                           |
+
+Delhi Model's production package/bundle id is `com.instiflow.dmps`
+(the Firebase Android app is registered with exactly that package name)
+and its deep-link scheme is `dmps`. Non-production variants append
+suffixes so they install side by side: `com.instiflow.dmps.preview` /
+scheme `dmpspreview`, and `com.instiflow.dmps.dev` / scheme `dmpsdev` —
+register those package names in Firebase too before testing push on a
+preview/dev build.
 
 `delhi-model` is the default: with no env vars set, local runs, the
 `development` EAS profile and the login screen are Delhi Model Public
