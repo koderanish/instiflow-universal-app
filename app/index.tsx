@@ -30,9 +30,9 @@ export default function Index() {
   const refreshBranding = useBrandingStore((state) => state.refresh);
 
   useEffect(() => {
-    void restoreBranding().then(() => refreshBranding());
+    void restoreBranding().then(() => refreshBranding(true));
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void refreshBranding();
+      if (next === 'active') void refreshBranding(true);
     });
     return () => sub.remove();
   }, [restoreBranding, refreshBranding]);

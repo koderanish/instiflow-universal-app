@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import * as Updates from 'expo-updates';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -18,6 +19,21 @@ export default function RootLayout() {
 
   useEffect(() => {
     void restoreSession();
+    // fallbackToCacheTimeout is 0, so a downloaded OTA normally applies only
+    // on the next launch. Check/fetch/reload once so a fix (e.g. login
+    // branding) is live in the same session the user opens the app.
+    if (!__DEV__ && Updates.isEnabled) {
+      void (async () => {
+        try {
+          const check = await Updates.checkForUpdateAsync();
+          if (!check.isAvailable) return;
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        } catch {
+          // Offline or no update: keep running the current bundle.
+        }
+      })();
+    }
   }, [restoreSession]);
 
   return (

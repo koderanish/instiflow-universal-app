@@ -47,6 +47,7 @@ export function parseBranding(input: unknown, fallback: Branding = DEFAULT_BRAND
 /** The part worth saving on the phone, so the next launch starts with the right colour and name. */
 export const toSaved = (b: Branding): string =>
   JSON.stringify({
+    schoolCode: SCHOOL.code,
     ...b,
     logoUrl: b.logoUrl && b.logoUrl.length <= MAX_SAVED_LOGO_LENGTH ? b.logoUrl : null,
   });
@@ -55,7 +56,11 @@ export function parseSaved(raw: string | null): Branding | null {
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? parseBranding(parsed) : null;
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const code = (parsed as Record<string, unknown>).schoolCode;
+    // A cached colour from another school's build must never paint this login.
+    if (typeof code === 'string' && code && code !== SCHOOL.code) return null;
+    return parseBranding(parsed);
   } catch {
     return null;
   }

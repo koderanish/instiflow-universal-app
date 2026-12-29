@@ -16,7 +16,7 @@ type BrandingState = {
   hasLiveBranding: boolean;
   restore: () => Promise<void>;
   /** Asks the server for the school's current logo and colour. Quiet on failure: the saved copy stays. */
-  refresh: () => Promise<void>;
+  refresh: (force?: boolean) => Promise<void>;
   /** Signed-in parents: takes the colour and logo of the school their children are in, which can differ from the compiled-in school code. */
   refreshForParent: () => Promise<void>;
 };
@@ -59,30 +59,40 @@ export const useBrandingStore = create<BrandingState>((set, get) => ({
     })();
     await restorePromise;
   },
-  refresh: async () => {
-    // Many screens ask for branding; one shared fetch is enough. Returning
-    // to the app after this interval picks up an admin colour change.
+  refresh: async (force = false) => {
+    // Many screens ask for branding; one shared fetch is enough. Login and
+    // app-return force it so an admin colour change is not held back by the
+    // throttle or by one failed (cold-backend) attempt.
     if (refreshPromise) return refreshPromise;
-    if (Date.now() - lastRefreshAt < REFRESH_MIN_INTERVAL_MS) return;
-    lastRefreshAt = Date.now();
+    if (!force && Date.now() - lastRefreshAt < REFRESH_MIN_INTERVAL_MS) return;
     refreshPromise = (async () => {
-    try {
-      const data = await apiClient.get<unknown>('/parent/branding', { school_code: SCHOOL.code }, { auth: false });
-      const next = parseBranding(data, get().branding);
-      set({ branding: next, hasLiveBranding: true });
-      write(toSaved(next));
-    } catch {
-      // Offline or the school is not found: keep what we have.
-    } finally {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const data = await apiClient.get<unknown>(
+            '/parent/branding',
+            { school_code: SCHOOL.code },
+            { auth: false },
+          );
+          // Fresh server copy wins outright: falling back to the cached
+          // branding here kept a stale accent alive forever.
+          const next = parseBranding(data, DEFAULT_BRANDING);
+          lastRefreshAt = Date.now();
+          set({ branding: next, hasLiveBranding: true });
+          write(toSaved(next));
+          return;
+        } catch {
+          if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+    })().finally(() => {
       refreshPromise = null;
-    }
-    })();
+    });
     await refreshPromise;
   },
   refreshForParent: async () => {
     try {
       const data = await apiClient.get<unknown>('/parent/school');
-      const next = parseBranding(data, get().branding);
+      const next = parseBranding(data, DEFAULT_BRANDING);
       set({ branding: next, hasLiveBranding: true });
       write(toSaved(next));
     } catch {

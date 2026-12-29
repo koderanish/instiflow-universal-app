@@ -29,9 +29,9 @@ export function useSchool(): Branding {
   const refresh = useBrandingStore((s) => s.refresh);
 
   useEffect(() => {
-    void restore().then(() => refresh());
+    void restore().then(() => refresh(true));
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void refresh();
+      if (next === 'active') void refresh(true);
     });
     return () => sub.remove();
   }, [restore, refresh]);

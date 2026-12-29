@@ -49,6 +49,10 @@ describe('saving', () => {
       DEFAULT_BRANDING.logoUrl,
     );
   });
+  it('ignores a saved colour from another school', () => {
+    const raw = JSON.stringify({ schoolCode: 'OTHER', name: 'X', accent: '#112233' });
+    expect(parseSaved(raw)).toBeNull();
+  });
   it('ignores a corrupt saved value', () => {
     expect(parseSaved('{oops')).toBeNull();
     expect(parseSaved(null)).toBeNull();
