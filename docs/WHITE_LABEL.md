@@ -120,6 +120,25 @@ OTA per school: `npm run ota:delhi-model:preview`,
 Never publish one school's bundle to another school's branch/channel —
 the scripts pin `SCHOOL_ID` + `EXPO_PUBLIC_SCHOOL_ID` to prevent that.
 
+OTA to **every school in one command** (schools are read from
+`schools/*.config.json`, so a new school joins automatically once its
+config and `<id>-preview` / `<id>-production` EAS profiles exist):
+
+```bash
+npm run ota:all:preview       # every school's preview channel
+npm run ota:all               # every school's production channel
+npm run ota:all:production -- --message "Fix bus attendance"
+```
+
+`scripts/ota-all.mjs` publishes sequentially, one school at a time,
+each to its own branch with its own identity pinned. It preflights
+every school (EAS project id + matching profile/channel) before
+publishing anything, stops at the first failure and prints a summary
+(published / failed / not attempted); add `--continue-on-error` to try
+the remaining schools anyway, `--only delhi-model,greenfield` for a
+subset, and `--dry-run` to see the plan without publishing. Exit code
+is non-zero if any school failed.
+
 Credentials are `credentialsSource: "remote"` on every profile. Each
 school gets a **separate Android keystore and iOS certificate /
 provisioning profile** (different bundle ids cannot share them):

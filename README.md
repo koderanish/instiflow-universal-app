@@ -80,7 +80,10 @@ lives in `schools/<id>.config.json`; `delhi-model` (Delhi Model Public
 School, `DMPS`, package/bundle `com.instiflow.dmps`, scheme `dmps`)
 is the default and `greenfield` is preserved. Select a
 school with `SCHOOL_ID` + `EXPO_PUBLIC_SCHOOL_ID` (EAS profiles and
-`ota:<school>:*` scripts set both); unknown ids fail loudly.
+`ota:<school>:*` scripts set both); unknown ids fail loudly. One
+command updates every school: `npm run ota:all:preview` /
+`npm run ota:all` (production), publishing sequentially to each
+school's own channel.
 
 Full guide — asset generation, EAS project/credentials, Firebase,
 backend checks and the add-a-school checklist — in
