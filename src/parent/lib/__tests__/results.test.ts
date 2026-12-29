@@ -1,4 +1,4 @@
-import { formatMarks, marksSummary, percentLabel, reportCardText, resultBadge, resultPercent, scaleNote, subjectRatio } from '../results';
+import { formatMarks, marksSummary, percentLabel, reportCardText, resultBadge, resultPercent, scaleNote, selectedResult, subjectRatio } from '../results';
 import type { ExamResult, SubjectResult } from '@parent/types/parent';
 
 const subject = (name: string, marks: number | null, maxMarks: number | null, grade: string | null = null): SubjectResult => ({
@@ -107,5 +107,17 @@ describe('reportCardText', () => {
     expect(text).toContain('\nAarav\n');
     expect(text).not.toContain('Total');
     expect(text).not.toContain('Remarks');
+  });
+});
+
+
+describe('all exams on report card', () => {
+  const list = [result({ id: 3, name: 'Final' }), result({ id: 2, name: 'Mid-term' }), result({ id: 1, name: 'Unit Test' })];
+  it('keeps every exam selectable, defaults to latest', () => {
+    expect(selectedResult(list, null, null)?.name).toBe('Final');
+    expect(selectedResult(list, 1, null)?.name).toBe('Unit Test');
+    expect(selectedResult(list, null, 2)?.name).toBe('Mid-term');
+    expect(selectedResult(list, 99, 99)?.name).toBe('Final');
+    expect(selectedResult([], null, null)).toBeUndefined();
   });
 });

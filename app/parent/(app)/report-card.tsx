@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { Share, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { BackButton } from '@parent/components/learn/back-button';
@@ -15,7 +16,7 @@ import { useChildren, useResults } from '@parent/features/parent/hooks';
 import { useLocale, useT } from '@parent/i18n';
 import { friendlyError } from '@parent/lib/errors';
 import { dayMonth, firstName } from '@parent/lib/format';
-import { formatMarks, marksSummary, reportCardText, resultBadge, resultPercent } from '@parent/lib/results';
+import { formatMarks, marksSummary, percentLabel, reportCardText, resultBadge, resultPercent, selectedResult } from '@parent/lib/results';
 import { successHaptic } from '@parent/motion/haptics';
 import { CountUp } from '@parent/motion/count-up';
 import { enterFade, enterRise } from '@parent/motion/presets';
@@ -174,19 +175,54 @@ function ReportCard({ child, result }: { child: ParentChild; result: ExamResult 
   );
 }
 
+function ExamSelector({ list, shownId, onPick }: { list: ExamResult[]; shownId: number; onPick: (id: number) => void }) {
+  const styles = useStyles(createStyles);
+  const { colors } = useTheme();
+  if (list.length < 2) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      {list.map((r) => {
+        const active = r.id === shownId;
+        return (
+          <Pressable
+            key={r.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={`${r.name}, ${percentLabel(resultPercent(r))}`}
+            onPress={() => onPick(r.id)}
+            style={[styles.chip, active ? { backgroundColor: colors.accent, borderColor: colors.accent } : null]}
+          >
+            <AppText numberOfLines={1} style={{ fontFamily: fonts.semibold, fontSize: 14, color: active ? colors.onAccent : colors.ink }}>
+              {r.name}
+            </AppText>
+            <AppText tabular style={{ fontSize: 12, color: active ? colors.onAccent : colors.muted }}>
+              {percentLabel(resultPercent(r))}
+            </AppText>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 function ReportCardBody({ child, examId }: { child: ParentChild; examId: number | null }) {
   const q = useResults(child.id);
   const t = useT();
+  const [chosenId, setChosenId] = useState<number | null>(null);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <ErrorState message={friendlyError(q.error)} onRetry={() => void q.refetch()} />;
-  // Opened without an exam (e.g. Today's quick link): show the latest published result.
+  // All published exams stay on this screen: selector on top, latest shown first.
   const list = q.data.results;
-  const result = examId !== null ? list.find((r) => r.id === examId) : undefined;
-  const shown = result ?? (examId === null ? list[0] : undefined);
+  const shown = selectedResult(list, chosenId, examId);
   if (!shown) {
     return <EmptyState title={t('learn.reportCard.unavailable')} message={t('learn.reportCard.unavailableMessage')} />;
   }
-  return <ReportCard child={child} result={shown} />;
+  return (
+    <>
+      <ExamSelector list={list} shownId={shown.id} onPick={setChosenId} />
+      <ReportCard key={shown.id} child={child} result={shown} />
+    </>
+  );
 }
 
 export default function ReportCardScreen() {
@@ -198,8 +234,7 @@ export default function ReportCardScreen() {
   const { child } = useChildren();
   const results = useResults(child?.id);
   const list = results.data?.results ?? [];
-  const result = examId !== null ? list.find((r) => r.id === examId) : undefined;
-  const shown = result ?? (examId === null ? list[0] : undefined);
+  const shown = selectedResult(list, null, examId);
   const subtitle = child ? [firstName(child.name), child.className, shown?.name].filter(Boolean).join(', ') : undefined;
   return (
     <CollapsingScreen {...refresh} title={t('learn.reportCard.title')} subtitle={subtitle} leading={<BackButton />}>
@@ -217,4 +252,6 @@ const createStyles = ({ colors }: Theme) =>
     totalRow: { backgroundColor: colors.accentTint, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
     marksCol: { minWidth: 76, textAlign: 'right', fontSize: 15 },
     gradeCol: { minWidth: 44, textAlign: 'right', fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
+    chipRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+    chip: { borderWidth: 1, borderColor: colors.divider, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, alignItems: 'center', backgroundColor: colors.card },
   });

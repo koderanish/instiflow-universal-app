@@ -18,6 +18,10 @@ export const resultPercent = (result: ExamResult): number | null => {
 
 export const percentLabel = (percent: number | null): string => (percent === null ? '—' : `${Math.round(percent)}%`);
 
+/** Every published exam stays reachable: chosen exam, else linked exam, else latest. */
+export const selectedResult = (list: ExamResult[], chosenId: number | null, linkedId: number | null): ExamResult | undefined =>
+  list.find((r) => r.id === chosenId) ?? list.find((r) => r.id === linkedId) ?? list[0];
+
 export interface ResultBadge {
   label: string;
   tone: Tone;
