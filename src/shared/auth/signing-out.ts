@@ -5,8 +5,10 @@
  * `user.institution`) is cleared, so logout snapshots the brand first and
  * the overlay renders from the snapshot, never from the live user.
  */
+import { SCHOOL } from '../config/school';
+
 export interface SigningOutBrand {
-  /** School name, or InstiFlow when the account has no institution. */
+  /** School name; the compiled school when the account has no institution. */
   name: string;
   /** Letters for the logo tile when there is no usable logo image. */
   initials: string;
@@ -15,9 +17,9 @@ export interface SigningOutBrand {
 }
 
 export const FALLBACK_SIGNING_OUT_BRAND: SigningOutBrand = {
-  name: 'InstiFlow',
-  initials: 'IF',
-  logoUrl: null,
+  name: SCHOOL.name,
+  initials: SCHOOL.shortName.slice(0, 2).toUpperCase(),
+  logoUrl: SCHOOL.logoDataUri,
 };
 
 /** Keep the overlay up at least this long so it never flashes. */
@@ -50,9 +52,12 @@ export function brandInitials(name: string): string {
   return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase();
 }
 
-type BrandSource = {
-  institution?: { name?: unknown; logo_url?: unknown } | null;
-} | null | undefined;
+type BrandSource =
+  | {
+      institution?: { name?: unknown; logo_url?: unknown } | null;
+    }
+  | null
+  | undefined;
 
 /** Snapshot the school brand from the signed-in user, before it is cleared. */
 export function signingOutBrandFor(user: BrandSource): SigningOutBrand {
@@ -69,6 +74,11 @@ export function signingOutBrandFor(user: BrandSource): SigningOutBrand {
       name === FALLBACK_SIGNING_OUT_BRAND.name
         ? FALLBACK_SIGNING_OUT_BRAND.initials
         : brandInitials(name),
-    logoUrl: isUsableLogoUrl(logo) ? logo : null,
+    // No institution logo: show the compiled school crest, not initials.
+    logoUrl: isUsableLogoUrl(logo)
+      ? logo
+      : name === FALLBACK_SIGNING_OUT_BRAND.name
+        ? FALLBACK_SIGNING_OUT_BRAND.logoUrl
+        : null,
   };
 }

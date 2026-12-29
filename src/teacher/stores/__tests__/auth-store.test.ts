@@ -75,7 +75,6 @@ describe('auth store', () => {
       status: 'unauthenticated',
       user: null,
       loginError: null,
-      requiresSchoolCode: false,
     });
   });
 
@@ -87,6 +86,10 @@ describe('auth store', () => {
     const state = useAuthStore.getState();
     expect(state.status).toBe('authenticated');
     expect(state.user?.id).toBe(7);
+    // White-label: login always carries the compiled school code.
+    expect(authApiMock.login).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'teacher@school.test', schoolCode: 'DMPS' }),
+    );
 
     const SecureStore = require('expo-secure-store');
     const setCalls = (SecureStore.setItemAsync as jest.Mock).mock.calls;
@@ -120,16 +123,14 @@ describe('auth store', () => {
     expect(useAuthStore.getState().status).toBe('unauthenticated');
   });
 
-  it('flags requiresSchoolCode on a 409 multi-institution response', async () => {
+  it('explains a 409 as not registered with this school (no code field to fill)', async () => {
     authApiMock.login.mockRejectedValueOnce(
       new ApiError(409, 'Multiple accounts', { requiresInstitution: true }),
     );
 
     await expect(
       useAuthStore.getState().login({ email: 'common@school.test', password: 'pw' }),
-    ).rejects.toThrow('school code');
-
-    expect(useAuthStore.getState().requiresSchoolCode).toBe(true);
+    ).rejects.toThrow('not registered with this school');
   });
 
   it('logs out by revoking the server session and clearing state', async () => {

@@ -22,6 +22,7 @@ import {
   SIGNING_OUT_MIN_MS,
   type SigningOutBrand,
 } from '../auth/signing-out';
+import { SCHOOL } from '../config/school';
 import { SHARED_STORAGE_KEYS } from '../constants/storage-keys';
 
 export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'unauthenticated';
@@ -32,7 +33,6 @@ interface AuthState {
   /** Which experience the signed-in account is using. Null means the account has several roles and must choose. */
   activeRole: AppRole | null;
   loginError: string | null;
-  requiresSchoolCode: boolean;
   /** True from the first logout tap until the login screen is underneath. */
   signingOut: boolean;
   /** School brand snapshotted before the session clears, for the overlay. */
@@ -159,19 +159,21 @@ function asErrorShape(error: unknown): ErrorShape {
   return typeof error === 'object' && error !== null ? (error as ErrorShape) : {};
 }
 
-function messageForLoginError(error: unknown): { message: string; requiresSchoolCode: boolean } {
+function messageForLoginError(error: unknown): string {
   const t = currentT();
   const shape = asErrorShape(error);
+  // The compiled school_code is always sent, so a 409 here means the
+  // account is not in this build's school — there is no code to type in.
   if (shape.requiresInstitution || shape.status === 409) {
-    return { message: t('auth.error.multipleSchools'), requiresSchoolCode: true };
+    return t('auth.error.multipleSchools');
   }
   if (shape.status === 401) {
-    return { message: t('auth.error.badCredentials'), requiresSchoolCode: false };
+    return t('auth.error.badCredentials');
   }
   if (shape.isNetworkError || shape.isTimeout || shape.status === 0) {
-    return { message: t('auth.error.network'), requiresSchoolCode: false };
+    return t('auth.error.network');
   }
-  return { message: t('auth.error.generic'), requiresSchoolCode: false };
+  return t('auth.error.generic');
 }
 
 function roleForUserOrNull(user: AuthUser, current: AppRole | null): AppRole | null {
@@ -185,7 +187,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   activeRole: null,
   loginError: null,
-  requiresSchoolCode: false,
   signingOut: false,
   signingOutBrand: null,
 
@@ -236,7 +237,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   login: async (credentials) => {
-    set({ loginError: null, requiresSchoolCode: false });
+    set({ loginError: null });
     clearRoleCaches();
 
     let response: LoginResponse;
@@ -244,12 +245,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       response = await teacherAuthApi.login({
         email: credentials.email.trim(),
         password: credentials.password,
-        ...(credentials.schoolCode?.trim() ? { schoolCode: credentials.schoolCode.trim() } : {}),
+        // White-label: always this build's school, never user input.
+        schoolCode: SCHOOL.code,
       });
     } catch (error) {
       if (__DEV__) console.log('[login] failed:', error);
-      const { message, requiresSchoolCode } = messageForLoginError(error);
-      set({ loginError: message, requiresSchoolCode });
+      const message = messageForLoginError(error);
+      set({ loginError: message });
       throw new Error(message);
     }
 
@@ -274,7 +276,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user,
       activeRole,
       loginError: null,
-      requiresSchoolCode: false,
       signingOut: false,
       signingOutBrand: null,
     });
@@ -342,7 +343,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: null,
       activeRole: null,
       loginError: null,
-      requiresSchoolCode: false,
     });
     await new Promise((resolve) => setTimeout(resolve, SIGNING_OUT_HOLD_MS));
     set({ signingOut: false, signingOutBrand: null });
@@ -388,10 +388,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         .catch(() => undefined);
     }
     void wipeLocalSession();
-    void import('@staff/tracking/trip').then(({ stopTrip }) => stopTrip({ forceLocal: true })).catch(() => undefined);
+    void import('@staff/tracking/trip')
+      .then(({ stopTrip }) => stopTrip({ forceLocal: true }))
+      .catch(() => undefined);
   },
 
-  clearLoginError: () => set({ loginError: null, requiresSchoolCode: false }),
+  clearLoginError: () => set({ loginError: null }),
 
   selectRole: (role) => {
     const available = getAvailableRoles(get().user);

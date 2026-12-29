@@ -1,9 +1,70 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
-import school from './school.config.json';
+// app.config.ts runs in Node; @types/node is not a project dependency.
+declare const __dirname: string;
+
+/**
+ * White-label Expo config — everything school-specific comes from
+ * `schools/<id>.config.json` (see docs/WHITE_LABEL.md).
+ *
+ * The school is picked by `SCHOOL_ID` (EAS profiles) or
+ * `EXPO_PUBLIC_SCHOOL_ID` (OTA scripts / local runs); the default is
+ * Delhi Model. An unknown id fails the config load on purpose: shipping
+ * the wrong school's name, bundle id or school code is worse than a
+ * failed build.
+ */
+
+type SchoolConfig = {
+  id: string;
+  name: string;
+  shortName: string;
+  schoolCode: string;
+  accent: string;
+  appName: string;
+  slug: string;
+  bundleId: string;
+  scheme: string;
+  splashBackgroundColor: string;
+  adaptiveIconBackgroundColor: string;
+  easOwner: string;
+  easProjectId: string | null;
+  assets: {
+    icon: string;
+    adaptiveForeground: string;
+    adaptiveBackground: string;
+    adaptiveMonochrome: string;
+    notificationIcon: string;
+    splash: string;
+    favicon: string;
+  };
+  firebase: {
+    androidGoogleServicesFile: string;
+    iosGoogleServicesFile: string;
+  };
+};
+
+const DEFAULT_SCHOOL_ID = 'delhi-model';
+
+function loadSchool(): SchoolConfig {
+  const schoolsDir = join(__dirname, 'schools');
+  const known = readdirSync(schoolsDir)
+    .filter((file: string) => file.endsWith('.config.json'))
+    .map((file: string) => file.replace(/\.config\.json$/, ''));
+  const id =
+    process.env.SCHOOL_ID?.trim() || process.env.EXPO_PUBLIC_SCHOOL_ID?.trim() || DEFAULT_SCHOOL_ID;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || !known.includes(id)) {
+    throw new Error(
+      `Unknown SCHOOL_ID "${id}". Known schools: ${known.join(', ')}. ` +
+        'Fix SCHOOL_ID / EXPO_PUBLIC_SCHOOL_ID, or add the school first (docs/WHITE_LABEL.md).',
+    );
+  }
+  return JSON.parse(readFileSync(join(schoolsDir, `${id}.config.json`), 'utf8')) as SchoolConfig;
+}
+
+const school = loadSchool();
 
 type AppEnv = 'development' | 'staging' | 'production';
 
@@ -38,30 +99,84 @@ const bundleIdentifier = `${school.bundleId}${variant.idSuffix}`;
  */
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY?.trim() || undefined;
 
-// Populated from `eas init` (@anishkumar101/instiflow-greenfield); env vars can still override.
-const projectId = process.env.EAS_PROJECT_ID?.trim() || '39ce206b-92dd-494e-b08d-762e5215c002';
-const owner = process.env.EAS_OWNER?.trim() || 'anishkumar101';
+/**
+ * One EAS project per school (own slug, own OTA channels, own credentials).
+ * `EAS_PROJECT_ID` overrides the config value; a school without a project
+ * yet (easProjectId: null) still loads locally and for `expo config`, but
+ * EAS build / OTA need the project created first — see docs/WHITE_LABEL.md.
+ */
+const projectId = process.env.EAS_PROJECT_ID?.trim() || school.easProjectId || undefined;
+const owner = process.env.EAS_OWNER?.trim() || school.easOwner || undefined;
+if (!projectId) {
+  console.warn(
+    `[white-label] ${school.name} (${school.id}) has no EAS project id yet. ` +
+      'Local runs work; create the EAS project and set easProjectId in ' +
+      `schools/${school.id}.config.json (or EAS_PROJECT_ID) before EAS build / OTA.`,
+  );
+}
+
+/**
+ * Generated icon/splash PNGs are binary and are produced locally by
+ * `python3 scripts/generate-school-assets.py <school-id>`. Until that has
+ * run on this machine, fall back to the shared InstiFlow artwork so
+ * `expo config` / OTA export never breaks; a native build made after
+ * generating the assets picks the school artwork up automatically.
+ */
+const FALLBACK_ASSETS: SchoolConfig['assets'] = {
+  icon: './assets/images/icon.png',
+  adaptiveForeground: './assets/images/android-icon-foreground.png',
+  adaptiveBackground: './assets/images/android-icon-background.png',
+  adaptiveMonochrome: './assets/images/android-icon-monochrome.png',
+  notificationIcon: './assets/images/android-icon-monochrome.png',
+  splash: './assets/images/splash-icon.png',
+  favicon: './assets/images/favicon.png',
+};
+
+let warnedMissingAssets = false;
+
+function assetPath(key: keyof SchoolConfig['assets']): string {
+  const wanted = school.assets[key];
+  if (existsSync(join(__dirname, wanted))) return wanted;
+  if (!warnedMissingAssets) {
+    warnedMissingAssets = true;
+    console.warn(
+      `[white-label] Generated artwork for ${school.id} is missing on this machine ` +
+        `(first missing: ${wanted}); using the shared InstiFlow artwork for now. ` +
+        `Run: python3 scripts/generate-school-assets.py ${school.id}`,
+    );
+  }
+  return FALLBACK_ASSETS[key];
+}
 
 /**
  * Push credentials files (see docs/PUSH_SETUP.md). These are public client config, not secrets.
- * Picked up automatically once present in the repo root, or via EAS file env vars
+ * Per school: `schools/<id>/google-services.json` + `GoogleService-Info.plist`
+ * (paths in the school config), or EAS file env vars
  * (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST). Absent = app still builds, inbox-only.
  */
-const googleServicesFile =
-  process.env.GOOGLE_SERVICES_JSON?.trim() ||
-  (existsSync(join(__dirname, 'google-services.json')) ? './google-services.json' : undefined);
-const googleServiceInfoPlist =
-  process.env.GOOGLE_SERVICE_INFO_PLIST?.trim() ||
-  (existsSync(join(__dirname, 'GoogleService-Info.plist')) ? './GoogleService-Info.plist' : undefined);
+function firebaseFile(envValue: string | undefined, configPath: string): string | undefined {
+  const fromEnv = envValue?.trim();
+  if (fromEnv) return fromEnv;
+  return existsSync(join(__dirname, configPath)) ? configPath : undefined;
+}
+
+const googleServicesFile = firebaseFile(
+  process.env.GOOGLE_SERVICES_JSON,
+  school.firebase.androidGoogleServicesFile,
+);
+const googleServiceInfoPlist = firebaseFile(
+  process.env.GOOGLE_SERVICE_INFO_PLIST,
+  school.firebase.iosGoogleServicesFile,
+);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: `InstiFlow${variant.nameSuffix}`,
+  name: `${school.appName}${variant.nameSuffix}`,
   slug: school.slug,
   version: '1.0.0',
   orientation: 'portrait',
-  icon: './assets/images/icon.png',
-  scheme: `instiflow${variant.schemeSuffix}`,
+  icon: assetPath('icon'),
+  scheme: `${school.scheme}${variant.schemeSuffix}`,
   userInterfaceStyle: 'automatic',
   ...(owner ? { owner } : {}),
   ...(projectId
@@ -92,10 +207,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     package: bundleIdentifier,
     ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {
-      backgroundColor: school.accent,
-      foregroundImage: './assets/images/android-icon-foreground.png',
-      backgroundImage: './assets/images/android-icon-background.png',
-      monochromeImage: './assets/images/android-icon-monochrome.png',
+      backgroundColor: school.adaptiveIconBackgroundColor,
+      foregroundImage: assetPath('adaptiveForeground'),
+      backgroundImage: assetPath('adaptiveBackground'),
+      monochromeImage: assetPath('adaptiveMonochrome'),
     },
     predictiveBackGestureEnabled: false,
     permissions: [
@@ -111,12 +226,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   web: {
     output: 'single',
-    favicon: './assets/images/favicon.png',
+    favicon: assetPath('favicon'),
   },
   plugins: [
     'expo-router',
     'expo-secure-store',
-    ['expo-camera', { cameraPermission: 'Scan the Principal attendance QR code to mark attendance.' }],
+    [
+      'expo-camera',
+      { cameraPermission: 'Scan the Principal attendance QR code to mark attendance.' },
+    ],
     [
       'expo-location',
       {
@@ -129,7 +247,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-notifications',
       {
-        icon: './assets/images/android-icon-monochrome.png',
+        icon: assetPath('notificationIcon'),
         color: school.accent,
         defaultChannel: 'default',
       },
@@ -137,8 +255,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-splash-screen',
       {
-        backgroundColor: '#FAF7F4',
-        image: './assets/images/splash-icon.png',
+        backgroundColor: school.splashBackgroundColor,
+        image: assetPath('splash'),
         imageWidth: 140,
       },
     ],
@@ -148,6 +266,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   extra: {
     appEnv: APP_ENV,
+    schoolId: school.id,
+    schoolCode: school.schoolCode,
+    schoolName: school.name,
     googleMapsConfigured: GOOGLE_MAPS_API_KEY !== undefined,
     ...(projectId ? { eas: { projectId } } : {}),
   },

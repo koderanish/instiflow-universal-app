@@ -9,19 +9,28 @@ export type Branding = {
   accent: string;
 };
 
-export const DEFAULT_BRANDING: Branding = { name: SCHOOL.name, shortName: SCHOOL.shortName, logoUrl: null, accent: SCHOOL.accent };
+export const DEFAULT_BRANDING: Branding = {
+  name: SCHOOL.name,
+  shortName: SCHOOL.shortName,
+  logoUrl: SCHOOL.logoDataUri,
+  accent: SCHOOL.accent,
+};
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const IMAGE_DATA_URL = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
 /** SecureStore warns above about 2 KB, so bigger logos are fetched again each launch instead of saved. */
 export const MAX_SAVED_LOGO_LENGTH = 1500;
 
-export const isHexColour = (value: unknown): value is string => typeof value === 'string' && HEX.test(value);
+export const isHexColour = (value: unknown): value is string =>
+  typeof value === 'string' && HEX.test(value);
 
 export const isUsableLogo = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && (value.startsWith('https://') || IMAGE_DATA_URL.test(value));
+  typeof value === 'string' &&
+  value.length > 0 &&
+  (value.startsWith('https://') || IMAGE_DATA_URL.test(value));
 
-const text = (value: unknown, fallback: string): string => (typeof value === 'string' && value.trim() ? value.trim() : fallback);
+const text = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
 /** Turns whatever the server sent into a safe Branding. Anything odd falls back to the compiled-in school. */
 export function parseBranding(input: unknown, fallback: Branding = DEFAULT_BRANDING): Branding {
@@ -29,15 +38,18 @@ export function parseBranding(input: unknown, fallback: Branding = DEFAULT_BRAND
   const r = input as Record<string, unknown>;
   return {
     name: text(r.name, fallback.name),
-    shortName: text(r.shortName, fallback.shortName).slice(0, 3).toUpperCase(),
-    logoUrl: isUsableLogo(r.logoUrl) ? r.logoUrl : null,
+    shortName: text(r.shortName, '').slice(0, 3).toUpperCase() || fallback.shortName,
+    logoUrl: isUsableLogo(r.logoUrl) ? r.logoUrl : fallback.logoUrl,
     accent: isHexColour(r.accent) ? r.accent.toUpperCase() : fallback.accent,
   };
 }
 
 /** The part worth saving on the phone, so the next launch starts with the right colour and name. */
 export const toSaved = (b: Branding): string =>
-  JSON.stringify({ ...b, logoUrl: b.logoUrl && b.logoUrl.length <= MAX_SAVED_LOGO_LENGTH ? b.logoUrl : null });
+  JSON.stringify({
+    ...b,
+    logoUrl: b.logoUrl && b.logoUrl.length <= MAX_SAVED_LOGO_LENGTH ? b.logoUrl : null,
+  });
 
 export function parseSaved(raw: string | null): Branding | null {
   if (!raw) return null;

@@ -1,20 +1,37 @@
-import { DEFAULT_BRANDING, isUsableLogo, luminance, MAX_SAVED_LOGO_LENGTH, onColour, parseBranding, parseSaved, toSaved } from '../rules';
+import {
+  DEFAULT_BRANDING,
+  isUsableLogo,
+  luminance,
+  MAX_SAVED_LOGO_LENGTH,
+  onColour,
+  parseBranding,
+  parseSaved,
+  toSaved,
+} from '../rules';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
 describe('parseBranding', () => {
   it('takes a good response as is', () => {
-    expect(parseBranding({ name: ' St Mary ', shortName: 'sm', logoUrl: PNG, accent: '#1a73e8' })).toEqual({ name: 'St Mary', shortName: 'SM', logoUrl: PNG, accent: '#1A73E8' });
+    expect(
+      parseBranding({ name: ' St Mary ', shortName: 'sm', logoUrl: PNG, accent: '#1a73e8' }),
+    ).toEqual({ name: 'St Mary', shortName: 'SM', logoUrl: PNG, accent: '#1A73E8' });
   });
   it('falls back for anything odd', () => {
     expect(parseBranding(null)).toEqual(DEFAULT_BRANDING);
-    expect(parseBranding({ name: '', accent: 'red', logoUrl: 'javascript:alert(1)' })).toEqual({ ...DEFAULT_BRANDING });
+    expect(parseBranding({ name: '', accent: 'red', logoUrl: 'javascript:alert(1)' })).toEqual({
+      ...DEFAULT_BRANDING,
+    });
   });
   it('rejects svg and plain http logos', () => {
     expect(isUsableLogo('data:image/svg+xml;base64,AAAA')).toBe(false);
     expect(isUsableLogo('http://x.test/a.png')).toBe(false);
     expect(isUsableLogo('https://x.test/a.png')).toBe(true);
     expect(isUsableLogo(PNG)).toBe(true);
+  });
+  it('defaults to Delhi Model with the bundled crest', () => {
+    expect(DEFAULT_BRANDING.name).toBe('Delhi Model Public School');
+    expect(DEFAULT_BRANDING.logoUrl).toMatch(/^data:image\/webp;base64,/);
   });
   it('keeps only three letters for the short name', () => {
     expect(parseBranding({ shortName: 'abcdef' }).shortName).toBe('ABC');
@@ -28,7 +45,9 @@ describe('saving', () => {
   });
   it('drops a logo too big for secure storage', () => {
     const big = `data:image/png;base64,${'A'.repeat(MAX_SAVED_LOGO_LENGTH + 10)}`;
-    expect(parseSaved(toSaved(parseBranding({ logoUrl: big })))?.logoUrl).toBeNull();
+    expect(parseSaved(toSaved(parseBranding({ logoUrl: big })))?.logoUrl).toBe(
+      DEFAULT_BRANDING.logoUrl,
+    );
   });
   it('ignores a corrupt saved value', () => {
     expect(parseSaved('{oops')).toBeNull();

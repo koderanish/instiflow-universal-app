@@ -1,0 +1,30 @@
+{
+  "id": "greenfield",
+  "name": "Greenfield International School",
+  "shortName": "GIS",
+  "schoolCode": "GIS",
+  "accent": "#FF4F2E",
+  "appName": "InstiFlow",
+  "slug": "instiflow-greenfield",
+  "bundleId": "com.instiflow.greenfield",
+  "scheme": "instiflow",
+  "splashBackgroundColor": "#FAF7F4",
+  "adaptiveIconBackgroundColor": "#FF4F2E",
+  "easOwner": "anishkumar101",
+  "easProjectId": "39ce206b-92dd-494e-b08d-762e5215c002",
+  "logoBase64File": null,
+  "logoDataUri": null,
+  "assets": {
+    "icon": "./assets/images/icon.png",
+    "adaptiveForeground": "./assets/images/android-icon-foreground.png",
+    "adaptiveBackground": "./assets/images/android-icon-background.png",
+    "adaptiveMonochrome": "./assets/images/android-icon-monochrome.png",
+    "notificationIcon": "./assets/images/android-icon-monochrome.png",
+    "splash": "./assets/images/splash-icon.png",
+    "favicon": "./assets/images/favicon.png"
+  },
+  "firebase": {
+    "androidGoogleServicesFile": "./google-services.json",
+    "iosGoogleServicesFile": "./GoogleService-Info.plist"
+  }
+}

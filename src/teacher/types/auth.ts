@@ -78,7 +78,10 @@ export interface TokenPair {
 export interface LoginCredentials {
   email: string;
   password: string;
-  /** Optional school code used to disambiguate the institution. */
+  /**
+   * Ignored: a white-label build always sends its compiled school_code
+   * (src/shared/config/school.ts). Kept so older callers still compile.
+   */
   schoolCode?: string;
 }
 

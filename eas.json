@@ -7,7 +7,8 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "channel": "development",
+      "credentialsSource": "remote",
+      "channel": "delhi-model-development",
       "ios": {
         "simulator": true
       },
@@ -15,18 +16,77 @@
         "buildType": "apk"
       },
       "env": {
+        "SCHOOL_ID": "delhi-model",
+        "EXPO_PUBLIC_SCHOOL_ID": "delhi-model",
         "APP_ENV": "development",
         "EXPO_PUBLIC_APP_ENV": "development",
         "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
       }
     },
+    "delhi-model-preview": {
+      "distribution": "internal",
+      "credentialsSource": "remote",
+      "channel": "delhi-model-preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "SCHOOL_ID": "delhi-model",
+        "EXPO_PUBLIC_SCHOOL_ID": "delhi-model",
+        "APP_ENV": "preview",
+        "EXPO_PUBLIC_APP_ENV": "staging",
+        "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
+      }
+    },
+    "delhi-model-production": {
+      "autoIncrement": true,
+      "credentialsSource": "remote",
+      "channel": "delhi-model-production",
+      "env": {
+        "SCHOOL_ID": "delhi-model",
+        "EXPO_PUBLIC_SCHOOL_ID": "delhi-model",
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
+      }
+    },
+    "greenfield-preview": {
+      "distribution": "internal",
+      "credentialsSource": "remote",
+      "channel": "greenfield-preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "SCHOOL_ID": "greenfield",
+        "EXPO_PUBLIC_SCHOOL_ID": "greenfield",
+        "APP_ENV": "preview",
+        "EXPO_PUBLIC_APP_ENV": "staging",
+        "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
+      }
+    },
+    "greenfield-production": {
+      "autoIncrement": true,
+      "credentialsSource": "remote",
+      "channel": "greenfield-production",
+      "env": {
+        "SCHOOL_ID": "greenfield",
+        "EXPO_PUBLIC_SCHOOL_ID": "greenfield",
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
+      }
+    },
     "preview": {
       "distribution": "internal",
+      "credentialsSource": "remote",
       "channel": "preview",
       "android": {
         "buildType": "apk"
       },
       "env": {
+        "SCHOOL_ID": "greenfield",
+        "EXPO_PUBLIC_SCHOOL_ID": "greenfield",
         "APP_ENV": "preview",
         "EXPO_PUBLIC_APP_ENV": "staging",
         "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
@@ -34,8 +94,11 @@
     },
     "production": {
       "autoIncrement": true,
+      "credentialsSource": "remote",
       "channel": "production",
       "env": {
+        "SCHOOL_ID": "greenfield",
+        "EXPO_PUBLIC_SCHOOL_ID": "greenfield",
         "APP_ENV": "production",
         "EXPO_PUBLIC_APP_ENV": "production",
         "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
@@ -43,6 +106,8 @@
     }
   },
   "submit": {
+    "delhi-model-production": {},
+    "greenfield-production": {},
     "production": {}
   }
 }

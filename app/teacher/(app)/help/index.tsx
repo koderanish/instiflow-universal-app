@@ -9,6 +9,7 @@ import { layoutTransition } from '@teacher/motion/presets';
 import { IconTile, type IconName, type Tone } from '@teacher/components/icon-tile';
 import { BackButton } from '@teacher/components/ui/app-header';
 import { Text } from '@teacher/components/ui/text';
+import { SCHOOL } from '@shared/config/school';
 import { env } from '@teacher/config/env';
 import { buildMailto, buildTel, resolveSupportContact } from '@teacher/features/help/contact';
 import { useT } from '@teacher/i18n';
@@ -35,9 +36,9 @@ export default function HelpScreen() {
     Linking.openURL(url).catch(() => Alert.alert(t('help.openFailed')));
   };
 
-  const contactUrl = contact.email ? buildMailto(contact.email, t('help.contactSubject')) : contact.phone ? buildTel(contact.phone) : null;
+  const contactUrl = contact.email ? buildMailto(contact.email, t('help.contactSubject', { school: SCHOOL.name })) : contact.phone ? buildTel(contact.phone) : null;
   const feedbackUrl = contact.email
-    ? buildMailto(contact.email, t('help.feedbackSubject'), t('help.feedbackBody', { name: user?.full_name ?? '', school: school?.name ?? '' }))
+    ? buildMailto(contact.email, t('help.feedbackSubject', { school: SCHOOL.name }), t('help.feedbackBody', { name: user?.full_name ?? '', school: school?.name ?? '' }))
     : null;
 
   return (

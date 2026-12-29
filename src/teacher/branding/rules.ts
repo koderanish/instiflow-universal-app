@@ -1,4 +1,6 @@
-/** Pure branding rules: no React, no storage, no network. */
+/** Branding rules: no React, no storage, no network. */
+
+import { SCHOOL } from '@shared/config/school';
 
 /** What the school looks like in the app. */
 export type Branding = {
@@ -13,13 +15,20 @@ export type Branding = {
 /** The accent used until a school supplies its own. */
 export const DEFAULT_ACCENT = '#FF4F2E';
 
-export const DEFAULT_BRANDING: Branding = { name: 'InstiFlow Teacher', shortName: 'IF', logoUrl: null, accent: DEFAULT_ACCENT };
+/** Pre-login branding is this build's school: name, crest and accent. */
+export const DEFAULT_BRANDING: Branding = {
+  name: SCHOOL.name,
+  shortName: SCHOOL.shortName,
+  logoUrl: SCHOOL.logoDataUri,
+  accent: SCHOOL.accent,
+};
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const IMAGE_DATA_URL = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_LOGO_DATA_URL_LENGTH = 256 * 1024;
 
-export const isHexColour = (value: unknown): value is string => typeof value === 'string' && HEX.test(value);
+export const isHexColour = (value: unknown): value is string =>
+  typeof value === 'string' && HEX.test(value);
 
 export const isUsableLogo = (value: unknown): value is string => {
   if (typeof value !== 'string' || value.length === 0) return false;
@@ -34,7 +43,8 @@ export const isUsableLogo = (value: unknown): value is string => {
   return value.length <= MAX_LOGO_DATA_URL_LENGTH && IMAGE_DATA_URL.test(value);
 };
 
-const text = (value: unknown, fallback: string): string => (typeof value === 'string' && value.trim() ? value.trim() : fallback);
+const text = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
 /** "Green Valley School" gives "GV"; "Gis" gives "GI". */
 export function initialsOf(name: string): string {
@@ -53,14 +63,23 @@ export type InstitutionBrand = { name?: unknown; logo_url?: unknown; brand_color
  * Anything missing or odd falls back to the defaults. `brand_color` is read if the backend ever sends one;
  * today it does not, so the accent stays the default.
  */
-export function fromInstitution(institution: InstitutionBrand | null | undefined, fallback: Branding = DEFAULT_BRANDING): Branding {
+export function fromInstitution(
+  institution: InstitutionBrand | null | undefined,
+  fallback: Branding = DEFAULT_BRANDING,
+): Branding {
   if (!institution) return fallback;
   const name = text(institution.name, fallback.name);
   return {
     name,
     shortName: name === fallback.name ? fallback.shortName : initialsOf(name),
-    logoUrl: isUsableLogo(institution.logo_url) ? institution.logo_url : null,
-    accent: isHexColour(institution.brand_color) ? institution.brand_color.toUpperCase() : fallback.accent,
+    logoUrl: isUsableLogo(institution.logo_url)
+      ? institution.logo_url
+      : name === fallback.name
+        ? fallback.logoUrl
+        : null,
+    accent: isHexColour(institution.brand_color)
+      ? institution.brand_color.toUpperCase()
+      : fallback.accent,
   };
 }
 

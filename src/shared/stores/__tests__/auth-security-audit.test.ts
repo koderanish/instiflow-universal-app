@@ -27,7 +27,9 @@ describe('WHITE-BOX SECURITY: useAuthStore session & revocation boundaries', () 
     jest.clearAllMocks();
     storeMap.clear();
 
-    jest.spyOn(SecureStore, 'getItemAsync').mockImplementation(async (key) => storeMap.get(key) ?? null);
+    jest
+      .spyOn(SecureStore, 'getItemAsync')
+      .mockImplementation(async (key) => storeMap.get(key) ?? null);
     jest.spyOn(SecureStore, 'setItemAsync').mockImplementation(async (key, val) => {
       storeMap.set(key, val);
     });
@@ -42,7 +44,6 @@ describe('WHITE-BOX SECURITY: useAuthStore session & revocation boundaries', () 
       user: null,
       activeRole: null,
       loginError: null,
-      requiresSchoolCode: false,
     });
   });
 
@@ -76,8 +77,12 @@ describe('WHITE-BOX SECURITY: useAuthStore session & revocation boundaries', () 
 
     const userCall = setSpy.mock.calls.find(([key]) => key === SHARED_STORAGE_KEYS.user);
     const roleCall = setSpy.mock.calls.find(([key]) => key === SHARED_STORAGE_KEYS.activeRole);
-    expect(userCall?.[2]).toEqual({ keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-    expect(roleCall?.[2]).toEqual({ keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+    expect(userCall?.[2]).toEqual({
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+    expect(roleCall?.[2]).toEqual({
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
   });
 
   it('rejects tampered/corrupted persisted user with empty roles during restoreSession', async () => {

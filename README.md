@@ -26,14 +26,14 @@ src/
   teacher/                 teacher components, features, i18n, theme, API, store alias
   parent/                  parent components, features, i18n, theme, API, store alias
   staff/                   staff components, features, theme, API, store alias
-school.config.json         compiled school identity for this build
+schools/<id>.config.json  per-school white-label identity (docs/WHITE_LABEL.md)
 app.config.ts              Expo config (permissions, plugins, build variants)
 ```
 
 ### How sign-in and roles work
 
 - All three experiences read the same auth store (`src/shared/stores/auth-store.ts`) through their existing `@<role>/stores/auth-store` import, so there is one token pair and one signed-in user.
-- The school code from `school.config.json` is sent with login, locking builds to their school. If the backend answers `409 requires_institution`, the login form reveals a school code field.
+- The compiled school's `school_code` is always sent with login, locking the build to its school. There is no school-code field; the login screen shows the school's crest and name before sign-in.
 - After sign-in, the backend's `roles` decide what the account can open:
   - `teacher` → Teacher experience
   - `parent` → Parent experience
@@ -74,26 +74,16 @@ npx expo-doctor
 
 ## Per-school configuration
 
-`school.config.json` is compiled into the app:
+White-label: one native app per school (name, icon, splash, bundle id,
+scheme, EAS project, OTA channels, credentials, Firebase). Identity
+lives in `schools/<id>.config.json`; `delhi-model` (Delhi Model Public
+School, `DMPS`) is the default and `greenfield` is preserved. Select a
+school with `SCHOOL_ID` + `EXPO_PUBLIC_SCHOOL_ID` (EAS profiles and
+`ota:<school>:*` scripts set both); unknown ids fail loudly.
 
-```json
-{
-  "name": "Greenfield International School",
-  "shortName": "GIS",
-  "schoolCode": "GIS",
-  "accent": "#FF4F2E",
-  "slug": "instiflow-greenfield",
-  "bundleId": "com.instiflow.greenfield"
-}
-```
-
-Update it for the target school before building. In `app.config.ts`:
-
-- `name`, `slug`, `scheme`, icon/adaptive colours and splash come from the school config.
-- `EXPO_PUBLIC_APP_ENV` (or `APP_ENV`) picks the variant: development adds `.dev` / ` (Dev)`, staging adds `.preview` / ` (Preview)`, production uses the bare id.
-- Optional env vars: `EAS_PROJECT_ID`, `EAS_OWNER` (EAS Updates), `GOOGLE_MAPS_API_KEY` (Android live bus map), `EXPO_PUBLIC_SUPPORT_EMAIL`.
-
-`eas.json` defines `development`, `preview` and `production` build profiles. The merged app includes the native pieces all three experiences need: camera (gate QR), background location + foreground service (driver trip), notifications, maps, secure store, splash screen.
+Full guide — asset generation, EAS project/credentials, Firebase,
+backend checks and the add-a-school checklist — in
+[docs/WHITE_LABEL.md](docs/WHITE_LABEL.md).
 
 ## Backend notes
 

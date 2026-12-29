@@ -48,3 +48,10 @@ coverage/
 # Firebase service-account keys are SECRETS — never commit (google-services.json is public config, fine to commit)
 *firebase-adminsdk*.json
 service-account*.json
+
+# EAS local credentials file (points at keystores/certs) — never commit.
+# Per-school generated artwork in assets/schools/<id>/ IS meant to be
+# committed once generated (scripts/generate-school-assets.py), and
+# schools/<id>/google-services.json + GoogleService-Info.plist are
+# public Firebase client config, also committable.
+credentials.json

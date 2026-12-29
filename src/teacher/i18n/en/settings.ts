@@ -7,8 +7,8 @@ export const settings = {
   'settings.help': 'Help & Support',
   'settings.logout': 'Log out',
   'settings.loggingOut': 'Signing out…',
-  'settings.logoutConfirm': 'Are you sure you want to sign out of InstiFlow Teacher?',
-  'settings.footer': 'InstiFlow Teacher v{version} · {env}',
+  'settings.logoutConfirm': 'Are you sure you want to sign out of {school}?',
+  'settings.footer': '{school} v{version} · {env}',
   'settings.appearance.title': 'Appearance',
   'settings.appearance.system': 'System',
   'settings.appearance.light': 'Light',
@@ -16,5 +16,6 @@ export const settings = {
   'settings.appearance.hint': 'System follows your phone. Your choice is saved on this phone.',
   'settings.language.title': 'Language',
   'settings.language.phone': 'Phone setting',
-  'settings.language.hint': 'The whole app changes as soon as you choose. Names and messages written by the school stay as the school wrote them.',
+  'settings.language.hint':
+    'The whole app changes as soon as you choose. Names and messages written by the school stay as the school wrote them.',
 } as const;

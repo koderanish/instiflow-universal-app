@@ -1,5 +1,13 @@
 import { Redirect } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getAvailableRoles, homeHrefFor, ROLE_COPY, type AppRole } from '@shared/auth/roles';
@@ -18,7 +26,17 @@ export default function Index() {
   if (status === 'idle' || status === 'restoring') {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={SCHOOL.accent} />
+        {SCHOOL.logoDataUri ? (
+          <View style={styles.loadingLogoTile}>
+            <Image
+              source={{ uri: SCHOOL.logoDataUri }}
+              resizeMode="contain"
+              style={styles.loadingLogo}
+            />
+          </View>
+        ) : null}
+        <Text style={styles.loadingSchool}>{SCHOOL.name}</Text>
+        <ActivityIndicator size="large" color={SCHOOL.accent} style={styles.loadingSpinner} />
       </View>
     );
   }
@@ -46,7 +64,13 @@ export default function Index() {
     user.institution && typeof user.institution === 'object' && 'name' in user.institution
       ? String((user.institution as { name?: unknown }).name ?? '').trim()
       : '';
-  return <RolePicker roles={available} name={user.full_name} schoolName={institutionName || 'InstiFlow'} />;
+  return (
+    <RolePicker
+      roles={available}
+      name={user.full_name}
+      schoolName={institutionName || SCHOOL.name}
+    />
+  );
 }
 
 /** "vikash kumar" -> "Vikash" for the welcome line. */
@@ -55,7 +79,15 @@ function titleCaseFirst(fullName: string): string {
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
 }
 
-function RolePicker({ roles, name, schoolName }: { roles: AppRole[]; name: string; schoolName: string }) {
+function RolePicker({
+  roles,
+  name,
+  schoolName,
+}: {
+  roles: AppRole[];
+  name: string;
+  schoolName: string;
+}) {
   const insets = useSafeAreaInsets();
   const selectRole = useAuthStore((state) => state.selectRole);
   const logout = useAuthStore((state) => state.logout);
@@ -68,8 +100,16 @@ function RolePicker({ roles, name, schoolName }: { roles: AppRole[]; name: strin
         { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 32 },
       ]}
     >
-      <View style={styles.brandMark}>
-        <Text style={styles.brandInitial}>{schoolName.slice(0, 2).toUpperCase()}</Text>
+      <View style={[styles.brandMark, SCHOOL.logoDataUri ? styles.brandMarkLogo : null]}>
+        {SCHOOL.logoDataUri ? (
+          <Image
+            source={{ uri: SCHOOL.logoDataUri }}
+            resizeMode="contain"
+            style={styles.brandLogo}
+          />
+        ) : (
+          <Text style={styles.brandInitial}>{schoolName.slice(0, 2).toUpperCase()}</Text>
+        )}
       </View>
       <Text style={styles.school}>{schoolName}</Text>
       <Text style={styles.heading}>Welcome, {titleCaseFirst(name)}</Text>
@@ -140,6 +180,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandInitial: { color: '#FFFFFF', fontSize: 24, fontWeight: '700', letterSpacing: 1 },
+  brandMarkLogo: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EDE6DF' },
+  brandLogo: { width: 52, height: 52 },
+  loadingLogoTile: {
+    width: 84,
+    height: 84,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EDE6DF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  loadingLogo: { width: 66, height: 66 },
+  loadingSchool: {
+    marginTop: 18,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '600',
+    color: '#1F1B18',
+    textAlign: 'center',
+    paddingHorizontal: 32,
+  },
+  loadingSpinner: { marginTop: 26 },
   school: { marginTop: 14, fontSize: 14, fontWeight: '600', color: '#6B625C' },
   heading: {
     marginTop: 26,

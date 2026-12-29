@@ -84,7 +84,7 @@ export function LoginHero({ topInset }: { topInset: number }) {
       <Orb size={64} top={70} right={90} delay={400} opacity={0.14} />
       <View style={styles.topRow}>
         <View style={styles.brand}>
-          <View style={styles.logo}>
+          <View style={[styles.logo, school.logoUrl ? styles.logoWithImage : null]}>
             {school.logoUrl ? <Image source={{ uri: school.logoUrl }} resizeMode="contain" style={styles.logoImage} /> : <Text style={styles.logoText}>{school.shortName}</Text>}
           </View>
           <Text numberOfLines={1} style={styles.school}>
@@ -115,7 +115,8 @@ const createStyles = () =>
     topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
     brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
     logo: { width: 40, height: 40, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.2)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-    logoImage: { width: 40, height: 40 },
+    logoWithImage: { backgroundColor: '#FFFFFF', borderColor: 'rgba(255,255,255,0.6)' },
+    logoImage: { width: 36, height: 36 },
     logoText: { ...fonts.bold, fontSize: 15, color: '#FFFFFF' },
     school: { ...fonts.semibold, fontSize: 15, color: '#FFFFFF', flexShrink: 1 },
     langPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.18)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' },

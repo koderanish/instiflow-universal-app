@@ -28,7 +28,6 @@ const makeLoginSchema = (t: TFunction) =>
   z.object({
     email: z.email(t('auth.validEmail')),
     password: z.string().min(1, t('auth.passwordRequired')),
-    schoolCode: z.string().optional(),
   });
 
 type LoginFormValues = z.infer<ReturnType<typeof makeLoginSchema>>;
@@ -38,7 +37,7 @@ export default function LoginScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const t = useT();
-  const { login, isSubmitting, loginError, requiresSchoolCode, clearLoginError } = useLogin();
+  const { login, isSubmitting, loginError, clearLoginError } = useLogin();
   const schema = useMemo(() => makeLoginSchema(t), [t]);
   const {
     control,
@@ -46,7 +45,7 @@ export default function LoginScreen() {
     formState: { isValid },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { email: '', password: '', schoolCode: '' },
+    defaultValues: { email: '', password: '' },
     mode: 'onChange',
   });
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -57,10 +56,11 @@ export default function LoginScreen() {
     Keyboard.dismiss();
     // Tier-1 guard: the button disables a frame later — never fire twice.
     if (isSubmitting) return;
+    // No school-code field: this build always signs in to its own
+    // school (school_code is added by the auth store from the config).
     void login({
       email: values.email.trim(),
       password: values.password,
-      ...(values.schoolCode ? { schoolCode: values.schoolCode.trim() } : {}),
     }).catch(() => undefined);
   };
 
@@ -115,16 +115,6 @@ export default function LoginScreen() {
                   inputRef={passwordRef}
                   onSubmitEditing={submit}
                 />
-                {requiresSchoolCode ? (
-                  <FormInput
-                    control={control}
-                    name="schoolCode"
-                    label={t('auth.schoolCode')}
-                    placeholder={t('auth.schoolCodePlaceholder')}
-                    icon="business-outline"
-                    autoCapitalize="characters"
-                  />
-                ) : null}
 
                 {loginError ? (
                   <View accessibilityRole="alert" style={styles.errorPill}>

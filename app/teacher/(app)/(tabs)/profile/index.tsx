@@ -12,7 +12,7 @@ import { PushCard } from '@teacher/components/settings/push-card';
 import { Text } from '@teacher/components/ui/text';
 import { env } from '@teacher/config/env';
 import { useLeaveRequests } from '@teacher/features/leave/hooks';
-import { DEFAULT_BRANDING, useSchool } from '@teacher/branding';
+import { useSchool } from '@teacher/branding';
 import { countPending } from '@teacher/features/leave/model';
 import { useMyDuties } from '@teacher/features/duties/hooks';
 import { useT, type TKey } from '@teacher/i18n';
@@ -61,7 +61,7 @@ export default function ProfileScreen() {
   );
 
   const confirmLogout = () => {
-    Alert.alert(t('settings.logout'), t('settings.logoutConfirm'), [
+    Alert.alert(t('settings.logout'), t('settings.logoutConfirm', { school: school.name }), [
       { text: t('common.cancel'), style: 'cancel' },
       {
         text: t('settings.logout'),
@@ -86,7 +86,7 @@ export default function ProfileScreen() {
       t('profile.role.teacher'));
   // Header is name + role + school only. Assignments live in My Classes,
   // Diary and Today — listing them here made a stretched, unreadable card.
-  const schoolName = school.name !== DEFAULT_BRANDING.name ? school.name : null;
+  const schoolName = school.name;
 
   // One row list: dividers only between visible rows, and every row is
   // gated by its feature (a hidden module never leaves a dead row).
@@ -184,7 +184,7 @@ export default function ProfileScreen() {
       </Reveal>
 
       <Text variant="caption" style={styles.footer}>
-        {t('settings.footer', { version: appVersion, env: env.appEnv })} · Build {TEACHER_BUILD}
+        {t('settings.footer', { school: school.name, version: appVersion, env: env.appEnv })} · Build {TEACHER_BUILD}
       </Text>
     </CollapsingScreen>
   );

@@ -1,10 +1,34 @@
-import { DEFAULT_BRANDING, fromInstitution, initialsOf, isHexColour, isUsableLogo, luminance, onColour } from '../rules';
+import {
+  DEFAULT_BRANDING,
+  fromInstitution,
+  initialsOf,
+  isHexColour,
+  isUsableLogo,
+  luminance,
+  onColour,
+} from '../rules';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
+describe('white-label default branding', () => {
+  it('is Delhi Model Public School with the bundled crest before sign-in', () => {
+    expect(DEFAULT_BRANDING.name).toBe('Delhi Model Public School');
+    expect(DEFAULT_BRANDING.shortName).toBe('DMPS');
+    expect(DEFAULT_BRANDING.accent).toBe('#FF4F2E');
+    expect(DEFAULT_BRANDING.logoUrl).toMatch(/^data:image\/webp;base64,/);
+  });
+
+  it('keeps the bundled crest when the institution has no logo of its own', () => {
+    const branding = fromInstitution({ name: 'Delhi Model Public School', logo_url: null });
+    expect(branding.logoUrl).toBe(DEFAULT_BRANDING.logoUrl);
+  });
+});
+
 describe('fromInstitution', () => {
   it('takes name and https logo from the signed-in teacher institution', () => {
-    expect(fromInstitution({ name: ' Green Valley School ', logo_url: 'https://cdn.test/logo.png' })).toEqual({
+    expect(
+      fromInstitution({ name: ' Green Valley School ', logo_url: 'https://cdn.test/logo.png' }),
+    ).toEqual({
       name: 'Green Valley School',
       shortName: 'GV',
       logoUrl: 'https://cdn.test/logo.png',
@@ -15,12 +39,16 @@ describe('fromInstitution', () => {
   it('falls back to the default branding before sign-in or for odd data', () => {
     expect(fromInstitution(null)).toEqual(DEFAULT_BRANDING);
     expect(fromInstitution(undefined)).toEqual(DEFAULT_BRANDING);
-    expect(fromInstitution({ name: '', logo_url: 'javascript:alert(1)', brand_color: 'red' })).toEqual(DEFAULT_BRANDING);
+    expect(
+      fromInstitution({ name: '', logo_url: 'javascript:alert(1)', brand_color: 'red' }),
+    ).toEqual(DEFAULT_BRANDING);
   });
 
   it('only uses a brand colour that is a six digit hex', () => {
     expect(fromInstitution({ name: 'A School', brand_color: '#1a73e8' }).accent).toBe('#1A73E8');
-    expect(fromInstitution({ name: 'A School', brand_color: '#fff' }).accent).toBe(DEFAULT_BRANDING.accent);
+    expect(fromInstitution({ name: 'A School', brand_color: '#fff' }).accent).toBe(
+      DEFAULT_BRANDING.accent,
+    );
   });
 });
 
