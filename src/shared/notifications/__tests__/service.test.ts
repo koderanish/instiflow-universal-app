@@ -187,6 +187,40 @@ describe('registerPushForSession', () => {
     expect(mockStorage.get('if.push.binding')).toContain('"userId":"9"');
   });
 
+  it('presence failure is recorded in status state, not silent', async () => {
+    mockRegisterDevice.mockResolvedValue(false);
+    const result = await registerPushForSession(driver, { ask: true });
+    expect(result).toBe('failed');
+    expect(useSharedPushStore.getState()).toMatchObject({
+      presenceRegistered: false,
+      registered: false,
+      error: 'failed',
+    });
+    expect(useSharedPushStore.getState().presenceError).toContain('tap Retry');
+
+    // A later successful registration clears the presence error.
+    mockRegisterDevice.mockResolvedValue(true);
+    await expect(retryRegistration(driver)).resolves.toBe('ok');
+    expect(useSharedPushStore.getState()).toMatchObject({
+      presenceRegistered: true,
+      presenceError: null,
+      error: null,
+    });
+  });
+
+  it('presence failure with push denied is still a failed state', async () => {
+    mockRegisterDevice.mockResolvedValue(false);
+    mockPermission = { granted: false, canAskAgain: false, status: 'denied' };
+    const result = await registerPushForSession(driver, { ask: true });
+    expect(result).toBe('denied');
+    expect(useSharedPushStore.getState()).toMatchObject({
+      presenceRegistered: false,
+      pushStatus: 'denied',
+      error: 'failed',
+    });
+    expect(useSharedPushStore.getState().presenceError).toContain('tap Retry');
+  });
+
   it('teacher opt-out stops push but presence still registers', async () => {
     mockStorage.set('ift.push.off.7', '1');
     const result = await registerPushForSession(

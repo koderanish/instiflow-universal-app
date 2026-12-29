@@ -130,6 +130,27 @@ describe('shared push rules', () => {
     expect(offline.detail).toContain('Retry');
   });
 
+  it('status line surfaces presence and inbox failures, never silent', () => {
+    const presenceFailed = registrationStatusLine({
+      presenceRegistered: false,
+      registered: false,
+      pushStatus: 'denied',
+      presenceError: 'Could not register this phone with the school. Tap Retry.',
+    });
+    expect(presenceFailed.title).toBe('App not connected · Push off');
+    expect(presenceFailed.detail).toContain('Could not register this phone');
+
+    const inboxFailed = registrationStatusLine({
+      presenceRegistered: true,
+      registered: true,
+      pushStatus: 'granted',
+      inboxError: 'Check your connection and pull down to try again.',
+    });
+    expect(inboxFailed.title).toBe('App connected · Push on');
+    expect(inboxFailed.detail).toContain('Some school updates could not load');
+    expect(inboxFailed.detail).toContain('pull down');
+  });
+
   it('presence-only binding (null token) round-trips for logout', () => {
     const binding = {
       userId: '7',

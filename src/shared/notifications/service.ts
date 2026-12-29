@@ -269,8 +269,14 @@ async function register(
 ): Promise<PushResult> {
   const store = useSharedPushStore.getState();
   const ownerKey = ownerKeyOf(identity);
-  store.set({ busy: true, error: null, ownerKey });
+  store.set({ busy: true, error: null, presenceError: null, ownerKey });
   let presenceRegistered = false;
+  // Why presence registration failed, when it did. Tracked separately from
+  // pushError: presence can fail while push is denied/unavailable (or the
+  // other way round), and neither failure may stay silent in status state.
+  let presenceError: string | null = null;
+  const PRESENCE_FAILED =
+    'Could not register this phone with the school. Check your internet and tap Retry.';
   let id = '';
   // Final push outcome; presence is updated with it when push cannot register.
   const finishWithoutPush = async (
@@ -283,15 +289,22 @@ async function register(
     const update = presencePayloadFor(id, identity.role, pushStatus, pushError);
     if (update && (await registerDevice(update, identity.role).catch(() => false))) {
       presenceRegistered = true;
+      presenceError = null;
+    } else if (!presenceError) {
+      presenceError = PRESENCE_FAILED;
     }
     await saveLocalStatus(identity, id, null, pushStatus, pushError);
     useSharedPushStore.getState().set({
       permission,
       presenceRegistered,
+      presenceError,
       registered: false,
       pushStatus,
       pushError,
-      error: result === 'setup' ? 'setup' : result === 'failed' ? 'failed' : null,
+      // A presence failure is a failure even when push itself is merely
+      // denied/unavailable/opted out — never report it as a quiet state.
+      error:
+        result === 'setup' ? 'setup' : result === 'failed' || !presenceRegistered ? 'failed' : null,
     });
     return result;
   };
@@ -318,9 +331,13 @@ async function register(
     );
     if (firstPresence) {
       presenceRegistered = await registerDevice(firstPresence, identity.role).catch(() => false);
+      if (!presenceRegistered) presenceError = PRESENCE_FAILED;
+    } else {
+      presenceError = 'This phone could not be registered with the school. Tap Retry.';
     }
     useSharedPushStore.getState().set({
       presenceRegistered,
+      presenceError,
       pushStatus: supported ? 'unknown' : 'unavailable',
       pushError: supported ? null : 'Push is not available on this device or app build.',
     });
@@ -386,6 +403,7 @@ async function register(
     const registered = payload ? await registerDevice(payload, identity.role) : false;
     if (registered) {
       presenceRegistered = true;
+      presenceError = null;
       await saveLocalStatus(identity, id, token, 'granted', null);
     } else {
       // Token exists but the backend call failed; keep presence + reason.
@@ -397,8 +415,10 @@ async function register(
         'Could not register push with the school. Check your internet and tap Retry.',
       );
     }
+    if (!registered && !presenceRegistered && !presenceError) presenceError = PRESENCE_FAILED;
     useSharedPushStore.getState().set({
       presenceRegistered,
+      presenceError,
       registered,
       pushStatus: registered ? 'granted' : 'token_failed',
       pushError: registered
@@ -413,6 +433,7 @@ async function register(
       await saveLocalStatus(identity, id, null, 'token_failed', pushError).catch(() => undefined);
     useSharedPushStore.getState().set({
       presenceRegistered,
+      presenceError: presenceRegistered ? presenceError : (presenceError ?? pushError),
       registered: false,
       pushStatus: 'token_failed',
       pushError,

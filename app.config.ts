@@ -68,20 +68,55 @@ const school = loadSchool();
 
 type AppEnv = 'development' | 'staging' | 'production';
 
-/** EAS build profiles set EXPO_PUBLIC_APP_ENV (and APP_ENV) — see eas.json. */
-function resolveAppEnv(raw: string | undefined): AppEnv {
-  switch (raw) {
+/**
+ * EAS build profiles set EXPO_PUBLIC_APP_ENV (and APP_ENV) — see eas.json:
+ * development -> development, *-preview -> staging, *-production and
+ * *-internal -> production (the internal APK is a production build).
+ * First non-empty value wins, so an empty EXPO_PUBLIC_APP_ENV injected by
+ * an EAS environment cannot silently downgrade a production build to dev.
+ */
+function resolveAppEnv(raw: string | undefined): AppEnv | null {
+  switch (raw?.trim().toLowerCase()) {
     case 'production':
+    case 'prod':
       return 'production';
     case 'staging':
     case 'preview':
       return 'staging';
-    default:
+    case 'development':
+    case 'dev':
       return 'development';
+    default:
+      return null;
   }
 }
 
-const APP_ENV = resolveAppEnv(process.env.EXPO_PUBLIC_APP_ENV ?? process.env.APP_ENV);
+/**
+ * True only while EAS Build itself is evaluating this config for a native
+ * build (EAS sets EAS_BUILD / EAS_BUILD_PROFILE / EAS_BUILD_PLATFORM on the
+ * builder, including `eas build --local`). `expo config`, `expo start` and
+ * OTA (`eas update`) do not set them, so a missing Firebase file can fail a
+ * production *build* without ever blocking an OTA publish.
+ */
+const IS_EAS_BUILD =
+  process.env.EAS_BUILD?.trim().toLowerCase() === 'true' ||
+  Boolean(process.env.EAS_BUILD_PROFILE?.trim());
+const EAS_BUILD_PROFILE = process.env.EAS_BUILD_PROFILE?.trim().toLowerCase() ?? '';
+const EAS_BUILD_PLATFORM = process.env.EAS_BUILD_PLATFORM?.trim().toLowerCase() ?? '';
+
+/** Last-resort env from the profile name, if a profile forgets its env block. */
+function appEnvFromProfile(profile: string): AppEnv | null {
+  if (profile.endsWith('production') || profile.endsWith('internal')) return 'production';
+  if (profile.endsWith('preview') || profile.endsWith('staging')) return 'staging';
+  if (profile.endsWith('development') || profile.endsWith('dev')) return 'development';
+  return null;
+}
+
+const APP_ENV: AppEnv =
+  resolveAppEnv(process.env.EXPO_PUBLIC_APP_ENV) ??
+  resolveAppEnv(process.env.APP_ENV) ??
+  appEnvFromProfile(EAS_BUILD_PROFILE) ??
+  'development';
 
 /** Non-production builds get their own id, scheme and name so they install side by side. */
 const VARIANTS: Record<AppEnv, { idSuffix: string; schemeSuffix: string; nameSuffix: string }> = {
@@ -152,21 +187,105 @@ function assetPath(key: keyof SchoolConfig['assets']): string {
  * Push credentials files (see docs/PUSH_SETUP.md). These are public client config, not secrets.
  * Per school: `schools/<id>/google-services.json` + `GoogleService-Info.plist`
  * (paths in the school config), or EAS file env vars
- * (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST). Absent = app still builds, inbox-only.
+ * (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST).
+ *
+ * A missing file used to be silent: the build succeeded inbox-only and push
+ * never worked, with nothing in the build log saying why. Now:
+ * - production EAS native build: FAIL, naming the exact missing path, so a
+ *   push-less production/internal APK can never ship by accident. Only the
+ *   file for the platform being built is required (an Android build does
+ *   not need the iOS plist, and vice versa).
+ * - development/preview builds, local runs and OTA: loud warning, config
+ *   still loads (inbox-only until the file is added).
  */
-function firebaseFile(envValue: string | undefined, configPath: string): string | undefined {
+function firebaseFile(
+  envName: string,
+  envValue: string | undefined,
+  configPath: string,
+  platform: 'android' | 'ios',
+): string | undefined {
   const fromEnv = envValue?.trim();
-  if (fromEnv) return fromEnv;
-  return existsSync(join(__dirname, configPath)) ? configPath : undefined;
+  const wanted = fromEnv || configPath;
+  // EAS file env vars arrive as an absolute path on the builder; the school
+  // config path is relative to the project root.
+  const onDisk = fromEnv ? wanted : join(__dirname, configPath);
+  if (existsSync(onDisk)) {
+    if (platform === 'android' && APP_ENV === 'production') {
+      assertGoogleServicesPackage(onDisk, wanted);
+    }
+    return wanted;
+  }
+  const buildingThisPlatform =
+    !EAS_BUILD_PLATFORM || EAS_BUILD_PLATFORM === platform || EAS_BUILD_PLATFORM === 'all';
+  const message =
+    `[white-label] Firebase ${platform} file is MISSING for ${school.name} (${school.id}): ` +
+    `${wanted} does not exist${fromEnv ? ` (${envName} points at it)` : ''}. ` +
+    'Without it this build has NO push notifications (inbox-only). ' +
+    `Add the file from Firebase console at ${configPath} and commit it, ` +
+    `or set the ${envName} EAS file environment variable. See docs/PUSH_SETUP.md.`;
+  if (APP_ENV === 'production' && IS_EAS_BUILD && buildingThisPlatform) {
+    throw new Error(
+      `${message} Refusing to make a production ${platform} build without push setup ` +
+        `(profile: ${EAS_BUILD_PROFILE || 'unknown'}).`,
+    );
+  }
+  console.warn(
+    APP_ENV === 'production'
+      ? `${message} A production EAS ${platform} build will FAIL until this is fixed.`
+      : `${message} Continuing without push for this ${APP_ENV} run.`,
+  );
+  return undefined;
+}
+
+/**
+ * A present-but-wrong google-services.json (another school's file, or one
+ * registered for a different package) breaks push just as silently as a
+ * missing one, so a production config load checks that some client in the
+ * file is registered for this school's package id.
+ */
+function assertGoogleServicesPackage(onDisk: string, wanted: string): void {
+  let packages: string[];
+  const fail = (message: string): void => {
+    // Fail the native build; only warn on config/OTA loads so publishing a
+    // JS update is never blocked by a native file problem.
+    if (IS_EAS_BUILD) throw new Error(message);
+    console.warn(`${message} A production EAS android build will FAIL until this is fixed.`);
+  };
+  try {
+    const parsed = JSON.parse(readFileSync(onDisk, 'utf8')) as {
+      client?: { client_info?: { android_client_info?: { package_name?: string } } }[];
+    };
+    packages = (parsed.client ?? [])
+      .map((client) => client.client_info?.android_client_info?.package_name)
+      .filter((name): name is string => Boolean(name));
+  } catch {
+    fail(
+      `[white-label] ${wanted} for ${school.name} (${school.id}) is not valid JSON. ` +
+        'Download google-services.json again from Firebase console (docs/PUSH_SETUP.md).',
+    );
+    return;
+  }
+  if (!packages.includes(school.bundleId)) {
+    fail(
+      `[white-label] ${wanted} for ${school.name} (${school.id}) has no Android client for ` +
+        `package ${school.bundleId} (found: ${packages.join(', ') || 'none'}). ` +
+        'Push would never work with this file; download the google-services.json ' +
+        'registered for this package from Firebase console (docs/PUSH_SETUP.md).',
+    );
+  }
 }
 
 const googleServicesFile = firebaseFile(
+  'GOOGLE_SERVICES_JSON',
   process.env.GOOGLE_SERVICES_JSON,
   school.firebase.androidGoogleServicesFile,
+  'android',
 );
 const googleServiceInfoPlist = firebaseFile(
+  'GOOGLE_SERVICE_INFO_PLIST',
   process.env.GOOGLE_SERVICE_INFO_PLIST,
   school.firebase.iosGoogleServicesFile,
+  'ios',
 );
 
 export default ({ config }: ConfigContext): ExpoConfig => ({

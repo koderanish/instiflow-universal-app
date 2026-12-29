@@ -344,6 +344,10 @@ export interface RegistrationStatus {
   registered: boolean;
   pushStatus: PushStatus;
   pushError?: string | null;
+  /** Why presence registration failed, when it did (never silent). */
+  presenceError?: string | null;
+  /** Why the last shared-inbox load failed, when it did (never silent). */
+  inboxError?: string | null;
 }
 
 /**
@@ -356,10 +360,20 @@ export function registrationStatusLine(status: RegistrationStatus): {
   detail: string;
 } {
   const app = status.presenceRegistered ? 'App connected' : 'App not connected';
+  // Presence/inbox failures are part of the status line, not silent state:
+  // a phone can have push on yet have failed to load the inbox, or have
+  // failed presence registration for a reason the user can act on.
+  const extras = [
+    !status.presenceRegistered && status.presenceError ? status.presenceError : null,
+    status.presenceRegistered && status.presenceError
+      ? `This phone's registration could not be updated. ${status.presenceError}`
+      : null,
+    status.inboxError ? `Some school updates could not load. ${status.inboxError}` : null,
+  ].filter((part): part is string => Boolean(part));
   if (status.registered && status.pushStatus === 'granted') {
     return {
       title: `${app} · Push on`,
-      detail: 'School updates will reach this phone.',
+      detail: ['School updates will reach this phone.', ...extras].join(' '),
     };
   }
   const reason =
@@ -382,6 +396,8 @@ export function registrationStatusLine(status: RegistrationStatus): {
         : 'Push unavailable';
   const detail = status.presenceRegistered
     ? `${reason} Updates still show here in the app.`
-    : `Could not register this phone with the school. Check your internet and tap Retry. ${reason}`;
-  return { title: `${app} · ${push}`, detail };
+    : status.presenceError
+      ? `${reason}`
+      : `Could not register this phone with the school. Check your internet and tap Retry. ${reason}`;
+  return { title: `${app} · ${push}`, detail: [detail, ...extras].join(' ') };
 }

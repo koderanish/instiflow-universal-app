@@ -48,7 +48,12 @@ The legacy Greenfield build is preserved unchanged
    the project) and put it at `schools/delhi-model/google-services.json`.
    It is public client config, safe to commit. `app.config.ts` picks it
    up from the school config (or the `GOOGLE_SERVICES_JSON` EAS file
-   env var).
+   env var). If the file is missing, a production EAS build
+   (`delhi-model-production` / `delhi-model-internal`) now **fails** with
+   the missing path in the error instead of silently shipping an
+   inbox-only APK; development/preview builds and OTA only warn. A file
+   with no Android client for the school's package also fails the
+   production build.
 4. Firebase Console → Project settings → **Service accounts** →
    **Generate new private key**. This JSON is a **secret**: never commit
    it, never paste it in chat. `.gitignore` blocks

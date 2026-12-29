@@ -71,6 +71,7 @@ export const accountHi: Record<keyof typeof account, string> = {
   'account.inbox.showCategory': '{category} सूचनाएं दिखाएं',
   'account.inbox.emptyTitle': 'अभी कोई संदेश नहीं है',
   'account.inbox.emptyMessage': 'स्कूल की सूचनाएं यहां दिखेंगी।',
+  'account.inbox.partialError': 'कुछ स्कूल अपडेट लोड नहीं हो सके। फिर से कोशिश करने के लिए नीचे खींचें।',
 
   'account.notice.title': 'सूचना',
   'account.notice.from': '{school} की ओर से',

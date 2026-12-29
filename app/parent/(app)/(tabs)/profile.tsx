@@ -16,6 +16,7 @@ import { detectLocale, LOCALE_NAMES, useT } from '@parent/i18n';
 import { initials } from '@parent/lib/format';
 import { PressableScale } from '@parent/motion/pressable-scale';
 import { getAvailableRoles } from '@shared/auth/roles';
+import { RegistrationStatusCard } from '@shared/notifications/registration-status-card';
 import { Reveal } from '@parent/motion/reveal';
 import { useAuthStore } from '@parent/stores/auth-store';
 import { useChildStore } from '@parent/stores/child-store';
@@ -119,6 +120,10 @@ export default function ProfileScreen() {
       ) : null}
 
       <Reveal index={2}>
+        <RegistrationStatusCard />
+      </Reveal>
+
+      <Reveal index={3}>
         <Tray>
           <InsetList>
             <ListRow icon="file-text" title={t('account.profile.leave')} subtitle={t('account.profile.leaveHint')} href="/parent/(app)/leave" />
@@ -138,7 +143,7 @@ export default function ProfileScreen() {
         </Tray>
       </Reveal>
 
-      <Reveal index={3}>
+      <Reveal index={4}>
         <Section title={t('account.profile.preferences')}>
           <ListCard>
             <ListRow icon="globe" title={t('account.language.title')} subtitle={languageName} href="/parent/(app)/language" last />
@@ -146,11 +151,11 @@ export default function ProfileScreen() {
         </Section>
       </Reveal>
 
-      <Reveal index={4}>
+      <Reveal index={5}>
         <AppearancePicker />
       </Reveal>
 
-      <Reveal index={5}>
+      <Reveal index={6}>
         <Section title={t('account.profile.about')}>
           <DetailCard
             items={[
@@ -161,7 +166,7 @@ export default function ProfileScreen() {
         </Section>
       </Reveal>
 
-      <Reveal index={6}>
+      <Reveal index={7}>
         <View style={styles.footer}>
           <PressableScale accessibilityRole="button" accessibilityLabel={t('account.profile.signOut')} haptic="press" hitSlop={8} onPress={signOut} disabled={signingOut} style={[styles.signOut, signingOut && styles.signingOut]}>
             <Feather name="log-out" size={16} color={colors.badFg} />

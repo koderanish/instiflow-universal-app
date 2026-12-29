@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchInbox } from './api';
+import { useSharedPushStore } from './push-store';
 import { unreadCount } from './rules';
 
 /**
@@ -17,8 +18,17 @@ export function NotificationsBell({ color = '#211A15' }: { color?: string }) {
 
   const refresh = useCallback(() => {
     fetchInbox()
-      .then((items) => setUnread(unreadCount(items)))
-      .catch(() => undefined);
+      .then((items) => {
+        setUnread(unreadCount(items));
+        useSharedPushStore.getState().set({ inboxError: null });
+      })
+      .catch(() => {
+        // Badge stays as-is, but the failure is recorded in status state
+        // so the inbox/profile registration card can surface it.
+        useSharedPushStore.getState().set({
+          inboxError: 'Check your connection and pull down to try again.',
+        });
+      });
   }, []);
 
   useFocusEffect(

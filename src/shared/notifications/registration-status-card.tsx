@@ -23,12 +23,21 @@ export function RegistrationStatusCard() {
   const user = useAuthStore((state) => state.user);
   const activeRole = useAuthStore((state) => state.activeRole);
   const presenceRegistered = useSharedPushStore((state) => state.presenceRegistered);
+  const presenceError = useSharedPushStore((state) => state.presenceError);
+  const inboxError = useSharedPushStore((state) => state.inboxError);
   const registered = useSharedPushStore((state) => state.registered);
   const pushStatus = useSharedPushStore((state) => state.pushStatus);
   const pushError = useSharedPushStore((state) => state.pushError);
   const busy = useSharedPushStore((state) => state.busy);
 
-  const line = registrationStatusLine({ presenceRegistered, registered, pushStatus, pushError });
+  const line = registrationStatusLine({
+    presenceRegistered,
+    registered,
+    pushStatus,
+    pushError,
+    presenceError,
+    inboxError,
+  });
 
   const onRetry = () => {
     if (!user) return;

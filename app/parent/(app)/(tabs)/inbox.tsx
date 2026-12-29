@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { BackButton } from '@parent/components/account/back-button';
-import { AppState, ScrollView, StyleSheet } from 'react-native';
+import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useErrorText } from '@parent/components/account/error-text';
 import { NoticeRow } from '@parent/components/account/notice-row';
@@ -10,7 +10,7 @@ import { SkeletonCards, StaleBanner, useChildPage } from '@parent/components/acc
 import { SelectChip } from '@parent/components/account/select-chip';
 import { ChildChips } from '@parent/components/child-chips';
 import { CollapsingScreen } from '@parent/components/collapsing-screen';
-import { EmptyState, ErrorState, ListCard } from '@parent/components/ui';
+import { AppText, EmptyState, ErrorState, ListCard } from '@parent/components/ui';
 import { useSchool } from '@parent/branding';
 import { queryKeys, useNotices, useParentInbox } from '@parent/features/parent/hooks';
 import { useT } from '@parent/i18n';
@@ -18,6 +18,9 @@ import { ALL_CATEGORIES, filterNotices, mergeParentInbox, noticeCategories } fro
 import { Reveal } from '@parent/motion/reveal';
 import type { Notice } from '@parent/types/parent';
 import { markInboxRead } from '@shared/notifications/api';
+import { useSharedPushStore } from '@shared/notifications/push-store';
+import { RegistrationStatusCard } from '@shared/notifications/registration-status-card';
+import { useStyles, type Theme } from '@parent/theme';
 import { markRead, type InboxItem } from '@shared/notifications/rules';
 
 function CategoryFilter({ options, value, onChange }: { options: string[]; value: string; onChange: (next: string) => void }) {
@@ -122,15 +125,34 @@ export default function InboxScreen() {
     [qc],
   );
 
+  const styles = useStyles(createStyles);
   const merged = mergeParentInbox(notices.data ?? [], inbox.data ?? []);
   const loading = notices.data === undefined && inbox.data === undefined && (notices.isLoading || inbox.isLoading);
   const failed = notices.data === undefined && inbox.data === undefined && (notices.isError || inbox.isError);
+  // One source can fail while the other loads (e.g. child notices fine,
+  // shared Send Update inbox down). That error must surface above whatever
+  // did load — it used to be silent unless the failing query had saved data.
+  const partialError = !loading && !failed && (inbox.isError || notices.isError);
   const staleError =
     inbox.isError && inbox.data !== undefined
       ? inbox.error
       : notices.isError && notices.data !== undefined
         ? notices.error
         : null;
+
+  // Keep the shared-inbox failure in registration status state too, so the
+  // card below (and on Profile) shows it even after leaving this screen.
+  const inboxFailed = inbox.isError;
+  const inboxLoaded = inbox.isSuccess;
+  useEffect(() => {
+    if (inboxFailed) {
+      useSharedPushStore.getState().set({
+        inboxError: 'Check your connection and pull down to try again.',
+      });
+    } else if (inboxLoaded) {
+      useSharedPushStore.getState().set({ inboxError: null });
+    }
+  }, [inboxFailed, inboxLoaded]);
 
   return (
     <CollapsingScreen
@@ -143,6 +165,7 @@ export default function InboxScreen() {
         refresh();
       }}
     >
+      <RegistrationStatusCard />
       {page.child ? (
         <>
           <ChildChips items={page.all} selectedId={page.child.id} />
@@ -150,14 +173,22 @@ export default function InboxScreen() {
             <SkeletonCards />
           ) : failed ? (
             <ErrorState message={errorText(inbox.error ?? notices.error)} onRetry={refresh} />
-          ) : merged.length === 0 ? (
-            <EmptyState title={t('account.inbox.emptyTitle')} message={t('account.inbox.emptyMessage')} />
           ) : (
             <>
-              {staleError ? (
-                <StaleBanner error={staleError} savedAt={inbox.dataUpdatedAt || notices.dataUpdatedAt} />
+              {partialError ? (
+                staleError ? (
+                  <StaleBanner error={staleError} savedAt={inbox.dataUpdatedAt || notices.dataUpdatedAt} />
+                ) : (
+                  <View accessibilityRole="alert" style={styles.partialError}>
+                    <AppText style={styles.partialErrorText}>{t('account.inbox.partialError')}</AppText>
+                  </View>
+                )
               ) : null}
-              <NoticeList notices={merged} onOpenInbox={onOpenInbox} />
+              {merged.length === 0 ? (
+                <EmptyState title={t('account.inbox.emptyTitle')} message={t('account.inbox.emptyMessage')} />
+              ) : (
+                <NoticeList notices={merged} onOpenInbox={onOpenInbox} />
+              )}
             </>
           )}
         </>
@@ -172,3 +203,14 @@ const styles = StyleSheet.create({
   filterScroll: { marginHorizontal: -20 },
   filters: { gap: 8, paddingHorizontal: 20 },
 });
+
+const createStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    partialError: {
+      backgroundColor: colors.warnBg,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    partialErrorText: { fontSize: 13, lineHeight: 18 },
+  });

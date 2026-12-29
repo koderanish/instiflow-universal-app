@@ -70,6 +70,7 @@ export const account = {
   'account.inbox.showCategory': 'Show {category} notices',
   'account.inbox.emptyTitle': 'No messages yet',
   'account.inbox.emptyMessage': 'Notices from the school will show up here.',
+  'account.inbox.partialError': 'Some school updates could not load. Pull down to try again.',
 
   'account.notice.title': 'Notice',
   'account.notice.from': 'From {school}',

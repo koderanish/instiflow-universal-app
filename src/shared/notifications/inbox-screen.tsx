@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { fetchInbox, markInboxAllRead, markInboxRead } from './api';
+import { useSharedPushStore } from './push-store';
 import { RegistrationStatusCard } from './registration-status-card';
 import { markAllRead, markRead, unreadCount, type InboxItem } from './rules';
 
@@ -55,8 +56,14 @@ export function NotificationsInboxScreen() {
     try {
       setItems(await fetchInbox());
       setFailed(false);
+      useSharedPushStore.getState().set({ inboxError: null });
     } catch {
       setFailed(true);
+      // Recorded in status state too, so the registration card surfaces it
+      // even when older items are still on screen.
+      useSharedPushStore.getState().set({
+        inboxError: 'Check your connection and pull down to try again.',
+      });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -146,58 +153,83 @@ export function NotificationsInboxScreen() {
               Check your connection and pull down to try again.
             </Text>
           </View>
-        ) : items.length === 0 ? (
-          <View style={styles.center}>
-            <Ionicons name="notifications-off-outline" size={28} color={colors.muted} />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>No notifications yet</Text>
-            <Text style={[styles.subtitle, { color: colors.muted }]}>
-              School updates sent to you will show here.
-            </Text>
-          </View>
         ) : (
-          items.map((item) => {
-            const open = openId === item.id;
-            const when = whenText(item.createdAt);
-            return (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityLabel={item.title}
-                onPress={() => onTapItem(item)}
+          <>
+            {failed ? (
+              <View
+                accessibilityRole="alert"
                 style={[
-                  styles.item,
+                  styles.banner,
                   { backgroundColor: colors.card, borderColor: colors.border },
-                  !item.read && styles.itemUnread,
                 ]}
               >
-                <View style={styles.itemTop}>
-                  {!item.read ? <View style={styles.dot} /> : null}
-                  <Text
+                <Ionicons name="cloud-offline-outline" size={18} color={colors.muted} />
+                <Text style={[styles.bannerText, { color: colors.text }]}>
+                  Could not load new updates. Showing what was already here — pull down to try
+                  again.
+                </Text>
+              </View>
+            ) : null}
+            {items.length === 0 ? (
+              <View style={styles.center}>
+                <Ionicons name="notifications-off-outline" size={28} color={colors.muted} />
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  No notifications yet
+                </Text>
+                <Text style={[styles.subtitle, { color: colors.muted }]}>
+                  School updates sent to you will show here.
+                </Text>
+              </View>
+            ) : (
+              items.map((item) => {
+                const open = openId === item.id;
+                const when = whenText(item.createdAt);
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.title}
+                    onPress={() => onTapItem(item)}
                     style={[
-                      styles.itemTitle,
-                      { color: colors.text },
-                      !item.read && styles.itemTitleUnread,
+                      styles.item,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                      !item.read && styles.itemUnread,
                     ]}
-                    numberOfLines={open ? undefined : 1}
                   >
-                    {item.title}
-                  </Text>
-                  {when ? <Text style={[styles.when, { color: colors.muted }]}>{when}</Text> : null}
-                </View>
-                {item.body ? (
-                  <Text
-                    style={[styles.itemBody, { color: colors.muted }]}
-                    numberOfLines={open ? undefined : 2}
-                  >
-                    {item.body}
-                  </Text>
-                ) : null}
-                {item.category ? (
-                  <Text style={[styles.category, { color: colors.muted }]}>{item.category}</Text>
-                ) : null}
-              </Pressable>
-            );
-          })
+                    <View style={styles.itemTop}>
+                      {!item.read ? <View style={styles.dot} /> : null}
+                      <Text
+                        style={[
+                          styles.itemTitle,
+                          { color: colors.text },
+                          !item.read && styles.itemTitleUnread,
+                        ]}
+                        numberOfLines={open ? undefined : 1}
+                      >
+                        {item.title}
+                      </Text>
+                      {when ? (
+                        <Text style={[styles.when, { color: colors.muted }]}>{when}</Text>
+                      ) : null}
+                    </View>
+                    {item.body ? (
+                      <Text
+                        style={[styles.itemBody, { color: colors.muted }]}
+                        numberOfLines={open ? undefined : 2}
+                      >
+                        {item.body}
+                      </Text>
+                    ) : null}
+                    {item.category ? (
+                      <Text style={[styles.category, { color: colors.muted }]}>
+                        {item.category}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })
+            )}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -227,6 +259,15 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13 },
   markAll: { fontSize: 13, fontWeight: '600' },
   body: { paddingHorizontal: 20, paddingBottom: 32, gap: 10 },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+  },
+  bannerText: { flex: 1, fontSize: 13, lineHeight: 18 },
   center: { alignItems: 'center', gap: 8, paddingVertical: 48 },
   emptyTitle: { fontSize: 16, fontWeight: '600' },
   item: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 6 },

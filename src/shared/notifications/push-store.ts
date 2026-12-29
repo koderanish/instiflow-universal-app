@@ -16,6 +16,18 @@ interface PushState {
   registered: boolean;
   /** Presence/inbox device registered (token may be null). */
   presenceRegistered: boolean;
+  /**
+   * Why presence registration failed, when it did. Presence failures used
+   * to be silent (presenceRegistered: false with no reason anywhere), so
+   * "App not connected" could not be explained or acted on.
+   */
+  presenceError: string | null;
+  /**
+   * Why the last shared-inbox load failed, when it did. Kept in status
+   * state so the registration card can surface it even on screens where
+   * other data (notices) loaded fine.
+   */
+  inboxError: string | null;
   pushStatus: PushStatus;
   /** Short reason push is off/unavailable, stored locally too. */
   pushError: string | null;
@@ -31,6 +43,8 @@ const INITIAL = {
   permission: 'unknown' as PushPermission,
   registered: false,
   presenceRegistered: false,
+  presenceError: null as string | null,
+  inboxError: null as string | null,
   pushStatus: 'unknown' as PushStatus,
   pushError: null as string | null,
   busy: false,
