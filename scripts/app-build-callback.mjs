@@ -65,7 +65,8 @@ export function buildPayload(env, state) {
     eas_build_id: state.eas_build_id ?? null,
     eas_build_url: state.eas_build_url ?? null,
     eas_build_status: state.eas_build_status ?? null,
-    artifact_url: state.artifact_url ?? null,
+    artifact_url: state.artifact_url ?? state.download_url ?? null,
+    download_url: state.download_url ?? state.artifact_url ?? env.DOWNLOAD_URL ?? null,
     github_run_id: env.GITHUB_RUN_ID ?? null,
     github_run_url: runUrl,
     error_code: state.error_code ?? null,
@@ -183,6 +184,8 @@ async function main() {
 
   const url = validateCallbackUrl(callbackUrl);
   const payload = buildPayload(process.env, readState());
+  if (status === 'succeeded' && !payload.download_url)
+    throw new Error('Succeeded callback has no download_url (state artifact_url/download_url empty); refusing to send a success the backend must reject. Check eas-build.json artifacts and eas build:view output.');
   const httpStatus = await postWithRetry(url, secret, payload);
   console.log(`Callback "${status}" delivered to ${url.origin}${url.pathname} (HTTP ${httpStatus}).`);
 }

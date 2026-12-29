@@ -573,3 +573,20 @@ test('callback rejection shows backend reason + secret action, never the secret'
   assert.ok(!echoed.includes(secret));
   assert.match(echoed, /\[redacted\]/);
 });
+
+test('succeeded callback payload includes download_url from artifact_url', () => {
+  const payload = buildPayload({ CALLBACK_STATUS: 'succeeded', PROFILE: 'internal' },
+    { artifact_url: 'https://expo.dev/artifacts/eas/dmps.apk', eas_build_id: 'b1' });
+  assert.equal(payload.download_url, 'https://expo.dev/artifacts/eas/dmps.apk');
+  assert.equal(payload.artifact_url, payload.download_url);
+});
+
+test('real FINISHED shape: artifacts.applicationArchiveUrl becomes download_url', () => {
+  const result = parseEasBuildJson(JSON.stringify([{
+    id: '3f62eb8e', status: 'FINISHED',
+    artifacts: { applicationArchiveUrl: 'https://expo.dev/artifacts/eas/x.apk', buildUrl: 'https://expo.dev/artifacts/eas/x.apk' },
+    buildDetailsPageUrl: 'https://expo.dev/accounts/a/projects/p/builds/3f62eb8e',
+  }]));
+  assert.equal(result.download_url, 'https://expo.dev/artifacts/eas/x.apk');
+  assert.equal(isEasBuildSuccess(result), true);
+});

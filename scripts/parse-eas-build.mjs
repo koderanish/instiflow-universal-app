@@ -24,6 +24,7 @@
  * comparing against 'finished' verbatim once reported a finished DMPS
  * build (with artifact) as "EAS build failed (status \"FINISHED\")".
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +58,27 @@ export function isEasBuildSuccess(build) {
   );
 }
 
+export function extractArtifactUrl(build) {
+  const a = build?.artifacts;
+  const candidates = [
+    a?.applicationArchiveUrl, a?.buildUrl, a?.downloadUrl, a?.url,
+    Array.isArray(a) ? a[0]?.applicationArchiveUrl ?? a[0]?.buildUrl ?? a[0]?.downloadUrl ?? a[0]?.url : null,
+    build?.applicationArchiveUrl, build?.artifactUrl, build?.buildUrl, build?.downloadUrl, build?.download_url,
+  ];
+  return candidates.find((v) => typeof v === 'string' && /^https:\/\//.test(v)) ?? null;
+}
+
+/** Fallback: `eas build:view <id> --json` when build --json lacked artifact. */
+export function fetchArtifactViaBuildView(buildId, runner = execFileSync) {
+  if (!buildId) return null;
+  try {
+    const out = runner('eas', ['build:view', String(buildId), '--json'], { encoding: 'utf8', timeout: 120000 });
+    const parsed = JSON.parse(String(out).slice(String(out).indexOf('{')));
+    const build = Array.isArray(parsed) ? parsed[0] : parsed;
+    return extractArtifactUrl(build);
+  } catch { return null; }
+}
+
 export function parseEasBuildJson(text) {
   let parsed;
   try {
@@ -66,13 +88,7 @@ export function parseEasBuildJson(text) {
   }
   const build = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!build?.id) throw new Error('eas build --json output has no build id.');
-  const artifactUrl =
-    build.artifacts?.applicationArchiveUrl ??
-    build.artifacts?.buildUrl ??
-    build.applicationArchiveUrl ??
-    build.artifactUrl ??
-    build.buildUrl ??
-    null;
+  const artifactUrl = extractArtifactUrl(build);
   const owner = build.project?.ownerAccount?.name;
   const slug = build.project?.slug;
   const buildDetailsUrl =
@@ -86,6 +102,7 @@ export function parseEasBuildJson(text) {
     eas_build_id: build.id,
     eas_build_status: normalizeEasStatus(build.status),
     artifact_url: artifactUrl,
+    download_url: artifactUrl,
     eas_build_url: buildDetailsUrl,
     ...(easError ? { eas_error: easError } : {}),
     ...(build.error?.errorCode ? { eas_error_code: build.error.errorCode } : {}),
@@ -229,6 +246,10 @@ function main() {
   const logIndex = args.indexOf('--log-file');
   if (jsonIndex !== -1) {
     const result = parseEasBuildJson(readFileSync(args[jsonIndex + 1], 'utf8'));
+    if (normalizeEasStatus(result.eas_build_status) === 'finished' && !result.artifact_url) {
+      const url = fetchArtifactViaBuildView(result.eas_build_id);
+      if (url) { result.artifact_url = url; result.download_url = url; }
+    }
     if (!isEasBuildSuccess(result)) {
       const failure = classifyEasFailure('', result);
       mergeState({ ...result, ...failure });
@@ -246,6 +267,10 @@ function main() {
   if (logIndex !== -1) {
     const logPath = args[logIndex + 1];
     const build = readSiblingBuildJson(logPath);
+    if (build && normalizeEasStatus(build.eas_build_status) === 'finished' && !build.artifact_url) {
+      const url = fetchArtifactViaBuildView(build.eas_build_id);
+      if (url) { build.artifact_url = url; build.download_url = url; }
+    }
     if (isEasBuildSuccess(build)) {
       // eas CLI exited non-zero after the remote build finished (or the
       // workflow fell into the failure path): the artifact is real, so
