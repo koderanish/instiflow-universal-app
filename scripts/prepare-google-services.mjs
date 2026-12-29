@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+/**
+ * Decode + validate the shared Firebase google-services.json for a school
+ * build (CI). One Firebase project serves every school; each school's
+ * Android package must be registered as an Android app in that project.
+ *
+ * Env:
+ *   GOOGLE_SERVICES_JSON_BASE64  base64 of google-services.json (secret;
+ *                                raw JSON is also accepted)
+ *   PACKAGE_NAME                 package that must be registered
+ *   SCHOOL_ID                    writes schools/<id>/google-services.json
+ *
+ * Fails with a clear, actionable message when the package is not in the
+ * file — the workflow cannot register Firebase apps by itself.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export function decodeGoogleServices(raw) {
+  const value = (raw ?? '').trim();
+  if (!value)
+    throw new Error(
+      'GOOGLE_SERVICES_JSON_BASE64 secret is empty. Add it in GitHub repo ' +
+        'Settings > Secrets and variables > Actions (base64 of the shared ' +
+        'Firebase google-services.json). See docs/AUTOMATED_SCHOOL_BUILDS.md.',
+    );
+  const text = value.startsWith('{')
+    ? value
+    : Buffer.from(value.replace(/\s/g, ''), 'base64').toString('utf8');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(
+      'GOOGLE_SERVICES_JSON_BASE64 does not decode to valid JSON. Re-create it with: ' +
+        'base64 -w0 google-services.json (downloaded from the shared Firebase project).',
+    );
+  }
+}
+
+export function registeredPackages(parsed) {
+  return (parsed?.client ?? [])
+    .map((client) => client?.client_info?.android_client_info?.package_name)
+    .filter(Boolean);
+}
+
+export function assertPackageRegistered(parsed, packageName) {
+  const packages = registeredPackages(parsed);
+  if (!packages.includes(packageName))
+    throw new Error(
+      `Firebase package "${packageName}" is not registered in the shared Firebase project. ` +
+        `The google-services.json in GOOGLE_SERVICES_JSON_BASE64 only contains: ` +
+        `${packages.join(', ') || '(no Android apps)'}. ` +
+        'Owner action: Firebase console > shared project > Add app > Android, register ' +
+        `package "${packageName}", download the new google-services.json, and update the ` +
+        'GOOGLE_SERVICES_JSON_BASE64 GitHub secret. Then re-run this build. ' +
+        'See docs/AUTOMATED_SCHOOL_BUILDS.md.',
+    );
+  return packages;
+}
+
+function mergeState(patch) {
+  const statePath = process.env.SCHOOL_BUILD_STATE;
+  if (!statePath) return;
+  let state = {};
+  if (existsSync(statePath)) {
+    try {
+      state = JSON.parse(readFileSync(statePath, 'utf8'));
+    } catch {
+      state = {};
+    }
+  }
+  writeFileSync(statePath, JSON.stringify({ ...state, ...patch }, null, 2) + '\n');
+}
+
+function main() {
+  const root =
+    process.env.SCHOOL_BUILD_ROOT || join(dirname(fileURLToPath(import.meta.url)), '..');
+  const packageName = process.env.PACKAGE_NAME?.trim();
+  const schoolId = process.env.SCHOOL_ID?.trim();
+  if (!packageName) throw new Error('PACKAGE_NAME env is required.');
+  if (!schoolId) throw new Error('SCHOOL_ID env is required.');
+
+  const parsed = decodeGoogleServices(process.env.GOOGLE_SERVICES_JSON_BASE64);
+  const packages = assertPackageRegistered(parsed, packageName);
+
+  const dir = join(root, 'schools', schoolId);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'google-services.json'), JSON.stringify(parsed, null, 2) + '\n');
+  console.log(
+    `google-services.json written for ${schoolId}; package ${packageName} is registered ` +
+      `(${packages.length} Android app(s) in shared Firebase project).`,
+  );
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    mergeState({ error_code: 'firebase_setup_failed', error: error.message });
+    process.exit(1);
+  }
+}
