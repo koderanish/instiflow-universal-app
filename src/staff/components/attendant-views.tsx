@@ -21,6 +21,8 @@ import {
 } from '@staff/components/ui';
 import {
   busCounts,
+  busMarksFor,
+  combineBusStudentRows,
   defaultDirection,
   groupByStop,
   markLabel,
@@ -177,7 +179,10 @@ export function MyBusView() {
               [
                 'Students',
                 students.data
-                  ? String(students.data.students.length)
+                  ? String(
+                      combineBusStudentRows(students.data.students, students.data.stops, 'pickup')
+                        .length,
+                    )
                   : pickText(data, ['students', 'student_count']),
               ],
             ]
@@ -224,7 +229,12 @@ export function MyBusView() {
 export function BusStudentsView() {
   const students = useAttendantStudents();
   const [query, setQuery] = useState('');
-  const rows = searchStudents(students.data?.students ?? [], query);
+  const rows = searchStudents(
+    students.data
+      ? combineBusStudentRows(students.data.students, students.data.stops, 'pickup')
+      : [],
+    query,
+  );
   const groups = groupByStop(rows, 'pickup');
 
   return (
@@ -399,26 +409,19 @@ export function BusAttendancePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offline, identity.userId]);
 
+  // One deduped list (flat + stops[] copies, student + route) drives
+  // rows, marks and counts, so a duplicated student is shown and
+  // counted once and a queued mark lands on that single row.
+  const allStudents = useMemo(
+    () =>
+      students.data
+        ? combineBusStudentRows(students.data.students, students.data.stops, activeDirection)
+        : [],
+    [students.data, activeDirection],
+  );
+
   const marks = useMemo(() => {
-    const map = new Map<string, BusMark>();
-    for (const row of students.data?.students ?? []) {
-      const id = studentIdOf(row);
-      if (!id) continue;
-      const server = serverMark(row, activeDirection);
-      if (server) map.set(id, server);
-    }
-    for (const item of queuedHere) {
-      if (item.status === 'not_marked') map.delete(item.studentId);
-      else {
-        map.set(item.studentId, {
-          status: item.status,
-          recordedAt: item.recordedAt,
-          markedByName: item.markedByName,
-          pending: true,
-          failed: Boolean(item.lastError),
-        });
-      }
-    }
+    const map = busMarksFor(allStudents, activeDirection, queuedHere);
     for (const [key, mark] of Object.entries(localMarks)) {
       const [dir, id] = key.split(':');
       if (dir !== activeDirection || !id) continue;
@@ -426,16 +429,16 @@ export function BusAttendancePanel({
       else map.delete(id);
     }
     return map;
-  }, [students.data, queuedHere, localMarks, activeDirection]);
+  }, [allStudents, queuedHere, localMarks, activeDirection]);
 
-  const allStudents = students.data?.students ?? [];
   const localCounts = busCounts(allStudents, marks, activeDirection);
   const serverCounts = students.data?.counts;
-  const hasLocalMarks =
-    queuedHere.length > 0 ||
-    Object.keys(localMarks).some((key) => key.startsWith(`${activeDirection}:`));
+  // With student rows on screen, counts recomputed from the deduped rows
+  // win — backend counts computed over duplicated rows (or a day-level
+  // not-marked) must not contradict the list. Backend counts are only a
+  // fallback for a counts-only payload with no rows.
   const counts =
-    serverCounts && !hasLocalMarks
+    allStudents.length === 0 && serverCounts
       ? {
           total: serverCounts.total,
           done: activeDirection === 'pickup' ? serverCounts.boarded : serverCounts.dropped,
@@ -445,10 +448,7 @@ export function BusAttendancePanel({
         }
       : localCounts;
   const visible = searchStudents(allStudents, query);
-  const groups =
-    !query.trim() && students.data && students.data.stops.length > 0
-      ? students.data.stops.map((stop) => ({ stop: stop.stopName, students: stop.students }))
-      : groupByStop(visible, activeDirection);
+  const groups = groupByStop(visible, activeDirection);
   const actions = activeDirection === 'pickup' ? PICKUP_ACTIONS : DROP_ACTIONS;
 
   const sendMark = async (row: Row, status: BusMarkStatus) => {

@@ -16,6 +16,7 @@ import { useT } from '@teacher/i18n';
 import { PressableScale } from '@teacher/motion/pressable-scale';
 import { Reveal } from '@teacher/motion/reveal';
 import { useAuthStore } from '@teacher/stores/auth-store';
+import { markInboxRead } from '@shared/notifications/api';
 import { radius, spacing, useStyles, type Theme } from '@teacher/theme';
 import { formatTimeAgo, humanizeCode } from '@teacher/utils/format';
 import type { Notice } from '@teacher/types/models';
@@ -126,7 +127,7 @@ export default function NotificationsScreen() {
                 const subtitle = notice.created_by_name ?? (notice.audience_type ? humanizeCode(notice.audience_type) : t('notifications.fallbackSource'));
                 return (
                   <Reveal key={notice.id} index={i}>
-                    <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.noticeCard} onPress={() => setSelected(notice)}>
+                    <PressableScale accessibilityRole="button" scaleTo={0.985} style={styles.noticeCard} onPress={() => { setSelected(notice); void markInboxRead(String(notice.id)); }}>
                       <IconTile icon={look.icon} tone={look.tone} />
                       <View style={styles.noticeTexts}>
                         <Text variant="label" numberOfLines={1}>

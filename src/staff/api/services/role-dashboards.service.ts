@@ -9,10 +9,16 @@ import type { ApiClient } from '../client';
  * - GET  /transport/attendant/my-bus      -> data { bus, route, driver,
  *     direction: 'pickup'|'drop', trip_status, trip_id, student_count }
  * - GET  /transport/attendant/students?direction=pickup|drop&date=YYYY-MM-DD
- *     -> { data: students with stop/status/pickup/drop fields,
- *          counts: { total, boarded, not_boarded, absent, dropped,
- *                    waiting, remaining },
+ *     -> { data: students with stop/status/pickup/drop fields
+ *          (assignment_id, pickup_marked_by, drop_marked_by),
+ *          counts/day_counts: { total, boarded, not_boarded, absent,
+ *                    dropped, waiting, remaining },
  *          stops: [{ stop_id, stop_name, stop_order, students, counts }] }
+ *     The same student arrives in data[] and under stops[].students;
+ *     callers dedupe by student + route before grouping/counting
+ *     (combineBusStudentRows) and recompute counts from the deduped
+ *     rows when rows are present — backend counts are a fallback for
+ *     a counts-only payload, never added to the rows.
  * - POST /transport/attendant/boarding    bus attendance mark, one student:
  *     { student_id, direction: 'pickup'|'drop',
  *       status: 'boarded'|'not_boarded'|'absent'|'dropped',
@@ -128,18 +134,21 @@ export interface BoardingSyncResult {
 
 function parseCounts(value: unknown): AttendantCounts | null {
   if (!isRow(value)) return null;
-  const num = (key: string) => {
-    const n = Number(value[key]);
-    return Number.isFinite(n) ? n : 0;
+  const num = (...keys: string[]) => {
+    for (const key of keys) {
+      const n = Number(value[key]);
+      if (value[key] !== undefined && value[key] !== null && Number.isFinite(n)) return n;
+    }
+    return 0;
   };
   return {
-    total: num('total'),
+    total: num('total', 'students', 'total_students', 'student_count'),
     boarded: num('boarded'),
     notBoarded: num('not_boarded'),
     absent: num('absent'),
     dropped: num('dropped'),
-    waiting: num('waiting'),
-    remaining: num('remaining'),
+    waiting: num('waiting', 'not_marked'),
+    remaining: num('remaining', 'not_marked', 'waiting'),
   };
 }
 
@@ -190,20 +199,36 @@ export function createRoleDashboardsService(client: ApiClient) {
         direction,
         date,
       });
-      const root = isRow(payload) ? payload : {};
+      const outer = isRow(payload) ? payload : {};
+      // Counts/stops may sit beside data[] or inside a wrapped data{}.
+      const root =
+        isRow(outer.data) &&
+        (Array.isArray(outer.data.stops) ||
+          isRow(outer.data.counts) ||
+          isRow(outer.data.day_counts) ||
+          Array.isArray(outer.data.students))
+          ? outer.data
+          : outer;
       const stopsRaw = Array.isArray(root.stops) ? root.stops.filter(isRow) : [];
       return {
         students: extractRows(payload),
-        counts: parseCounts(root.counts),
+        counts: parseCounts(root.counts ?? root.day_counts),
         stops: stopsRaw.map((stop) => ({
           stopId: pickText(stop, ['stop_id']),
           stopName: pickText(stop, ['stop_name', 'name']) ?? 'Bus stop',
-          stopOrder:
-            pickText(stop, ['stop_order']) !== null ? Number(pickText(stop, ['stop_order'])) : null,
+          stopOrder: (() => {
+            const raw = pickText(stop, ['stop_order', 'stop_sequence', 'sequence', 'order']);
+            return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : null;
+          })(),
           students: Array.isArray(stop.students) ? stop.students.filter(isRow) : [],
         })),
-        direction: root.direction === 'pickup' || root.direction === 'drop' ? root.direction : null,
-        date: pickText(root, ['date']),
+        direction:
+          root.direction === 'pickup' || root.direction === 'drop'
+            ? root.direction
+            : outer.direction === 'pickup' || outer.direction === 'drop'
+              ? outer.direction
+              : null,
+        date: pickText(root, ['date']) ?? pickText(outer, ['date']),
       };
     },
     async postBoarding(input: BoardingEventInput): Promise<Row> {
@@ -293,9 +318,7 @@ export function createRoleDashboardsService(client: ApiClient) {
         description: input.description,
         ...(input.location ? { location: input.location } : {}),
         ...(input.taskId ? { task_id: Number(input.taskId) || input.taskId } : {}),
-        ...(input.photoBase64
-          ? { photo_base64: input.photoBase64, photo_mime: 'image/jpeg' }
-          : {}),
+        ...(input.photoBase64 ? { photo_base64: input.photoBase64, photo_mime: 'image/jpeg' } : {}),
         ...(input.clientMutationId ? { client_mutation_id: input.clientMutationId } : {}),
       });
       return isRow(payload) ? payload : {};

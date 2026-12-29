@@ -15,6 +15,7 @@ import { spacing, useStyles, useTheme, type Theme } from '@teacher/theme';
 import { nowIST } from '@teacher/utils/date-ist';
 import { ADMIN_PATHS, moduleHref } from '@admin/navigation';
 import { canDisplayAttendanceQr, DISPLAY_QR_PERMISSIONS } from '@staff/lib/attendance-qr';
+import { NotificationsBell } from '@shared/notifications/bell';
 
 function greeting(hour: number): string {
   if (hour < 12) return 'Good morning';
@@ -196,9 +197,12 @@ export default function AdminTodayScreen() {
       }}
     >
       <View style={styles.header}>
-        <Text variant="caption" numberOfLines={2}>
-          {schoolName}
-        </Text>
+        <View style={styles.headerTop}>
+          <Text variant="caption" numberOfLines={2} style={styles.headerSchool}>
+            {schoolName}
+          </Text>
+          <NotificationsBell color={colors.accentInk} />
+        </View>
         <Text variant="display" numberOfLines={2}>
           {greeting(nowIST().hour)}, {firstName}
         </Text>
@@ -300,6 +304,8 @@ export default function AdminTodayScreen() {
 const createStyles = ({ colors }: Theme) =>
   StyleSheet.create({
     header: { gap: 2, paddingTop: spacing.md, paddingBottom: spacing.lg },
+    headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    headerSchool: { flex: 1, minWidth: 0 },
     notice: { marginBottom: spacing.lg, gap: 2 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
     gridItem: { flexBasis: '47%', flexGrow: 1, minWidth: 0 },

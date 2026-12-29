@@ -1,0 +1,245 @@
+/**
+ * Pure helpers for shared push registration + notification inbox.
+ * Nothing here touches the phone or the network, so all of it is tested.
+ *
+ * Backend contract (Send Update push, live):
+ * - POST   /api/notifications/push-token { token, platform, device_id, device_name, app_version }
+ * - DELETE /api/notifications/push-token (same body)
+ * - GET    /api/notifications/inbox -> list (array or { items | rows | notifications | data })
+ * - POST   /api/notifications/inbox/read { ids: [...] } or { all: true }
+ * The client stays tolerant: if the endpoint is missing on an older
+ * backend (404/405/501) it falls back to the older per-role push-token
+ * endpoints (POST /api/teacher/push-token for staff roles,
+ * /api/parent/push-token for parents) so devices still register instead
+ * of "No app device registered".
+ */
+
+export type PushPermission = 'unknown' | 'granted' | 'denied' | 'unavailable';
+export type PushPlatform = 'ios' | 'android';
+
+/** Every experience that must register this phone for push. */
+export const PUSH_ROLES = [
+  'admin',
+  'office',
+  'teacher',
+  'parent',
+  'driver',
+  'bus_attendant',
+  'support',
+  'staff',
+] as const;
+export type PushRole = (typeof PUSH_ROLES)[number];
+
+export const isPushRole = (value: unknown): value is PushRole =>
+  typeof value === 'string' && (PUSH_ROLES as readonly string[]).includes(value);
+
+/** "Not asked yet" counts as unknown so we may ask once; only a final no is denied. */
+export function permissionFrom(result: {
+  granted: boolean;
+  canAskAgain: boolean;
+  status: string;
+}): PushPermission {
+  if (result.granted || result.status === 'granted') return 'granted';
+  if (result.status === 'denied' && !result.canAskAgain) return 'denied';
+  return 'unknown';
+}
+
+/** Expo push tokens look like ExponentPushToken[xxxx] (or ExpoPushToken[xxxx]). */
+export const isExpoPushToken = (value: unknown): value is string =>
+  typeof value === 'string' && /^Expo(nent)?PushToken\[[^\]\s]+\]$/.test(value);
+
+export interface DevicePayload {
+  token: string;
+  platform: PushPlatform;
+  device_id: string;
+  device_name: string | null;
+  app_version: string | null;
+}
+
+/** Body of POST/DELETE /notifications/push-token. Null when the server would reject it. */
+export function buildDevicePayload(
+  token: string,
+  platform: string,
+  deviceId: string,
+  deviceName?: string | null,
+  appVersion?: string | null,
+): DevicePayload | null {
+  if (!isExpoPushToken(token)) return null;
+  if (platform !== 'ios' && platform !== 'android') return null;
+  if (!deviceId.trim()) return null;
+  return {
+    token,
+    platform,
+    device_id: deviceId,
+    device_name: deviceName?.trim() ? deviceName.trim() : null,
+    app_version: appVersion?.trim() ? appVersion.trim() : null,
+  };
+}
+
+/** Body of POST /notifications/inbox/read for one item; numeric ids stay numeric. */
+export function inboxReadBody(id: string): { ids: (number | string)[] } {
+  return { ids: [/^\d+$/.test(id) ? Number(id) : id] };
+}
+
+/** Older endpoint used only if /notifications/push-token is missing (older backend). */
+export function legacyPushPath(role: PushRole): string {
+  return role === 'parent' ? '/parent/push-token' : '/teacher/push-token';
+}
+
+/** True when the devices endpoint simply is not there yet, so a fallback may work. */
+export const shouldFallbackToLegacy = (status: unknown): boolean =>
+  status === 404 || status === 405 || status === 501;
+
+/**
+ * Which account this phone's token is currently bound to. Registration is
+ * bound to user + school + device; a different user or school on the same
+ * phone must reassign (old binding removed first, then the new one saved).
+ */
+export interface PushBinding {
+  userId: string;
+  schoolId: string | null;
+  role: PushRole;
+  token: string;
+  deviceId: string;
+}
+
+export function parseBinding(raw: string | null | undefined): PushBinding | null {
+  if (!raw) return null;
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (typeof data !== 'object' || data === null) return null;
+    const record = data as Record<string, unknown>;
+    if (typeof record.userId !== 'string' || !record.userId) return null;
+    if (!isPushRole(record.role)) return null;
+    if (!isExpoPushToken(record.token)) return null;
+    if (typeof record.deviceId !== 'string' || !record.deviceId) return null;
+    const schoolId =
+      typeof record.schoolId === 'string' && record.schoolId ? record.schoolId : null;
+    return {
+      userId: record.userId,
+      schoolId,
+      role: record.role,
+      token: record.token,
+      deviceId: record.deviceId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const serializeBinding = (binding: PushBinding): string => JSON.stringify(binding);
+
+/** True when the saved binding belongs to somebody else (login switch / other school). */
+export function bindingNeedsReassign(
+  saved: PushBinding | null,
+  next: { userId: string; schoolId: string | null },
+): boolean {
+  if (!saved) return false;
+  return saved.userId !== next.userId || saved.schoolId !== next.schoolId;
+}
+
+/** SecureStore keys. Device id survives logout; binding/asked do not leak across users. */
+export const PUSH_STORAGE_KEYS = {
+  deviceId: 'if.push.deviceId',
+  binding: 'if.push.binding',
+  askedPrefix: 'if.push.asked.',
+} as const;
+
+export const askedKey = (userId: string): string => `${PUSH_STORAGE_KEYS.askedPrefix}${userId}`;
+
+/** Teacher Me-tab switch ("alerts off on this phone") — shared registration respects it. */
+export const teacherOptOutKey = (userId: string): string => `ift.push.off.${userId}`;
+
+/** Random-enough stable device id, generated once and kept in SecureStore. */
+export function newDeviceId(now: number, random: number): string {
+  const rand = Math.floor(Math.abs(random) * 0xffffffff).toString(16).padStart(8, '0');
+  return `dev-${now.toString(36)}-${rand}`;
+}
+
+export interface InboxItem {
+  id: string;
+  title: string;
+  body: string | null;
+  category: string | null;
+  createdAt: string | null;
+  read: boolean;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+function pickString(record: Record<string, unknown>, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return null;
+}
+
+function isRead(record: Record<string, unknown>): boolean {
+  if (record.read === true || record.is_read === true || record.isRead === true) return true;
+  if (typeof record.read_at === 'string' && record.read_at) return true;
+  if (typeof record.readAt === 'string' && record.readAt) return true;
+  if (typeof record.status === 'string' && record.status.toLowerCase() === 'read') return true;
+  return false;
+}
+
+function parseInboxItem(value: unknown, index: number): InboxItem | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const title = pickString(record, ['title', 'heading', 'subject']);
+  const body = pickString(record, ['body', 'message', 'content', 'description']);
+  if (!title && !body) return null;
+  return {
+    id: pickString(record, ['id', 'notification_id', 'notice_id']) ?? `item-${index}`,
+    title: title ?? 'School update',
+    body,
+    category: pickString(record, ['category', 'type', 'audience_type']),
+    createdAt: pickString(record, ['created_at', 'published_at', 'sent_at', 'date']),
+    read: isRead(record),
+  };
+}
+
+/**
+ * Reads an inbox payload of any of the shapes the backend has used:
+ * bare array, { items | rows | notifications | notices | data: [...] },
+ * or one level of { data: { items: [...] } }. Odd shapes give [].
+ */
+export function parseInbox(payload: unknown): InboxItem[] {
+  const rows = extractInboxRows(payload);
+  const items: InboxItem[] = [];
+  rows.forEach((row, index) => {
+    const item = parseInboxItem(row, index);
+    if (item) items.push(item);
+  });
+  return items;
+}
+
+function extractInboxRows(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  const record = asRecord(payload);
+  if (!record) return [];
+  for (const key of ['items', 'rows', 'notifications', 'notices', 'results', 'list']) {
+    const value = record[key];
+    if (Array.isArray(value)) return value;
+  }
+  const data = record.data;
+  if (Array.isArray(data)) return data;
+  const nested = asRecord(data);
+  if (nested) return extractInboxRows(nested);
+  return [];
+}
+
+export const unreadCount = (items: readonly InboxItem[]): number =>
+  items.filter((item) => !item.read).length;
+
+/** Local read marking so the list updates even before the server confirms. */
+export function markRead(items: readonly InboxItem[], id: string): InboxItem[] {
+  return items.map((item) => (item.id === id ? { ...item, read: true } : item));
+}
+
+export const markAllRead = (items: readonly InboxItem[]): InboxItem[] =>
+  items.map((item) => ({ ...item, read: true }));

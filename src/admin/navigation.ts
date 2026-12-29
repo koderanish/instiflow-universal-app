@@ -14,6 +14,7 @@ export const ADMIN_PATHS = {
   admission: '/admin/admission',
   collect: '/admin/collect',
   sendUpdate: '/admin/send-update',
+  notifications: '/notifications',
   preview: '/admin/preview',
   displayQr: '/admin/display-qr',
   schoolLocation: '/admin/school-location',
@@ -30,4 +31,4 @@ export function chatHref(id: string): Href {
 }
 
 /** Visible build stamp: a screenshot proves which bundle is live. */
-export const ADMIN_BUILD = 'admin-stable-12';
+export const ADMIN_BUILD = 'admin-stable-13';

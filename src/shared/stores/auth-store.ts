@@ -295,6 +295,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ signingOut: true, signingOutBrand: signingOutBrandFor(get().user) });
 
     // Stop role-specific native work while the access token is still valid.
+    // Shared push unregister runs for EVERY role (Admin/Office/Teacher/
+    // Parent/Driver/Bus Attendant/Support/Staff) so this phone stops
+    // receiving the leaving account's updates; teacher/parent also reset
+    // their own push-card state.
+    try {
+      const { unregisterSharedPush } = await import('@shared/notifications/service');
+      await unregisterSharedPush();
+    } catch {
+      // Push cleanup is best effort.
+    }
     try {
       if (activeRole === 'teacher') {
         const { unregisterPush } = await import('@teacher/notifications/service');
@@ -365,6 +375,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (get().status !== 'authenticated') return;
     const activeRole = get().activeRole;
     set({ status: 'unauthenticated', user: null, activeRole: null });
+    void import('@shared/notifications/service')
+      .then(({ unregisterSharedPush }) => unregisterSharedPush())
+      .catch(() => undefined);
     if (activeRole === 'teacher') {
       void import('@teacher/notifications/service')
         .then(({ unregisterPush }) => unregisterPush())

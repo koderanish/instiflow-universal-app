@@ -55,6 +55,12 @@ export default function AdminMoreTab() {
             ]
           : []),
         {
+          label: 'Notifications',
+          subtitle: 'School updates sent to you',
+          icon: 'notifications-outline',
+          href: ADMIN_PATHS.notifications as Href,
+        },
+        {
           label: 'Scan Attendance QR',
           subtitle: 'Scan Principal QR for your attendance',
           icon: 'scan-outline',

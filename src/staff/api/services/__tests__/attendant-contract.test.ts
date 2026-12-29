@@ -56,6 +56,55 @@ describe('attendant backend contract', () => {
     expect(result.direction).toBe('pickup');
   });
 
+  it('reads day_counts and stops from a wrapped data payload', async () => {
+    const { client } = fakeClient({
+      '/transport/attendant/students': {
+        success: true,
+        data: {
+          students: [
+            {
+              student_id: 55,
+              assignment_id: 900,
+              full_name: 'Aarav Sharma',
+              drop_status: 'dropped',
+              drop_marked_by: 'ramu',
+            },
+            {
+              student_id: 56,
+              assignment_id: 901,
+              full_name: 'Ananya Verma',
+              drop_status: 'not_marked',
+            },
+          ],
+          day_counts: {
+            students: 2,
+            boarded: 1,
+            dropped: 1,
+            absent: 0,
+            not_boarded: 0,
+            not_marked: 1,
+          },
+          stops: [
+            {
+              stop_id: 9,
+              stop_name: 'Koilwar',
+              stop_order: 1,
+              students: [{ student_id: 55, full_name: 'Aarav Sharma', drop_status: 'dropped' }],
+            },
+          ],
+          direction: 'drop',
+          date: '2026-12-29',
+        },
+      },
+    });
+    const api = createRoleDashboardsService(client);
+    const result = await api.attendantStudents('drop', '2026-12-29');
+    expect(result.students).toHaveLength(2);
+    expect(result.counts).toMatchObject({ total: 2, dropped: 1, remaining: 1 });
+    expect(result.stops[0]?.students).toHaveLength(1);
+    expect(result.direction).toBe('drop');
+  });
+
   it('posts batch sync events and maps accepted, duplicate and rejected', async () => {
     const { client, calls } = fakeClient({
       '/transport/attendant/boarding/sync': {

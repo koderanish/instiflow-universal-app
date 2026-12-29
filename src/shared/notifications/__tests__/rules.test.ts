@@ -1,0 +1,132 @@
+import {
+  bindingNeedsReassign,
+  buildDevicePayload,
+  isExpoPushToken,
+  isPushRole,
+  legacyPushPath,
+  markAllRead,
+  markRead,
+  parseBinding,
+  parseInbox,
+  permissionFrom,
+  PUSH_ROLES,
+  serializeBinding,
+  shouldFallbackToLegacy,
+  unreadCount,
+} from '../rules';
+
+const TOKEN = 'ExponentPushToken[abc123]';
+
+describe('shared push rules', () => {
+  it('covers every role that must register a device', () => {
+    expect(PUSH_ROLES).toEqual([
+      'admin',
+      'office',
+      'teacher',
+      'parent',
+      'driver',
+      'bus_attendant',
+      'support',
+      'staff',
+    ]);
+    expect(isPushRole('bus_attendant')).toBe(true);
+    expect(isPushRole('student')).toBe(false);
+  });
+
+  it('builds the devices payload and rejects bad tokens/platforms', () => {
+    expect(buildDevicePayload(TOKEN, 'android', 'dev-1', 'Pixel 8', '1.0.0')).toEqual({
+      token: TOKEN,
+      platform: 'android',
+      device_id: 'dev-1',
+      device_name: 'Pixel 8',
+      app_version: '1.0.0',
+    });
+    expect(buildDevicePayload(TOKEN, 'ios', 'dev-1')).toMatchObject({
+      device_name: null,
+      app_version: null,
+    });
+    expect(buildDevicePayload('not-a-token', 'android', 'dev-1')).toBeNull();
+    expect(buildDevicePayload(TOKEN, 'web', 'dev-1')).toBeNull();
+    expect(buildDevicePayload(TOKEN, 'ios', ' ')).toBeNull();
+    expect(isExpoPushToken('ExpoPushToken[xyz]')).toBe(true);
+    expect(isExpoPushToken('ExponentPushToken[]')).toBe(false);
+  });
+
+  it('permission: only a final no is denied', () => {
+    expect(permissionFrom({ granted: true, canAskAgain: true, status: 'granted' })).toBe(
+      'granted',
+    );
+    expect(permissionFrom({ granted: false, canAskAgain: false, status: 'denied' })).toBe(
+      'denied',
+    );
+    expect(permissionFrom({ granted: false, canAskAgain: true, status: 'undetermined' })).toBe(
+      'unknown',
+    );
+  });
+
+  it('legacy fallback only when the devices endpoint is missing', () => {
+    expect(shouldFallbackToLegacy(404)).toBe(true);
+    expect(shouldFallbackToLegacy(405)).toBe(true);
+    expect(shouldFallbackToLegacy(501)).toBe(true);
+    expect(shouldFallbackToLegacy(401)).toBe(false);
+    expect(shouldFallbackToLegacy(500)).toBe(false);
+    expect(legacyPushPath('parent')).toBe('/parent/push-token');
+    expect(legacyPushPath('driver')).toBe('/teacher/push-token');
+    expect(legacyPushPath('admin')).toBe('/teacher/push-token');
+  });
+
+  it('binding round-trips and detects login switch / other school', () => {
+    const binding = {
+      userId: '7',
+      schoolId: '3',
+      role: 'driver' as const,
+      token: TOKEN,
+      deviceId: 'dev-1',
+    };
+    expect(parseBinding(serializeBinding(binding))).toEqual(binding);
+    expect(parseBinding('junk')).toBeNull();
+    expect(parseBinding(null)).toBeNull();
+    expect(bindingNeedsReassign(binding, { userId: '7', schoolId: '3' })).toBe(false);
+    expect(bindingNeedsReassign(binding, { userId: '8', schoolId: '3' })).toBe(true);
+    expect(bindingNeedsReassign(binding, { userId: '7', schoolId: '4' })).toBe(true);
+    expect(bindingNeedsReassign(null, { userId: '8', schoolId: '3' })).toBe(false);
+  });
+});
+
+describe('inbox parsing', () => {
+  it('parses bare arrays and wrapped shapes', () => {
+    const row = {
+      id: 11,
+      title: 'Holiday tomorrow',
+      message: 'School closed',
+      created_at: '2026-12-29T10:00:00Z',
+      read_at: null,
+    };
+    for (const payload of [
+      [row],
+      { items: [row] },
+      { rows: [row] },
+      { notifications: [row] },
+      { data: [row] },
+      { data: { items: [row] } },
+    ]) {
+      const items = parseInbox(payload);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ id: '11', title: 'Holiday tomorrow', read: false });
+    }
+    expect(parseInbox(null)).toEqual([]);
+    expect(parseInbox({ nope: true })).toEqual([]);
+    expect(parseInbox([{ id: 1 }])).toEqual([]);
+  });
+
+  it('read flags, unread count and local marking', () => {
+    const items = parseInbox([
+      { id: 1, title: 'A', is_read: true },
+      { id: 2, title: 'B', read_at: '2026-12-29T11:00:00Z' },
+      { id: 3, title: 'C' },
+    ]);
+    expect(unreadCount(items)).toBe(1);
+    expect(unreadCount(markRead(items, '3'))).toBe(0);
+    expect(unreadCount(markAllRead(items))).toBe(0);
+  });
+});

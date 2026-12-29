@@ -8,10 +8,13 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import '@staff/tracking/task';
 
 import { SigningOutOverlay } from '@shared/components/signing-out-overlay';
+import { useSharedPushWiring } from '@shared/notifications/use-push-wiring';
 import { useAuthStore } from '@shared/stores/auth-store';
 
 export default function RootLayout() {
   const restoreSession = useAuthStore((state) => state.restoreSession);
+  // Push registration for every role on login / restore / role switch.
+  useSharedPushWiring();
 
   useEffect(() => {
     void restoreSession();
