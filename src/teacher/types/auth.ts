@@ -19,6 +19,8 @@ export interface InstitutionSummary {
   email: string | null;
   phone: string | null;
   logo_url: string | null;
+  /** School theme colour (#RRGGBB) from Branding settings; backend always sends a valid one. */
+  brand_color?: string | null;
   website: string | null;
   status: string;
   address_line1: string | null;

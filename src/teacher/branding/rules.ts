@@ -60,8 +60,8 @@ export type InstitutionBrand = { name?: unknown; logo_url?: unknown; brand_color
 
 /**
  * Builds branding from the institution the backend returns with the signed-in user (`user.institution`).
- * Anything missing or odd falls back to the defaults. `brand_color` is read if the backend ever sends one;
- * today it does not, so the accent stays the default.
+ * Anything missing or odd falls back to the defaults. The backend sends
+ * `brand_color` (the school's Branding theme colour) with the institution.
  */
 export function fromInstitution(
   institution: InstitutionBrand | null | undefined,

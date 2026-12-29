@@ -406,6 +406,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     schoolId: school.id,
     schoolCode: school.schoolCode,
     schoolName: school.name,
+    schoolAccent: school.accent,
     googleMapsConfigured: GOOGLE_MAPS_API_KEY !== undefined,
     androidPackage: bundleIdentifier,
     pushChannel: 'default',

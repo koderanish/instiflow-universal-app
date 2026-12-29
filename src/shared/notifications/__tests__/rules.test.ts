@@ -10,6 +10,7 @@ import {
   parseBinding,
   parseInbox,
   permissionFrom,
+  pushAccentColor,
   PUSH_ROLES,
   registrationStatusLine,
   serializeBinding,
@@ -238,5 +239,12 @@ describe('inbox parsing', () => {
     expect(unreadCount(items)).toBe(1);
     expect(unreadCount(markRead(items, '3'))).toBe(0);
     expect(unreadCount(markAllRead(items))).toBe(0);
+  });
+
+  it('push accent follows school colour, coral fallback', () => {
+    expect(pushAccentColor('#1a73e8')).toBe('#1A73E8');
+    expect(pushAccentColor(null, '#0f766e')).toBe('#0F766E');
+    expect(pushAccentColor('blue', '#fff', undefined)).toBe('#FF4F2E');
+    expect(pushAccentColor()).toBe('#FF4F2E');
   });
 });

@@ -3,7 +3,7 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
 import { parentApi } from '@parent/api/services';
-import { shortPushError } from '@shared/notifications/rules';
+import { pushAccentColor, shortPushError } from '@shared/notifications/rules';
 import { useBrandingStore } from '@parent/branding';
 import { usePrefsStore } from '@parent/stores/prefs-store';
 
@@ -55,7 +55,8 @@ async function ensureAndroidChannel(): Promise<void> {
     sound: 'default',
     vibrationPattern: [0, 250, 250, 250],
     enableVibrate: true,
-    lightColor: accent,
+    enableLights: true,
+    lightColor: pushAccentColor(accent),
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
     showBadge: true,
   });

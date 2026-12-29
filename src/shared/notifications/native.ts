@@ -159,6 +159,16 @@ export function appBuild(): string | null {
       : null;
 }
 
+/** This build's school accent from app.config extra (white-label), or null. */
+export function schoolAccent(): string | null {
+  const extra: unknown = Constants.expoConfig?.extra;
+  const accent =
+    typeof extra === 'object' && extra !== null && 'schoolAccent' in extra
+      ? (extra as { schoolAccent?: unknown }).schoolAccent
+      : undefined;
+  return typeof accent === 'string' && accent.trim() ? accent.trim() : null;
+}
+
 /** School display name from app.config extra, for the Android channel name. */
 export function schoolName(): string | null {
   const extra: unknown = Constants.expoConfig?.extra;

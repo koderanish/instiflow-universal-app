@@ -21,7 +21,7 @@ export interface NotificationsModule {
   setNotificationHandler(handler: {
     handleNotification: () => Promise<{ shouldShowBanner: boolean; shouldShowList: boolean; shouldPlaySound: boolean; shouldSetBadge: boolean }>;
   }): void;
-  setNotificationChannelAsync(id: string, channel: { name: string; description?: string; importance: number; sound?: string | null; vibrationPattern?: number[]; enableVibrate?: boolean; lightColor?: string; lockscreenVisibility?: number; showBadge?: boolean }): Promise<unknown>;
+  setNotificationChannelAsync(id: string, channel: { name: string; description?: string; importance: number; sound?: string | null; vibrationPattern?: number[]; enableVibrate?: boolean; enableLights?: boolean; lightColor?: string; lockscreenVisibility?: number; showBadge?: boolean }): Promise<unknown>;
   getPermissionsAsync(): Promise<PermissionResultLike>;
   requestPermissionsAsync(): Promise<PermissionResultLike>;
   getExpoPushTokenAsync(options: { projectId: string }): Promise<{ data: string }>;

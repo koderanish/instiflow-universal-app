@@ -59,6 +59,14 @@ export function useSharedPushWiring(): void {
     void ensureAndroidNotificationChannel();
   }, []);
 
+  // Channel tint follows the signed-in school's theme colour. The backend
+  // sends brand_color with the institution; before login the build's school
+  // accent (then coral) is used. Re-applies when the colour changes.
+  const brandColor = user?.institution?.brand_color ?? null;
+  useEffect(() => {
+    if (brandColor) void ensureAndroidNotificationChannel(brandColor);
+  }, [brandColor]);
+
   const identityKey = userId && role ? `${userId}:${schoolId ?? ''}:${role}` : null;
   const lastRegistered = useRef<string | null>(null);
 
@@ -79,12 +87,12 @@ export function useSharedPushWiring(): void {
     if (!userId || !role) return undefined;
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
-        void ensureAndroidNotificationChannel();
+        void ensureAndroidNotificationChannel(brandColor ?? undefined);
         void registerPushForSession({ userId, schoolId, role }, { ask: false });
       }
     });
     return () => subscription.remove();
-  }, [role, schoolId, userId]);
+  }, [brandColor, role, schoolId, userId]);
 
   // Token roll: FCM/APNs can replace the device token while the app runs;
   // the old Expo token then dies silently. Re-register with the new device

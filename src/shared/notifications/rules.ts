@@ -68,6 +68,24 @@ export function permissionFrom(result: {
 }
 
 /** Expo push tokens look like ExponentPushToken[xxxx] (or ExpoPushToken[xxxx]). */
+/** InstiFlow coral: notification tint when a school has no valid theme colour. */
+export const FALLBACK_PUSH_ACCENT = '#FF4F2E';
+
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * First valid #RRGGBB among the candidates, uppercased; coral otherwise.
+ * Used for the Android channel light colour / icon tint so it follows the
+ * school theme colour (live brand_color first, then this build's school
+ * accent) and never hands Android an invalid colour string.
+ */
+export function pushAccentColor(...candidates: unknown[]): string {
+  for (const c of candidates) {
+    if (typeof c === 'string' && HEX_COLOUR.test(c.trim())) return c.trim().toUpperCase();
+  }
+  return FALLBACK_PUSH_ACCENT;
+}
+
 export const isExpoPushToken = (value: unknown): value is string =>
   typeof value === 'string' && /^Expo(nent)?PushToken\[[^\]\s]+\]$/.test(value);
 

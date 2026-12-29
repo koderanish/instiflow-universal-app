@@ -21,15 +21,19 @@ let mockPermission = { granted: true, canAskAgain: true, status: 'granted' };
 let mockSupported = true;
 const mockRequestPermissions = jest.fn(async () => mockPermission);
 const mockGetToken = jest.fn(async () => ({ data: 'ExponentPushToken[abc123]' }));
+const mockSetChannel = jest.fn(async (..._args: unknown[]) => undefined);
+let mockBuildAccent: string | null = '#123456';
 jest.mock('../native', () => ({
   pushSupported: () => mockSupported,
   easProjectId: () => 'project-123',
   deviceName: () => 'Pixel 8',
   appVersion: () => '1.0.0',
   appBuild: () => '42',
+  schoolName: () => 'Delhi Model Public School',
+  schoolAccent: () => mockBuildAccent,
   loadNotifications: () => ({
     setNotificationHandler: jest.fn(),
-    setNotificationChannelAsync: jest.fn(async () => undefined),
+    setNotificationChannelAsync: (...args: unknown[]) => mockSetChannel(...args),
     getPermissionsAsync: jest.fn(async () => mockPermission),
     requestPermissionsAsync: mockRequestPermissions,
     getExpoPushTokenAsync: mockGetToken,
@@ -39,7 +43,13 @@ jest.mock('../native', () => ({
 }));
 
 import { useSharedPushStore } from '../push-store';
-import { registerPushForSession, retryRegistration, unregisterSharedPush } from '../service';
+import {
+  ensureAndroidNotificationChannel,
+  registerPushForSession,
+  retryRegistration,
+  unregisterSharedPush,
+} from '../service';
+import { Platform } from 'react-native';
 
 const driver = { userId: '7', schoolId: '3', role: 'driver' as const };
 
@@ -269,5 +279,43 @@ describe('unregisterSharedPush (logout, every role)', () => {
     expect(mockStorage.get('if.push.binding')).toBeUndefined();
     expect(mockStorage.get('if.push.status')).toBeUndefined();
     expect(useSharedPushStore.getState().presenceRegistered).toBe(false);
+  });
+});
+
+describe('ensureAndroidNotificationChannel colour', () => {
+  it('channel light colour follows live school colour, build accent, then coral', async () => {
+    const original = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    try {
+      // Before login: this build's school accent.
+      await ensureAndroidNotificationChannel();
+      expect(mockSetChannel).toHaveBeenLastCalledWith(
+        'default',
+        expect.objectContaining({ enableLights: true, lightColor: '#123456' }),
+      );
+      // Signed in: live brand_color wins and re-sets the channel.
+      await ensureAndroidNotificationChannel('#1a73e8');
+      expect(mockSetChannel).toHaveBeenLastCalledWith(
+        'default',
+        expect.objectContaining({ lightColor: '#1A73E8' }),
+      );
+      // Same colour again: no redundant channel write.
+      const calls = mockSetChannel.mock.calls.length;
+      await ensureAndroidNotificationChannel('#1A73E8');
+      expect(mockSetChannel.mock.calls.length).toBe(calls);
+      // Caller with no colour must not downgrade the live colour.
+      await ensureAndroidNotificationChannel();
+      expect(mockSetChannel.mock.calls.length).toBe(calls);
+      // Invalid live colour + no build accent: coral fallback.
+      mockBuildAccent = null;
+      await ensureAndroidNotificationChannel('not-a-colour');
+      expect(mockSetChannel).toHaveBeenLastCalledWith(
+        'default',
+        expect.objectContaining({ lightColor: '#FF4F2E' }),
+      );
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
+      mockBuildAccent = '#123456';
+    }
   });
 });

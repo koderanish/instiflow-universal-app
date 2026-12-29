@@ -9,6 +9,7 @@ import {
   easProjectId,
   loadNotifications,
   pushSupported,
+  schoolAccent,
   schoolName,
   type DevicePushTokenLike,
   type NotificationsModule,
@@ -23,6 +24,7 @@ import {
   newDeviceId,
   parseBinding,
   permissionFrom,
+  pushAccentColor,
   PUSH_STORAGE_KEYS,
   serializeBinding,
   shortPushError,
@@ -138,11 +140,27 @@ const notifications = (): NotificationsModule => {
  * its lower importance and closed-app notifications stayed silent.
  * Best effort and idempotent: never throws, safe to call on every mount.
  */
-let channelReady: Promise<void> | null = null;
-export function ensureAndroidNotificationChannel(): Promise<void> {
+let channelReady: { color: string; promise: Promise<void> } | null = null;
+/**
+ * `accent` is the signed-in school's live theme colour (institution
+ * brand_color) when known. The channel light colour follows it, falling
+ * back to this build's school accent, then InstiFlow coral. The per-push
+ * icon tint itself comes from the backend payload `color`; this is the
+ * channel-level tint/LED. Note Android locks most channel settings at
+ * first creation (only name/description stay editable), so a colour change
+ * fully applies on fresh installs / recreated channels — re-setting here
+ * is best-effort and harmless. Re-runs only when the colour changes.
+ */
+export function ensureAndroidNotificationChannel(accent?: unknown): Promise<void> {
   if (Platform.OS !== 'android') return Promise.resolve();
-  if (channelReady) return channelReady;
-  channelReady = (async () => {
+  // A caller with no colour to offer (register()) must not downgrade a
+  // live school colour already applied back to the build accent.
+  const color =
+    accent === undefined && channelReady
+      ? channelReady.color
+      : pushAccentColor(accent, schoolAccent());
+  if (channelReady?.color === color) return channelReady.promise;
+  const promise = (async () => {
     const Notifications = loadNotifications();
     if (!Notifications) return;
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
@@ -152,23 +170,26 @@ export function ensureAndroidNotificationChannel(): Promise<void> {
       sound: 'default',
       vibrationPattern: [0, 250, 250, 250],
       enableVibrate: true,
+      enableLights: true,
+      lightColor: color,
       // AndroidNotificationVisibility.PUBLIC = 1 (fallback if enum missing).
       lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
       showBadge: true,
     });
   })().catch(() => {
     // Let the next startup/registration retry instead of caching failure.
-    channelReady = null;
+    if (channelReady?.promise === promise) channelReady = null;
   });
-  return channelReady;
+  channelReady = { color, promise };
+  return promise;
 }
 
 /**
  * Startup wiring (root layout mount, before login): foreground banner/sound
  * handler plus the Android channel above.
  */
-export function configureForegroundNotifications(): void {
-  void ensureAndroidNotificationChannel();
+export function configureForegroundNotifications(accent?: unknown): void {
+  void ensureAndroidNotificationChannel(accent);
   const Notifications = loadNotifications();
   if (!Notifications) return;
   Notifications.setNotificationHandler({

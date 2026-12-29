@@ -1,7 +1,8 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { shortPushError } from '@shared/notifications/rules';
+import { pushAccentColor, shortPushError } from '@shared/notifications/rules';
+import { useBrandingStore } from '@parent/branding/store';
 import { pushApi } from '@teacher/api/services';
 import { DEFAULT_BRANDING } from '@teacher/branding/rules';
 
@@ -41,14 +42,18 @@ export function configureForegroundNotifications(): void {
 async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   const Notifications = notifications();
+  // Live school branding (admin theme colour), not just this build's
+  // default: falls back to the build accent, then coral.
+  const { name, accent } = useBrandingStore.getState().branding;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: DEFAULT_BRANDING.name,
+    name: name || DEFAULT_BRANDING.name,
     description: 'School updates',
     importance: Notifications.AndroidImportance.MAX,
     sound: 'default',
     vibrationPattern: [0, 250, 250, 250],
     enableVibrate: true,
-    lightColor: DEFAULT_BRANDING.accent,
+    enableLights: true,
+    lightColor: pushAccentColor(accent, DEFAULT_BRANDING.accent),
     lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
     showBadge: true,
   });
