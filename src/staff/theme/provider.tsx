@@ -1,5 +1,7 @@
-import { createContext, useContext, useMemo, type PropsWithChildren } from 'react';
-import { useColorScheme } from 'react-native';
+import { createContext, useContext, useEffect, useMemo, type PropsWithChildren } from 'react';
+import { AppState, useColorScheme } from 'react-native';
+
+import { useBrandingStore } from '@parent/branding/store';
 
 import { SCHOOL } from '@staff/config/school';
 import { usePrefsStore } from '@teacher/stores/prefs-store';
@@ -26,6 +28,17 @@ const ThemeContext = createContext<Theme>(defaultTheme);
 export function ThemeProvider({ children }: PropsWithChildren) {
   const systemScheme = useColorScheme();
   const pref = usePrefsStore((state) => state.themeMode);
+  const accent = useBrandingStore((state) => state.branding.accent);
+  const restoreBranding = useBrandingStore((state) => state.restore);
+  const refreshBranding = useBrandingStore((state) => state.refresh);
+
+  useEffect(() => {
+    void restoreBranding().then(() => refreshBranding());
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshBranding();
+    });
+    return () => sub.remove();
+  }, [restoreBranding, refreshBranding]);
 
   const theme = useMemo<Theme>(() => {
     const scheme: 'light' | 'dark' =
@@ -34,10 +47,10 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     return {
       scheme,
       isDark,
-      colors: isDark ? makeDarkPalette(SCHOOL.accent) : makeLightPalette(SCHOOL.accent),
+      colors: isDark ? makeDarkPalette(accent) : makeLightPalette(accent),
       shadow: makeShadows(isDark),
     };
-  }, [pref, systemScheme]);
+  }, [pref, systemScheme, accent]);
 
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }

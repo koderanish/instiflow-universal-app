@@ -1,4 +1,6 @@
 import { Redirect } from 'expo-router';
+import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import {
   ActivityIndicator,
   Image,
@@ -10,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBrandingStore } from '@parent/branding/store';
 import { getAvailableRoles, homeHrefFor, ROLE_COPY, type AppRole } from '@shared/auth/roles';
 import { SCHOOL } from '@shared/config/school';
 import { useAuthStore } from '@shared/stores/auth-store';
@@ -22,6 +25,17 @@ export default function Index() {
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
   const activeRole = useAuthStore((state) => state.activeRole);
+  const accent = useBrandingStore((state) => state.branding.accent);
+  const restoreBranding = useBrandingStore((state) => state.restore);
+  const refreshBranding = useBrandingStore((state) => state.refresh);
+
+  useEffect(() => {
+    void restoreBranding().then(() => refreshBranding());
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshBranding();
+    });
+    return () => sub.remove();
+  }, [restoreBranding, refreshBranding]);
 
   if (status === 'idle' || status === 'restoring') {
     return (
@@ -36,7 +50,7 @@ export default function Index() {
           </View>
         ) : null}
         <Text style={styles.loadingSchool}>{SCHOOL.name}</Text>
-        <ActivityIndicator size="large" color={SCHOOL.accent} style={styles.loadingSpinner} />
+        <ActivityIndicator size="large" color={accent} style={styles.loadingSpinner} />
       </View>
     );
   }
@@ -69,6 +83,7 @@ export default function Index() {
       roles={available}
       name={user.full_name}
       schoolName={institutionName || SCHOOL.name}
+      accent={accent}
     />
   );
 }
@@ -83,10 +98,12 @@ function RolePicker({
   roles,
   name,
   schoolName,
+  accent,
 }: {
   roles: AppRole[];
   name: string;
   schoolName: string;
+  accent: string;
 }) {
   const insets = useSafeAreaInsets();
   const selectRole = useAuthStore((state) => state.selectRole);
@@ -100,7 +117,7 @@ function RolePicker({
         { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 32 },
       ]}
     >
-      <View style={[styles.brandMark, SCHOOL.logoDataUri ? styles.brandMarkLogo : null]}>
+      <View style={[styles.brandMark, { backgroundColor: accent }, SCHOOL.logoDataUri ? styles.brandMarkLogo : null]}>
         {SCHOOL.logoDataUri ? (
           <Image
             source={{ uri: SCHOOL.logoDataUri }}
@@ -128,14 +145,14 @@ function RolePicker({
               onPress={() => selectRole(role)}
               style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
             >
-              <View style={[styles.roleMark, { backgroundColor: SCHOOL.accent }]}>
+              <View style={[styles.roleMark, { backgroundColor: accent }]}>
                 <Text style={styles.roleInitial}>{copy.initials}</Text>
               </View>
               <View style={styles.cardText}>
                 <Text style={styles.cardTitle}>{copy.title}</Text>
                 <Text style={styles.cardSubtitle}>{copy.subtitle}</Text>
               </View>
-              <Text style={[styles.arrow, { color: SCHOOL.accent }]}>›</Text>
+              <Text style={[styles.arrow, { color: accent }]}>›</Text>
             </Pressable>
           );
         })}
