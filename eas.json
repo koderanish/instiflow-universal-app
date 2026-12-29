@@ -50,6 +50,23 @@
         "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
       }
     },
+    "delhi-model-internal": {
+      "distribution": "internal",
+      "autoIncrement": true,
+      "credentialsSource": "remote",
+      "channel": "delhi-model-production",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "SCHOOL_ID": "delhi-model",
+        "EXPO_PUBLIC_SCHOOL_ID": "delhi-model",
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_API_URL": "https://insti-flow-backend.vercel.app"
+      }
+    },
     "greenfield-preview": {
       "distribution": "internal",
       "credentialsSource": "remote",

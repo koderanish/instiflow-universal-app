@@ -26,6 +26,7 @@
     "format:check": "prettier --check .",
     "build:dmps:preview": "eas build --profile delhi-model-preview --platform android",
     "build:dmps:production": "eas build --profile delhi-model-production --platform android",
+    "build:dmps:internal": "eas build --profile delhi-model-internal --platform android",
     "ota:dmps:preview": "rm -rf dist && SCHOOL_ID=delhi-model EXPO_PUBLIC_SCHOOL_ID=delhi-model APP_ENV=preview EXPO_PUBLIC_APP_ENV=staging EXPO_PUBLIC_API_URL=https://insti-flow-backend.vercel.app eas update --branch delhi-model-preview --environment preview --platform all",
     "ota:dmps:production": "rm -rf dist && SCHOOL_ID=delhi-model EXPO_PUBLIC_SCHOOL_ID=delhi-model APP_ENV=production EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://insti-flow-backend.vercel.app eas update --branch delhi-model-production --environment production --platform all"
   },
