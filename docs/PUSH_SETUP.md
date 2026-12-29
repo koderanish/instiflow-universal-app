@@ -27,9 +27,8 @@ Firebase apps before push works on those builds:
 | `delhi-model-preview`    | `com.instiflow.dmps.preview`    | `dmpspreview` |
 | `development`            | `com.instiflow.dmps.dev`        | `dmpsdev`     |
 
-Delhi Model still needs its own EAS project (`easProjectId: null` in
-`schools/delhi-model.config.json`) before EAS build/OTA can run for it —
-see `docs/WHITE_LABEL.md`.
+Delhi Model EAS project: `2efe2434-afd0-4cea-be1c-0b1454e9477c`
+(`easProjectId` in `schools/delhi-model.config.json`).
 
 The legacy Greenfield build is preserved unchanged
 (`com.instiflow.greenfield`, scheme `instiflow`, EAS project
@@ -52,8 +51,13 @@ The legacy Greenfield build is preserved unchanged
    (`delhi-model-production` / `delhi-model-internal`) now **fails** with
    the missing path in the error instead of silently shipping an
    inbox-only APK; development/preview builds and OTA only warn. A file
-   with no Android client for the school's package also fails the
-   production build.
+   with no Android client for this build's package (variant suffix
+   included, e.g. `com.instiflow.dmps.preview`) also fails the production
+   build; on preview/dev it warns loudly and the file is omitted, so that
+   variant is knowingly inbox-only — register the variant package in
+   Firebase and replace the file (one file covers every package) before
+   testing push on a preview/dev build, or test push on a
+   production/internal build.
 4. Firebase Console → Project settings → **Service accounts** →
    **Generate new private key**. This JSON is a **secret**: never commit
    it, never paste it in chat. `.gitignore` blocks
@@ -120,4 +124,23 @@ If `push-ready` stays 0: check notification permission is granted, the
 build is the new native build (not Expo Go / old APK), the build's
 package name (`com.instiflow.dmps` / `.preview` / `.dev`) is registered
 in Firebase, and `eas credentials` shows the FCM V1 key / APNs key for
-that profile.
+that profile. The in-app status card (inbox/profile) shows the exact
+token error from the phone when registration fails.
+
+If `push-ready` is 1 but delivered stays 0 with the app closed, the token
+registered fine and delivery is failing after that — check, in order:
+
+1. **FCM V1 service-account key uploaded to this school's EAS project**
+   (step 1.5 above). `google-services.json` in the APK only lets the phone
+   get a token; Expo's push service needs the FCM V1 key on the EAS
+   project to actually deliver. Verify with `eas credentials` for the
+   `delhi-model-internal` / `delhi-model-production` profile.
+2. **Android channel importance on the phone**: Settings → Apps → Delhi
+   Model → Notifications → the school channel must be Urgent with sound.
+   Android locks channel importance at first creation, so a channel
+   created by an older build (or lowered by hand) cannot be raised by app
+   code — raise it in settings, or uninstall and reinstall the new build.
+   The app now creates the `default` channel at startup (MAX importance,
+   sound, vibration, lockscreen public) before login/permission.
+3. Battery optimisation / autostart restrictions on the phone (common on
+   Xiaomi/Oppo/Vivo): allow background activity for the app.

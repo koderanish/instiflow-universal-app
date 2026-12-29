@@ -21,7 +21,7 @@ export interface NotificationsModule {
   setNotificationHandler(handler: {
     handleNotification: () => Promise<{ shouldShowBanner: boolean; shouldShowList: boolean; shouldPlaySound: boolean; shouldSetBadge: boolean }>;
   }): void;
-  setNotificationChannelAsync(id: string, channel: { name: string; importance: number; vibrationPattern?: number[]; lightColor?: string }): Promise<unknown>;
+  setNotificationChannelAsync(id: string, channel: { name: string; description?: string; importance: number; sound?: string | null; vibrationPattern?: number[]; enableVibrate?: boolean; lightColor?: string; lockscreenVisibility?: number; showBadge?: boolean }): Promise<unknown>;
   getPermissionsAsync(): Promise<PermissionResultLike>;
   requestPermissionsAsync(): Promise<PermissionResultLike>;
   getExpoPushTokenAsync(options: { projectId: string }): Promise<{ data: string }>;
@@ -29,6 +29,7 @@ export interface NotificationsModule {
   addNotificationResponseReceivedListener(listener: (response: NotificationResponseLike) => void): { remove: () => void };
   addNotificationReceivedListener(listener: (notification: { request: { content: { data?: unknown } } }) => void): { remove: () => void };
   AndroidImportance: { MAX: number };
+  AndroidNotificationVisibility?: { PUBLIC: number };
   DEFAULT_ACTION_IDENTIFIER: string;
 }
 

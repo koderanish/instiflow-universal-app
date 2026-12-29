@@ -13,6 +13,7 @@ import {
   PUSH_ROLES,
   registrationStatusLine,
   serializeBinding,
+  shortPushError,
   shouldFallbackToLegacy,
   unreadCount,
 } from '../rules';
@@ -149,6 +150,26 @@ describe('shared push rules', () => {
     expect(inboxFailed.title).toBe('App connected · Push on');
     expect(inboxFailed.detail).toContain('Some school updates could not load');
     expect(inboxFailed.detail).toContain('pull down');
+  });
+
+  it('status line shows the exact token error, not a generic line', () => {
+    const exact =
+      'ERR_NOTIFICATIONS_DEVICE_NOT_REGISTERED: Failed to get push token, ' +
+      'SERVICE_NOT_AVAILABLE';
+    const line = registrationStatusLine({
+      presenceRegistered: true,
+      registered: false,
+      pushStatus: 'token_failed',
+      pushError: exact,
+    });
+    expect(line.title).toBe('App connected · Push unavailable');
+    expect(line.detail).toContain(exact);
+    expect(line.detail).not.toContain('may be missing push setup');
+    // Error code + message survive shortPushError; no stack, bounded length.
+    const err = Object.assign(new Error('messaging failed'), { code: 'messaging/unknown' });
+    expect(shortPushError(err)).toBe('messaging/unknown: messaging failed');
+    expect(shortPushError('  a\n b  ')).toBe('a b');
+    expect(shortPushError(null)).toBeNull();
   });
 
   it('presence-only binding (null token) round-trips for logout', () => {

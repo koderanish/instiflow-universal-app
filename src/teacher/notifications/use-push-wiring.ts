@@ -1,5 +1,6 @@
 import { useRouter, type Href } from 'expo-router';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import { queryClient } from '@teacher/lib/query-client';
 
@@ -49,6 +50,16 @@ export function usePushWiring(signedIn: boolean, userId: number | null): void {
   // This never shows the permission prompt.
   useEffect(() => {
     if (signedIn && userId !== null) void refreshPushIfAllowed(userId);
+  }, [signedIn, userId]);
+
+  // Back to foreground (permission changed in settings, token rolled while
+  // away): quietly re-register.
+  useEffect(() => {
+    if (!signedIn || userId === null) return undefined;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshPushIfAllowed(userId);
+    });
+    return () => subscription.remove();
   }, [signedIn, userId]);
 
   // A notification that arrives while the app is open: refresh what it is about (unread badge, notices ...).

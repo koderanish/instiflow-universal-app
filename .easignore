@@ -62,6 +62,8 @@ credentials.json
 # public Firebase client config (not a secret) and app.config.ts fails a
 # production build without it; assets/schools/** is the generated artwork.
 !schools/*.config.json
+!google-services.json
+!GoogleService-Info.plist
 !schools/*/google-services.json
 !schools/*/GoogleService-Info.plist
 !schools/*/logo.*.b64

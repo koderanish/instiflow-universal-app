@@ -1,6 +1,7 @@
 import type { NotificationResponse } from 'expo-notifications';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import { queryClient } from '@parent/providers/query-provider';
 import { useChildStore } from '@parent/stores/child-store';
@@ -46,6 +47,16 @@ export function usePushWiring(signedIn: boolean): void {
   // This never shows the permission prompt.
   useEffect(() => {
     if (signedIn) void refreshPushIfAllowed();
+  }, [signedIn]);
+
+  // Back to foreground (permission changed in settings, token rolled while
+  // away): quietly re-register.
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshPushIfAllowed();
+    });
+    return () => subscription.remove();
   }, [signedIn]);
 
   // When a switch changes, tell the server shortly after the last change.

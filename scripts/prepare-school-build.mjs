@@ -202,6 +202,11 @@ export function upsertEasProfiles(eas, id, channel) {
  */
 export const EASIGNORE_UNIGNORE = [
   '!schools/*.config.json',
+  // Root paths too: some schools (greenfield) point firebase.* at
+  // ./google-services.json, and a generated file there must also reach
+  // the builder instead of being dropped as untracked.
+  '!google-services.json',
+  '!GoogleService-Info.plist',
   '!schools/*/google-services.json',
   '!schools/*/GoogleService-Info.plist',
   '!schools/*/logo.*.b64',

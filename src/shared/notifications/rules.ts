@@ -91,18 +91,29 @@ export interface DevicePayloadOptions {
   role?: PushRole | null;
 }
 
-/** Short, safe error text for push_error / local storage. Never a stack. */
+/**
+ * Short, safe error text for push_error / local storage. Never a stack.
+ * Keeps the exact native/Expo message (plus its error code when present):
+ * "token_failed" alone cannot tell a missing FCM setup from a Play
+ * services outage, and the status card shows this text verbatim.
+ */
 export function shortPushError(value: unknown): string | null {
+  const record =
+    value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
   const text =
     typeof value === 'string'
       ? value
       : value instanceof Error
         ? value.message
-        : value && typeof value === 'object' && 'message' in value
-          ? String((value as { message?: unknown }).message ?? '')
+        : record && 'message' in record
+          ? String(record.message ?? '')
           : '';
-  const clean = text.replace(/\s+/g, ' ').trim().slice(0, 160);
-  return clean ? clean : null;
+  const code =
+    record && typeof record.code === 'string' && record.code.trim() ? record.code.trim() : '';
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const combined = code && !clean.includes(code) ? `${code}: ${clean}` : clean;
+  const sliced = combined.slice(0, 300).trim();
+  return sliced ? sliced : null;
 }
 
 /**
@@ -376,18 +387,23 @@ export function registrationStatusLine(status: RegistrationStatus): {
       detail: ['School updates will reach this phone.', ...extras].join(' '),
     };
   }
+  // The exact token/setup error from the phone wins over the generic line:
+  // it is the only thing that distinguishes missing FCM setup, a package
+  // mismatch and a Play services failure. Generic text is the fallback.
+  const exactError = shortPushError(status.pushError ?? null);
   const reason =
     status.pushStatus === 'denied'
       ? 'Notifications are off for InstiFlow in phone settings.'
       : status.pushStatus === 'opted_out'
         ? 'Alerts are switched off in this app.'
-        : status.pushStatus === 'setup'
-          ? 'Push is not set up in this app build yet.'
-          : status.pushStatus === 'token_failed'
-            ? 'This phone could not get a push token. The app build may be missing push setup.'
-            : status.pushStatus === 'unavailable'
-              ? 'Push is not available on this device or app build.'
-              : 'Push is not on yet on this phone.';
+        : (exactError ??
+          (status.pushStatus === 'setup'
+            ? 'Push is not set up in this app build yet.'
+            : status.pushStatus === 'token_failed'
+              ? 'This phone could not get a push token. The app build may be missing push setup.'
+              : status.pushStatus === 'unavailable'
+                ? 'Push is not available on this device or app build.'
+                : 'Push is not on yet on this phone.'));
   const push =
     status.pushStatus === 'denied' || status.pushStatus === 'opted_out'
       ? 'Push off'

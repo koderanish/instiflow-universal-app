@@ -197,6 +197,9 @@ function assetPath(key: keyof SchoolConfig['assets']): string {
  *   not need the iOS plist, and vice versa).
  * - development/preview builds, local runs and OTA: loud warning, config
  *   still loads (inbox-only until the file is added).
+ * - a present file with no client for this build's package (variant suffix
+ *   included): production EAS build fails; preview/dev warns and omits the
+ *   file so the variant is knowingly inbox-only, never silently broken.
  */
 function firebaseFile(
   envName: string,
@@ -210,10 +213,38 @@ function firebaseFile(
   // config path is relative to the project root.
   const onDisk = fromEnv ? wanted : join(__dirname, configPath);
   if (existsSync(onDisk)) {
-    if (platform === 'android' && APP_ENV === 'production') {
-      assertGoogleServicesPackage(onDisk, wanted);
+    if (platform !== 'android') return wanted;
+    // The file must contain a client for THIS build's package, variant
+    // suffix included (com.instiflow.dmps.preview / .dev). A production-only
+    // google-services.json included in a preview/dev build used to break
+    // push silently: build green, token fetch failing on the phone.
+    const check = checkGoogleServicesPackage(onDisk);
+    if (check.ok) return wanted;
+    const message =
+      `[white-label] ${wanted} for ${school.name} (${school.id}) ` +
+      (check.invalid
+        ? 'is not valid JSON. Download google-services.json again from Firebase console (docs/PUSH_SETUP.md).'
+        : `has no Android client for package ${bundleIdentifier} ` +
+          `(found: ${check.packages.join(', ') || 'none'}). ` +
+          `Register ${bundleIdentifier} as an Android app in the Firebase project, ` +
+          'download the updated google-services.json (one file covers every ' +
+          'package), and replace this file. See docs/PUSH_SETUP.md.');
+    if (APP_ENV === 'production') {
+      // Fail the native build; only warn on config/OTA loads so publishing a
+      // JS update is never blocked by a native file problem.
+      if (IS_EAS_BUILD) throw new Error(message);
+      console.warn(`${message} A production EAS android build will FAIL until this is fixed.`);
+      return wanted;
     }
-    return wanted;
+    // Preview/dev variant mismatch: warn loudly and OMIT the file, so the
+    // build is knowingly inbox-only instead of silently push-broken. Push
+    // testing on this variant needs the variant package registered above;
+    // otherwise test push on a production/internal build.
+    console.warn(
+      `${message} Continuing WITHOUT google-services.json for this ${APP_ENV} ` +
+        `build (package ${bundleIdentifier}): push will NOT work in this variant.`,
+    );
+    return undefined;
   }
   const buildingThisPlatform =
     !EAS_BUILD_PLATFORM || EAS_BUILD_PLATFORM === platform || EAS_BUILD_PLATFORM === 'all';
@@ -239,39 +270,26 @@ function firebaseFile(
 
 /**
  * A present-but-wrong google-services.json (another school's file, or one
- * registered for a different package) breaks push just as silently as a
- * missing one, so a production config load checks that some client in the
- * file is registered for this school's package id.
+ * registered only for the production package while this is a .preview/.dev
+ * variant) breaks push just as silently as a missing one, so every config
+ * load checks that some client in the file is registered for this build's
+ * package id (bundleIdentifier, variant suffix included).
  */
-function assertGoogleServicesPackage(onDisk: string, wanted: string): void {
-  let packages: string[];
-  const fail = (message: string): void => {
-    // Fail the native build; only warn on config/OTA loads so publishing a
-    // JS update is never blocked by a native file problem.
-    if (IS_EAS_BUILD) throw new Error(message);
-    console.warn(`${message} A production EAS android build will FAIL until this is fixed.`);
-  };
+function checkGoogleServicesPackage(onDisk: string): {
+  ok: boolean;
+  invalid: boolean;
+  packages: string[];
+} {
   try {
     const parsed = JSON.parse(readFileSync(onDisk, 'utf8')) as {
       client?: { client_info?: { android_client_info?: { package_name?: string } } }[];
     };
-    packages = (parsed.client ?? [])
+    const packages = (parsed.client ?? [])
       .map((client) => client.client_info?.android_client_info?.package_name)
       .filter((name): name is string => Boolean(name));
+    return { ok: packages.includes(bundleIdentifier), invalid: false, packages };
   } catch {
-    fail(
-      `[white-label] ${wanted} for ${school.name} (${school.id}) is not valid JSON. ` +
-        'Download google-services.json again from Firebase console (docs/PUSH_SETUP.md).',
-    );
-    return;
-  }
-  if (!packages.includes(school.bundleId)) {
-    fail(
-      `[white-label] ${wanted} for ${school.name} (${school.id}) has no Android client for ` +
-        `package ${school.bundleId} (found: ${packages.join(', ') || 'none'}). ` +
-        'Push would never work with this file; download the google-services.json ' +
-        'registered for this package from Firebase console (docs/PUSH_SETUP.md).',
-    );
+    return { ok: false, invalid: true, packages: [] };
   }
 }
 
@@ -389,6 +407,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     schoolCode: school.schoolCode,
     schoolName: school.name,
     googleMapsConfigured: GOOGLE_MAPS_API_KEY !== undefined,
+    androidPackage: bundleIdentifier,
+    pushChannel: 'default',
     ...(projectId ? { eas: { projectId } } : {}),
   },
 });

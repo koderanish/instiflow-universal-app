@@ -34,6 +34,7 @@ export function PushCard({ userId }: { userId: number }) {
   const busy = usePushStore((s) => s.busy);
   const optedOut = usePushStore((s) => s.optedOut);
   const error = usePushStore((s) => s.error);
+  const errorDetail = usePushStore((s) => s.errorDetail);
   const status = pushStatus({ permission, registered, busy, error, optedOut });
 
   // Pick up a change made in the phone's settings, and the saved on/off choice.
@@ -67,6 +68,7 @@ export function PushCard({ userId }: { userId: number }) {
       </View>
       <Text variant="caption" style={styles.status} accessibilityRole="text">
         {t(STATUS_TEXT[status])}
+        {error && errorDetail ? `\n${errorDetail}` : ''}
       </Text>
       {status === 'denied' ? (
         <PressableScale accessibilityRole="button" onPress={() => void Linking.openSettings()} style={styles.link}>

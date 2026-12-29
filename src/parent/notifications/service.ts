@@ -3,6 +3,7 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
 import { parentApi } from '@parent/api/services';
+import { shortPushError } from '@shared/notifications/rules';
 import { useBrandingStore } from '@parent/branding';
 import { usePrefsStore } from '@parent/stores/prefs-store';
 
@@ -28,6 +29,9 @@ const notifications = () => {
 
 /** Shows a banner and plays the sound when a notification arrives while the app is open. */
 export function configureForegroundNotifications(): void {
+  // Android channel at startup, before login/permission (importance and
+  // sound lock at first creation; creating it only in register() is late).
+  void ensureAndroidChannel().catch(() => undefined);
   const Notifications = loadNotifications();
   if (!Notifications) return;
   Notifications.setNotificationHandler({
@@ -46,9 +50,14 @@ async function ensureAndroidChannel(): Promise<void> {
   const { name, accent } = useBrandingStore.getState().branding;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name,
+    description: 'School updates',
     importance: Notifications.AndroidImportance.MAX,
+    sound: 'default',
     vibrationPattern: [0, 250, 250, 250],
+    enableVibrate: true,
     lightColor: accent,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    showBadge: true,
   });
 }
 
@@ -68,16 +77,21 @@ function projectId(): string | null {
   return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
-type TokenOutcome = { token: string } | { problem: 'setup' | 'failed' };
+type TokenOutcome =
+  { token: string } | { problem: 'setup' | 'failed'; errorDetail: string | null };
 
 async function fetchToken(): Promise<TokenOutcome> {
   const id = projectId();
-  if (!id) return { problem: 'setup' };
+  if (!id)
+    return { problem: 'setup', errorDetail: 'Push is not set up in this app build yet.' };
   try {
     const { data } = await notifications().getExpoPushTokenAsync({ projectId: id });
-    return isExpoPushToken(data) ? { token: data } : { problem: 'failed' };
-  } catch {
-    return { problem: 'failed' };
+    return isExpoPushToken(data)
+      ? { token: data }
+      : { problem: 'failed', errorDetail: 'This phone returned an invalid push token.' };
+  } catch (error) {
+    // Exact native/Expo error, shown on the push card — never swallowed.
+    return { problem: 'failed', errorDetail: shortPushError(error) };
   }
 }
 
@@ -103,7 +117,7 @@ async function register(askUser: boolean): Promise<PushResult> {
     return 'unavailable';
   }
   if (store.busy) return 'failed';
-  store.set({ busy: true, error: null });
+  store.set({ busy: true, error: null, errorDetail: null });
   try {
     await ensureAndroidChannel();
     const current = await readPermission();
@@ -118,15 +132,22 @@ async function register(askUser: boolean): Promise<PushResult> {
     usePushStore.getState().set({ permission: 'granted' });
     const outcome = await fetchToken();
     if ('problem' in outcome) {
-      usePushStore.getState().set({ error: outcome.problem });
+      usePushStore.getState().set({ error: outcome.problem, errorDetail: outcome.errorDetail });
       return outcome.problem;
     }
     const { token } = outcome;
     const registered = await sendToServer(token);
-    usePushStore.getState().set({ token, registered, error: registered ? null : 'failed' });
+    usePushStore.getState().set({
+      token,
+      registered,
+      error: registered ? null : 'failed',
+      errorDetail: registered
+        ? null
+        : 'Could not register push with the school. Check your internet and try again.',
+    });
     return registered ? 'ok' : 'failed';
-  } catch {
-    usePushStore.getState().set({ error: 'failed' });
+  } catch (error) {
+    usePushStore.getState().set({ error: 'failed', errorDetail: shortPushError(error) });
     return 'failed';
   } finally {
     usePushStore.getState().set({ busy: false });

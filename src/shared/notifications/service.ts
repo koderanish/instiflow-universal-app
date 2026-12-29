@@ -9,6 +9,8 @@ import {
   easProjectId,
   loadNotifications,
   pushSupported,
+  schoolName,
+  type DevicePushTokenLike,
   type NotificationsModule,
 } from './native';
 import { useSharedPushStore } from './push-store';
@@ -57,7 +59,9 @@ export interface PushIdentity {
   role: PushRole;
 }
 
-const CHANNEL_ID = 'default';
+/** Must match the expo-notifications plugin `defaultChannel` in app.config.ts and the channel the backend sends on. */
+export const PUSH_CHANNEL_ID = 'default';
+const CHANNEL_ID = PUSH_CHANNEL_ID;
 const LOGOUT_WAIT_MS = 4000;
 
 const ownerKeyOf = (identity: PushIdentity): string =>
@@ -125,8 +129,46 @@ const notifications = (): NotificationsModule => {
   return module;
 };
 
-/** Shows a banner and plays the sound when a notification arrives while the app is open. */
+/**
+ * Creates the Android 'default' channel at app startup — before login and
+ * before any permission prompt. Android locks a channel's importance/sound
+ * at first creation, and the permission prompt + token fetch need a channel
+ * to exist, so creating it only inside register() (after login) was too
+ * late: a channel first created by an incoming push or an older build kept
+ * its lower importance and closed-app notifications stayed silent.
+ * Best effort and idempotent: never throws, safe to call on every mount.
+ */
+let channelReady: Promise<void> | null = null;
+export function ensureAndroidNotificationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  if (channelReady) return channelReady;
+  channelReady = (async () => {
+    const Notifications = loadNotifications();
+    if (!Notifications) return;
+    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+      name: schoolName() ?? 'InstiFlow',
+      description: 'School updates',
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'default',
+      vibrationPattern: [0, 250, 250, 250],
+      enableVibrate: true,
+      // AndroidNotificationVisibility.PUBLIC = 1 (fallback if enum missing).
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
+      showBadge: true,
+    });
+  })().catch(() => {
+    // Let the next startup/registration retry instead of caching failure.
+    channelReady = null;
+  });
+  return channelReady;
+}
+
+/**
+ * Startup wiring (root layout mount, before login): foreground banner/sound
+ * handler plus the Android channel above.
+ */
 export function configureForegroundNotifications(): void {
+  void ensureAndroidNotificationChannel();
   const Notifications = loadNotifications();
   if (!Notifications) return;
   Notifications.setNotificationHandler({
@@ -136,16 +178,6 @@ export function configureForegroundNotifications(): void {
       shouldPlaySound: true,
       shouldSetBadge: false,
     }),
-  });
-}
-
-async function ensureAndroidChannel(): Promise<void> {
-  if (Platform.OS !== 'android') return;
-  const Notifications = notifications();
-  await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: 'InstiFlow',
-    importance: Notifications.AndroidImportance.MAX,
-    vibrationPattern: [0, 250, 250, 250],
   });
 }
 
@@ -160,7 +192,7 @@ const readPermission = async (): Promise<{
 type TokenOutcome =
   { token: string } | { problem: 'setup' | 'failed'; pushStatus: PushStatus; pushError: string };
 
-async function fetchToken(): Promise<TokenOutcome> {
+async function fetchToken(devicePushToken?: DevicePushTokenLike): Promise<TokenOutcome> {
   const projectId = easProjectId();
   if (!projectId) {
     return {
@@ -170,7 +202,11 @@ async function fetchToken(): Promise<TokenOutcome> {
     };
   }
   try {
-    const { data } = await notifications().getExpoPushTokenAsync({ projectId });
+    // Passing the rolled device token (from addPushTokenListener) avoids a
+    // fresh device-token fetch inside the listener, which would re-fire it.
+    const { data } = await notifications().getExpoPushTokenAsync(
+      devicePushToken ? { projectId, devicePushToken } : { projectId },
+    );
     return isExpoPushToken(data)
       ? { token: data }
       : {
@@ -184,6 +220,8 @@ async function fetchToken(): Promise<TokenOutcome> {
     return {
       problem: 'failed',
       pushStatus: 'token_failed',
+      // Exact native/Expo error (code + message), shown in the status card
+      // and sent as push_error — never replaced by a generic line.
       pushError:
         shortPushError(error) ??
         'This phone could not get a push token. The app build may be missing push setup.',
@@ -250,22 +288,39 @@ let inFlight: { key: string; promise: Promise<PushResult> } | null = null;
  * `ask` shows the system permission prompt only when we have never asked
  * this user on this phone, unless `forceAsk` (Retry / "Turn on").
  */
+export interface RegisterPushOptions {
+  ask?: boolean;
+  forceAsk?: boolean;
+  /** Rolled device token from addPushTokenListener; re-registers with it. */
+  devicePushToken?: DevicePushTokenLike;
+}
+
 export function registerPushForSession(
   identity: PushIdentity,
-  options: { ask?: boolean; forceAsk?: boolean } = {},
+  options: RegisterPushOptions = {},
 ): Promise<PushResult> {
-  const key = `${ownerKeyOf(identity)}:${options.forceAsk ? 'force' : 'auto'}`;
+  const tokenKey =
+    options.devicePushToken && typeof options.devicePushToken.data === 'string'
+      ? `:rolled:${options.devicePushToken.data}`
+      : '';
+  const key = `${ownerKeyOf(identity)}:${options.forceAsk ? 'force' : 'auto'}${tokenKey}`;
   if (inFlight && inFlight.key === key) return inFlight.promise;
-  const promise = register(identity, options).finally(() => {
-    if (inFlight?.promise === promise) inFlight = null;
-  });
+  // Serialize: a token-roll/foreground re-register that arrives while a
+  // login registration is running must run after it, not race it or be
+  // dropped — the later run carries the newer token.
+  const previous = inFlight?.promise.catch(() => undefined) ?? Promise.resolve();
+  const promise: Promise<PushResult> = previous
+    .then(() => register(identity, options))
+    .finally(() => {
+      if (inFlight?.promise === promise) inFlight = null;
+    });
   inFlight = { key, promise };
   return promise;
 }
 
 async function register(
   identity: PushIdentity,
-  options: { ask?: boolean; forceAsk?: boolean },
+  options: RegisterPushOptions,
 ): Promise<PushResult> {
   const store = useSharedPushStore.getState();
   const ownerKey = ownerKeyOf(identity);
@@ -365,7 +420,7 @@ async function register(
       );
     }
 
-    await ensureAndroidChannel();
+    await ensureAndroidNotificationChannel();
     const current = await readPermission();
     let permission = current.permission;
     if (permission !== 'granted' && current.canAskAgain) {
@@ -387,7 +442,7 @@ async function register(
     }
     useSharedPushStore.getState().set({ permission: 'granted' });
 
-    const outcome = await fetchToken();
+    const outcome = await fetchToken(options.devicePushToken);
     if ('problem' in outcome) {
       return await finishWithoutPush(
         outcome.problem,

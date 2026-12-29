@@ -19,6 +19,11 @@ export interface NotificationResponseLike {
   notification: { request: { identifier: string; content: { data?: unknown } } };
 }
 
+export interface DevicePushTokenLike {
+  type: string;
+  data: unknown;
+}
+
 export interface NotificationsModule {
   setNotificationHandler(handler: {
     handleNotification: () => Promise<{
@@ -32,14 +37,26 @@ export interface NotificationsModule {
     id: string,
     channel: {
       name: string;
+      description?: string;
       importance: number;
+      sound?: string | null;
       vibrationPattern?: number[];
+      enableVibrate?: boolean;
+      enableLights?: boolean;
       lightColor?: string;
+      lockscreenVisibility?: number;
+      showBadge?: boolean;
     },
   ): Promise<unknown>;
   getPermissionsAsync(): Promise<PermissionResultLike>;
   requestPermissionsAsync(): Promise<PermissionResultLike>;
-  getExpoPushTokenAsync(options: { projectId: string }): Promise<{ data: string }>;
+  getExpoPushTokenAsync(options: {
+    projectId: string;
+    devicePushToken?: DevicePushTokenLike;
+  }): Promise<{ data: string }>;
+  addPushTokenListener?(
+    listener: (token: DevicePushTokenLike) => void,
+  ): { remove: () => void };
   getLastNotificationResponse(): NotificationResponseLike | null | undefined;
   addNotificationResponseReceivedListener(listener: (response: NotificationResponseLike) => void): {
     remove: () => void;
@@ -48,6 +65,7 @@ export interface NotificationsModule {
     listener: (notification: { request: { content: { data?: unknown } } }) => void,
   ): { remove: () => void };
   AndroidImportance: { MAX: number };
+  AndroidNotificationVisibility?: { PUBLIC: number };
   DEFAULT_ACTION_IDENTIFIER: string;
 }
 
@@ -139,4 +157,14 @@ export function appBuild(): string | null {
     : typeof value === 'number'
       ? String(value)
       : null;
+}
+
+/** School display name from app.config extra, for the Android channel name. */
+export function schoolName(): string | null {
+  const extra: unknown = Constants.expoConfig?.extra;
+  const name =
+    typeof extra === 'object' && extra !== null && 'schoolName' in extra
+      ? (extra as { schoolName?: unknown }).schoolName
+      : undefined;
+  return typeof name === 'string' && name.trim() ? name.trim() : null;
 }

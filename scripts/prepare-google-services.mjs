@@ -86,6 +86,42 @@ export function resolveGoogleServicesPaths(root, schoolId, schoolConfig) {
   return paths;
 }
 
+/**
+ * The written google-services.json is untracked in CI; EAS decides the
+ * upload archive from .easignore, so a configured path the committed
+ * .easignore does not un-ignore (e.g. ./google-services.json or a custom
+ * firebase path) would be dropped and the production build would fail on
+ * the builder for a file CI just wrote. Append an un-ignore line for every
+ * exact path written. If no .easignore exists yet, seed it from .gitignore
+ * first — a bare .easignore would replace .gitignore for the EAS archive
+ * and upload node_modules/.env.
+ */
+export function ensureEasignoreForPaths(root, paths) {
+  const easignorePath = join(root, '.easignore');
+  let content;
+  if (existsSync(easignorePath)) {
+    content = readFileSync(easignorePath, 'utf8');
+  } else if (existsSync(join(root, '.gitignore'))) {
+    content = readFileSync(join(root, '.gitignore'), 'utf8');
+  } else {
+    content =
+      ['node_modules/', '.expo/', 'dist/', '.env', '.env.*', '!.env.example', 'credentials.json'].join(
+        '\n',
+      ) + '\n';
+  }
+  const present = new Set(content.split('\n').map((line) => line.trim()));
+  const missing = paths.map((rel) => `!${rel}`).filter((line) => !present.has(line));
+  if (missing.length > 0) {
+    content =
+      content.replace(/\n*$/, '\n') +
+      '\n# Generated google-services.json must reach the EAS builder\n' +
+      missing.join('\n') +
+      '\n';
+  }
+  writeFileSync(easignorePath, content);
+  return easignorePath;
+}
+
 function mergeState(patch) {
   const statePath = process.env.SCHOOL_BUILD_STATE;
   if (!statePath) return;
@@ -131,6 +167,7 @@ function main() {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), JSON.stringify(parsed, null, 2) + '\n');
   }
+  ensureEasignoreForPaths(root, paths);
   mergeState({ google_services_file: paths[0] });
   console.log(
     `google-services.json written for ${schoolId} at ${paths.join(' and ')}; ` +

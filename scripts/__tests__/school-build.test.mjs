@@ -20,6 +20,7 @@ import {
 import {
   assertPackageRegistered,
   decodeGoogleServices,
+  ensureEasignoreForPaths,
   resolveGoogleServicesPaths,
 } from '../prepare-google-services.mjs';
 import {
@@ -353,6 +354,24 @@ test('google-services paths follow school config firebase path', () => {
       }),
     /escapes the repo/,
   );
+});
+
+test('ensureEasignoreForPaths un-ignores the exact google-services paths written', () => {
+  const root = mkdtempSync(join(tmpdir(), 'school-gs-easignore-'));
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n.env\n');
+  // Root + custom configured paths (greenfield-style) must reach the builder.
+  ensureEasignoreForPaths(root, ['google-services.json', 'firebase/dmps.json']);
+  const once = readFileSync(join(root, '.easignore'), 'utf8');
+  assert.ok(once.includes('!google-services.json'));
+  assert.ok(once.includes('!firebase/dmps.json'));
+  // Seeded from .gitignore, so secrets/dependencies stay excluded.
+  assert.ok(once.includes('node_modules/'));
+  assert.ok(once.includes('.env'));
+  ensureEasignoreForPaths(root, ['google-services.json', 'firebase/dmps.json']);
+  assert.equal(readFileSync(join(root, '.easignore'), 'utf8'), once);
+  // Committed .easignore list covers root Firebase files too.
+  assert.ok(EASIGNORE_UNIGNORE.includes('!google-services.json'));
+  assert.ok(EASIGNORE_UNIGNORE.includes('!GoogleService-Info.plist'));
 });
 
 test('eas failure: real error, build url and log tail reach the callback', () => {

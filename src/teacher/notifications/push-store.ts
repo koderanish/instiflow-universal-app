@@ -14,6 +14,8 @@ interface PushValues {
   optedOut: boolean;
   /** Why turning on did not finish: no EAS project id yet ('setup'), or Expo or the server was not reachable ('failed'). */
   error: 'setup' | 'failed' | null;
+  /** Exact token/registration error from the phone, shown on the push card. */
+  errorDetail: string | null;
 }
 
 interface PushState extends PushValues {
@@ -21,7 +23,7 @@ interface PushState extends PushValues {
   reset: () => void;
 }
 
-const initial: PushValues = { permission: 'unknown', token: null, registered: false, busy: false, optedOut: false, error: null };
+const initial: PushValues = { permission: 'unknown', token: null, registered: false, busy: false, optedOut: false, error: null, errorDetail: null };
 
 export const usePushStore = create<PushState>((set) => ({
   ...initial,

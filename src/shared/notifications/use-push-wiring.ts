@@ -7,7 +7,11 @@ import { useAuthStore } from '@shared/stores/auth-store';
 
 import { loadNotifications, type NotificationResponseLike } from './native';
 import type { PushRole } from './rules';
-import { configureForegroundNotifications, registerPushForSession } from './service';
+import {
+  configureForegroundNotifications,
+  ensureAndroidNotificationChannel,
+  registerPushForSession,
+} from './service';
 
 /**
  * Shared push wiring, mounted once in the root layout. Covers every role —
@@ -48,8 +52,11 @@ export function useSharedPushWiring(): void {
           : null
       : null;
 
+  // App startup, before login/permission: foreground handler + Android
+  // 'default' channel (MAX importance, sound, vibration, lockscreen public).
   useEffect(() => {
     configureForegroundNotifications();
+    void ensureAndroidNotificationChannel();
   }, []);
 
   const identityKey = userId && role ? `${userId}:${schoolId ?? ''}:${role}` : null;
@@ -66,13 +73,37 @@ export function useSharedPushWiring(): void {
   }, [identityKey, role, schoolId, userId]);
 
   // Coming back to the app: if registration failed earlier (offline login,
-  // permission granted in phone settings), quietly try again.
+  // permission granted in phone settings), quietly try again. Runs on every
+  // foreground, not only when the identity changes.
   useEffect(() => {
     if (!userId || !role) return undefined;
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
+        void ensureAndroidNotificationChannel();
         void registerPushForSession({ userId, schoolId, role }, { ask: false });
       }
+    });
+    return () => subscription.remove();
+  }, [role, schoolId, userId]);
+
+  // Token roll: FCM/APNs can replace the device token while the app runs;
+  // the old Expo token then dies silently. Re-register with the new device
+  // token right away (passed through, so no device-token refetch loop).
+  // Deduped per identity: the listener also fires for the token fetch that
+  // normal registration just did.
+  useEffect(() => {
+    if (!userId || !role) return undefined;
+    const Notifications = loadNotifications();
+    if (!Notifications?.addPushTokenListener) return undefined;
+    const seen = new Set<string>();
+    const subscription = Notifications.addPushTokenListener((token) => {
+      const key = `${token.type}:${typeof token.data === 'string' ? token.data : ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      void registerPushForSession(
+        { userId, schoolId, role },
+        { ask: false, devicePushToken: token },
+      );
     });
     return () => subscription.remove();
   }, [role, schoolId, userId]);

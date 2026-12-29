@@ -16,6 +16,7 @@ export function PushCard() {
   const permission = usePushStore((s) => s.permission);
   const busy = usePushStore((s) => s.busy);
   const error = usePushStore((s) => s.error);
+  const errorDetail = usePushStore((s) => s.errorDetail);
 
   // Coming back from the phone's settings shows the new state straight away.
   useEffect(() => {
@@ -86,6 +87,7 @@ export function PushCard() {
       {errorKey ? (
         <AppText variant="caption" accessibilityLiveRegion="polite" style={styles.error}>
           {t(errorKey)}
+          {errorDetail ? `\n${errorDetail}` : ''}
         </AppText>
       ) : null}
       <View style={styles.action}>
