@@ -1,19 +1,24 @@
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { BackButton } from '@parent/components/account/back-button';
-import { ScrollView, StyleSheet } from 'react-native';
+import { AppState, ScrollView, StyleSheet } from 'react-native';
 
+import { useErrorText } from '@parent/components/account/error-text';
 import { NoticeRow } from '@parent/components/account/notice-row';
-import { QueryBoundary, useChildPage } from '@parent/components/account/page-state';
+import { SkeletonCards, StaleBanner, useChildPage } from '@parent/components/account/page-state';
 import { SelectChip } from '@parent/components/account/select-chip';
 import { ChildChips } from '@parent/components/child-chips';
 import { CollapsingScreen } from '@parent/components/collapsing-screen';
-import { ListCard } from '@parent/components/ui';
+import { EmptyState, ErrorState, ListCard } from '@parent/components/ui';
 import { useSchool } from '@parent/branding';
-import { useNotices } from '@parent/features/parent/hooks';
+import { queryKeys, useNotices, useParentInbox } from '@parent/features/parent/hooks';
 import { useT } from '@parent/i18n';
-import { ALL_CATEGORIES, filterNotices, noticeCategories } from '@parent/lib/notices';
+import { ALL_CATEGORIES, filterNotices, mergeParentInbox, noticeCategories } from '@parent/lib/notices';
 import { Reveal } from '@parent/motion/reveal';
 import type { Notice } from '@parent/types/parent';
+import { markInboxRead } from '@shared/notifications/api';
+import { markRead, type InboxItem } from '@shared/notifications/rules';
 
 function CategoryFilter({ options, value, onChange }: { options: string[]; value: string; onChange: (next: string) => void }) {
   const t = useT();
@@ -35,10 +40,10 @@ function CategoryFilter({ options, value, onChange }: { options: string[]; value
   );
 }
 
-function NoticeList({ notices }: { notices: Notice[] }) {
+function NoticeList({ notices, onOpenInbox }: { notices: Notice[]; onOpenInbox: (notice: Notice) => void }) {
   const [category, setCategory] = useState(ALL_CATEGORIES);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const options = noticeCategories(notices);
-  // A refresh can drop the chosen category; fall back to everything.
   const active = options.includes(category) ? category : ALL_CATEGORIES;
   const shown = filterNotices(notices, active);
   return (
@@ -49,11 +54,26 @@ function NoticeList({ notices }: { notices: Notice[] }) {
         </Reveal>
       ) : null}
       <ListCard>
-        {shown.map((n, i) => (
-          <Reveal key={n.id} index={i + 1}>
-            <NoticeRow notice={n} last={i === shown.length - 1} />
-          </Reveal>
-        ))}
+        {shown.map((n, i) => {
+          const key = n.inboxId ? `inbox-${n.inboxId}` : `notice-${n.id}`;
+          return (
+            <Reveal key={key} index={i + 1}>
+              <NoticeRow
+                notice={n}
+                last={i === shown.length - 1}
+                expanded={openKey === key}
+                onPress={
+                  n.inboxId
+                    ? () => {
+                        setOpenKey((current) => (current === key ? null : key));
+                        onOpenInbox(n);
+                      }
+                    : undefined
+                }
+              />
+            </Reveal>
+          );
+        })}
       </ListCard>
     </>
   );
@@ -64,27 +84,82 @@ export default function InboxScreen() {
   const school = useSchool();
   const page = useChildPage();
   const notices = useNotices(page.child?.id);
+  // Send Update rows live in the shared inbox, not in child notices.
+  const inbox = useParentInbox();
+  const qc = useQueryClient();
+  const errorText = useErrorText();
+  const childId = page.child?.id;
+  const refetchNotices = notices.refetch;
+  const refetchInbox = inbox.refetch;
+
+  const refresh = useCallback(() => {
+    void refetchNotices();
+    void refetchInbox();
+  }, [childId, refetchNotices, refetchInbox]);
+
+  // Fresh on open and when the app comes back to the front.
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refresh();
+    });
+    return () => sub.remove();
+  }, [refresh]);
+
+  const onOpenInbox = useCallback(
+    (notice: Notice) => {
+      if (!notice.inboxId || !notice.unread) return;
+      const inboxId = notice.inboxId;
+      qc.setQueryData<InboxItem[]>(queryKeys.inbox, (current) =>
+        current ? markRead(current, inboxId) : current,
+      );
+      void markInboxRead(inboxId);
+    },
+    [qc],
+  );
+
+  const merged = mergeParentInbox(notices.data ?? [], inbox.data ?? []);
+  const loading = notices.data === undefined && inbox.data === undefined && (notices.isLoading || inbox.isLoading);
+  const failed = notices.data === undefined && inbox.data === undefined && (notices.isError || inbox.isError);
+  const staleError =
+    inbox.isError && inbox.data !== undefined
+      ? inbox.error
+      : notices.isError && notices.data !== undefined
+        ? notices.error
+        : null;
+
   return (
     <CollapsingScreen
       title={t('tab.inbox')}
       leading={<BackButton />}
       subtitle={t('account.inbox.from', { school: school.name })}
-      refreshing={notices.isRefetching}
+      refreshing={notices.isRefetching || inbox.isRefetching}
       onRefresh={() => {
         void page.refetch();
-        void notices.refetch();
+        refresh();
       }}
     >
       {page.child ? (
         <>
           <ChildChips items={page.all} selectedId={page.child.id} />
-          <QueryBoundary
-            query={notices}
-            isEmpty={(d) => d.length === 0}
-            empty={{ title: t('account.inbox.emptyTitle'), message: t('account.inbox.emptyMessage') }}
-          >
-            {(data) => <NoticeList notices={data} />}
-          </QueryBoundary>
+          {loading ? (
+            <SkeletonCards />
+          ) : failed ? (
+            <ErrorState message={errorText(inbox.error ?? notices.error)} onRetry={refresh} />
+          ) : merged.length === 0 ? (
+            <EmptyState title={t('account.inbox.emptyTitle')} message={t('account.inbox.emptyMessage')} />
+          ) : (
+            <>
+              {staleError ? (
+                <StaleBanner error={staleError} savedAt={inbox.dataUpdatedAt || notices.dataUpdatedAt} />
+              ) : null}
+              <NoticeList notices={merged} onOpenInbox={onOpenInbox} />
+            </>
+          )}
         </>
       ) : (
         page.gate

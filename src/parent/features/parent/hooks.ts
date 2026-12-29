@@ -9,6 +9,7 @@ import { parseBusLive, pollInterval, withResolvedHeading, type BusLive } from '@
 import { parseEvents } from '@parent/lib/events';
 import { childrenForSchool, pickChild } from '@parent/lib/children';
 import { useChildStore } from '@parent/stores/child-store';
+import { fetchInbox } from '@shared/notifications/api';
 
 export const queryKeys = {
   dashboard: ['parent', 'dashboard'] as const,
@@ -19,6 +20,7 @@ export const queryKeys = {
   busLocation: (id: number) => ['parent', id, 'bus-location'] as const,
   fees: (id: number) => ['parent', id, 'fees'] as const,
   notices: (id: number) => ['parent', id, 'notices'] as const,
+  inbox: ['parent', 'inbox'] as const,
   notice: (id: number, noticeId: number) => ['parent', id, 'notice', noticeId] as const,
   diary: (id: number, date: string | undefined) => ['parent', id, 'diary', date ?? 'today'] as const,
   diaryMonth: (id: number, month: string) => ['parent', id, 'diary', 'month', month] as const,
@@ -129,6 +131,14 @@ export const useNotices = (id: number | undefined) =>
     queryFn: () => parentApi.notices(id as number),
     enabled: enabled(id),
     staleTime: MED_STALE,
+  });
+
+/** Shared notification inbox for this parent (Send Update). Same login token; school comes from the token. */
+export const useParentInbox = () =>
+  useQuery({
+    queryKey: queryKeys.inbox,
+    queryFn: () => fetchInbox(),
+    staleTime: 0,
   });
 
 export const useNotice = (id: number | undefined, noticeId: number, shouldFetch = true) =>
@@ -262,6 +272,11 @@ export function usePrefetchParentTabs(childId: number | undefined, ready: boolea
       queryKey: queryKeys.attendance(childId, undefined),
       queryFn: () => parentApi.attendance(childId),
       staleTime: MED_STALE,
+    });
+    void qc.prefetchQuery({
+      queryKey: queryKeys.inbox,
+      queryFn: () => fetchInbox(),
+      staleTime: 0,
     });
     void qc.prefetchQuery({
       queryKey: queryKeys.notices(childId),

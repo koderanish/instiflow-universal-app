@@ -1,5 +1,6 @@
 import { defaultT, type TFunction } from '@parent/i18n/translate';
 import type { Notice } from '@parent/types/parent';
+import type { InboxItem } from '@shared/notifications/rules';
 
 import type { Tone } from './status-copy';
 
@@ -44,3 +45,36 @@ export const priorityInfo = (priority: string | null | undefined, t: TFunction =
       return null;
   }
 };
+
+/**
+ * Parent Inbox list = shared notification inbox (Send Update, saved per
+ * parent user) + older child notices. The old screen read only
+ * /parent/children/:id/notices, so a Send Update saved in
+ * notification_inbox never showed. Inbox rows keep their id + unread
+ * state for mark-read; a notice with the same title+body as an inbox
+ * row is dropped so one update never shows twice. Newest first.
+ */
+export function mergeParentInbox(notices: Notice[], inbox: InboxItem[]): Notice[] {
+  const key = (title: string, body: string | null) =>
+    `${title.trim().toLowerCase()}\n${(body ?? '').trim().toLowerCase()}`;
+  const inboxKeys = new Set(inbox.map((item) => key(item.title, item.body)));
+  const fromInbox: Notice[] = inbox.map((item) => ({
+    id: Number(item.id) || 0,
+    inboxId: item.id,
+    unread: !item.read,
+    title: item.title,
+    content: item.body,
+    category: item.category,
+    priority: null,
+    postedAt: item.createdAt ?? '',
+  }));
+  const rest = notices.filter((n) => !inboxKeys.has(key(n.title, n.content)));
+  const when = (n: Notice) => {
+    const time = Date.parse(n.postedAt);
+    return Number.isNaN(time) ? 0 : time;
+  };
+  return [...fromInbox, ...rest].sort((a, b) => when(b) - when(a));
+}
+
+export const parentUnreadCount = (inbox: InboxItem[]): number =>
+  inbox.filter((item) => !item.read).length;

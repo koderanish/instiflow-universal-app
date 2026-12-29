@@ -51,6 +51,10 @@ export interface Notice {
   category: string | null;
   priority: string | null;
   postedAt: string;
+  /** Shared notification inbox row id, when this row came from Send Update. */
+  inboxId?: string;
+  /** True only for an unread shared-inbox row; old notices have no read state. */
+  unread?: boolean;
 }
 
 export interface DiaryEntry {

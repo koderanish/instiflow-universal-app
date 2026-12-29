@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -62,8 +63,17 @@ export function NotificationsInboxScreen() {
     }
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
   useEffect(() => {
-    void load();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void load();
+    });
+    return () => sub.remove();
   }, [load]);
 
   const unread = unreadCount(items);

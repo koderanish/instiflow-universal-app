@@ -136,6 +136,20 @@ describe('inbox api', () => {
     expect(mockGet).toHaveBeenLastCalledWith('/notices', { limit: 50 });
   });
 
+  it('fetchInbox parses the live backend inbox rows', async () => {
+    // Backend: { success: true, data: [...], unread_count } — the client
+    // unwraps data, so fetchInbox receives this array.
+    mockGet.mockResolvedValueOnce([
+      { id: 15, title: 'School closed', message: 'Holiday tomorrow', category: 'notices', read: false, read_at: null, created_at: '2026-12-29T08:00:00.000Z' },
+      { id: 14, title: 'Fees due', message: 'Pay by Friday', category: 'fees', read: true, read_at: '2026-12-29T09:00:00.000Z', created_at: '2026-12-28T08:00:00.000Z' },
+    ]);
+    await expect(fetchInbox()).resolves.toEqual([
+      { id: '15', title: 'School closed', body: 'Holiday tomorrow', category: 'notices', createdAt: '2026-12-29T08:00:00.000Z', read: false },
+      { id: '14', title: 'Fees due', body: 'Pay by Friday', category: 'fees', createdAt: '2026-12-28T08:00:00.000Z', read: true },
+    ]);
+    expect(mockGet).toHaveBeenCalledWith('/notifications/inbox', { limit: 50 });
+  });
+
   it('markInboxRead posts { ids } to /notifications/inbox/read, never throws', async () => {
     mockPost.mockResolvedValue({});
     await expect(markInboxRead('5')).resolves.toBeUndefined();

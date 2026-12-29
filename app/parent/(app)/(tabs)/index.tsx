@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
-import { Link } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 
 import { AttendanceHero } from '@parent/components/account/attendance-hero';
 import { ChildSwitcher } from '@parent/components/account/child-sheet';
@@ -13,7 +13,8 @@ import { QuickLinks } from '@parent/components/quick-links';
 import { AppText, ErrorState, ListCard, ListRow, Loading, Screen } from '@parent/components/ui';
 import { SchoolMark } from '@parent/components/account/brand';
 import { useSchool } from '@parent/branding';
-import { useChildren, usePrefetchParentTabs, useToday } from '@parent/features/parent/hooks';
+import { useChildren, useParentInbox, usePrefetchParentTabs, useToday } from '@parent/features/parent/hooks';
+import { parentUnreadCount } from '@parent/lib/notices';
 import { useLocale, useT } from '@parent/i18n';
 import { firstName, greeting } from '@parent/lib/format';
 import { attendanceHero, busLine, diaryLine, feesLine } from '@parent/lib/status-copy';
@@ -32,6 +33,7 @@ function TodayBody({ child, stagger }: { child: ParentChild; stagger: boolean })
   const locale = useLocale();
   const errorText = useErrorText();
   const today = useToday(child.id);
+  const inbox = useParentInbox();
   usePrefetchParentTabs(child.id, Boolean(today.data));
   if (today.isLoading) return <Loading label={t('account.today.loadingDay', { name: firstName(child.name) })} />;
   // Saved data stays on screen when a refresh fails (for example offline); only an empty page shows the error.
@@ -48,7 +50,9 @@ function TodayBody({ child, stagger }: { child: ParentChild; stagger: boolean })
     { ...diaryLine(d.diary, t), icon: 'book-open' as const, href: '/parent/(app)/diary' as const },
     d.notices && d.notices[0]
       ? { title: t('account.today.fromSchool'), subtitle: d.notices[0].title, tone: 'neutral' as const, icon: 'bell' as const, href: '/parent/(app)/(tabs)/inbox' as const }
-      : null,
+      : inbox.data && inbox.data[0]
+        ? { title: t('account.today.fromSchool'), subtitle: inbox.data[0].title, tone: 'neutral' as const, icon: 'bell' as const, href: '/parent/(app)/(tabs)/inbox' as const }
+        : null,
   ].filter((r): r is NonNullable<typeof r> => !!r);
 
   return (
@@ -99,6 +103,20 @@ export default function TodayScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const { refetch } = useChildren();
+  const inbox = useParentInbox();
+  const unread = parentUnreadCount(inbox.data ?? []);
+  const refetchInbox = inbox.refetch;
+  useFocusEffect(
+    useCallback(() => {
+      void refetchInbox();
+    }, [refetchInbox]),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refetchInbox();
+    });
+    return () => sub.remove();
+  }, [refetchInbox]);
   return (
     <Screen onRefresh={() => void refetch()}>
       <Reveal index={0}>
@@ -110,8 +128,17 @@ export default function TodayScreen() {
             </AppText>
           </View>
           <Link href="/parent/(app)/(tabs)/inbox" asChild>
-            <PressableScale accessibilityRole="button" accessibilityLabel={t('account.today.notifications')} style={styles.bell}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={unread > 0 ? `${t('account.today.notifications')}, ${unread} unread` : t('account.today.notifications')}
+              style={styles.bell}
+            >
               <Feather name="bell" size={20} color={colors.ink} />
+              {unread > 0 ? (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
+                </View>
+              ) : null}
             </PressableScale>
           </Link>
         </View>
@@ -132,4 +159,6 @@ const createStyles = ({ colors }: Theme) =>
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
     school: { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 },
     bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+    badge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: '#C2410C', alignItems: 'center', justifyContent: 'center' },
+    badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
   });

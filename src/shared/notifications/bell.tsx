@@ -1,33 +1,38 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchInbox } from './api';
 import { unreadCount } from './rules';
 
 /**
  * Bell entry to the shared notification inbox, with an unread badge.
- * Used where a role had no inbox entry (Admin). Teacher/Parent/Staff keep
- * their existing entries, which now read the same inbox data.
+ * Used where a role had no inbox entry (Admin). Parent home keeps its
+ * own bell, now with the same badge and inbox data.
  */
 export function NotificationsBell({ color = '#211A15' }: { color?: string }) {
   const router = useRouter();
   const [unread, setUnread] = useState(0);
 
+  const refresh = useCallback(() => {
+    fetchInbox()
+      .then((items) => setUnread(unreadCount(items)))
+      .catch(() => undefined);
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      let live = true;
-      fetchInbox()
-        .then((items) => {
-          if (live) setUnread(unreadCount(items));
-        })
-        .catch(() => undefined);
-      return () => {
-        live = false;
-      };
-    }, []),
+      refresh();
+    }, [refresh]),
   );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refresh();
+    });
+    return () => sub.remove();
+  }, [refresh]);
 
   return (
     <Pressable
