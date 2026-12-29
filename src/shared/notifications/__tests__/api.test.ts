@@ -23,6 +23,18 @@ const payload = {
   device_id: 'dev-1',
   device_name: 'Pixel 8',
   app_version: '1.0.0',
+  app_build: '42',
+  push_status: 'granted' as const,
+  push_error: null,
+  role: 'driver' as const,
+};
+
+const presencePayload = {
+  ...payload,
+  token: null,
+  push_status: 'token_failed' as const,
+  push_error: 'No FCM in build',
+  role: 'parent' as const,
 };
 
 beforeEach(() => {
@@ -41,9 +53,7 @@ describe('registerDevice', () => {
   });
 
   it('falls back to the legacy staff endpoint on an older backend', async () => {
-    mockPost
-      .mockRejectedValueOnce({ status: 404 })
-      .mockResolvedValueOnce({});
+    mockPost.mockRejectedValueOnce({ status: 404 }).mockResolvedValueOnce({});
     await expect(registerDevice(payload, 'bus_attendant')).resolves.toBe(true);
     expect(mockPost).toHaveBeenLastCalledWith('/teacher/push-token', {
       token: payload.token,
@@ -59,6 +69,22 @@ describe('registerDevice', () => {
       '/parent/push-token',
       expect.objectContaining({ prefs: { notices: true, bus: false } }),
     );
+  });
+
+  it('presence (null token) registers on the primary endpoint only', async () => {
+    mockPost.mockResolvedValue({});
+    await expect(registerDevice(presencePayload, 'parent')).resolves.toBe(true);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith('/notifications/push-token', presencePayload);
+  });
+
+  it('presence never falls back to legacy token endpoints', async () => {
+    mockPost.mockRejectedValue({ status: 404 });
+    await expect(registerDevice(presencePayload, 'parent')).resolves.toBe(false);
+    const paths = mockPost.mock.calls.map((call) => call[0]);
+    expect(paths).not.toContain('/parent/push-token');
+    expect(paths).not.toContain('/teacher/push-token');
+    expect(paths[0]).toBe('/notifications/push-token');
   });
 
   it('does not fall back on auth/server errors; failure is quiet', async () => {
@@ -81,6 +107,19 @@ describe('unregisterDevice', () => {
       path: '/teacher/push-token',
       method: 'DELETE',
       body: { token: payload.token },
+    });
+  });
+});
+
+describe('unregisterDevice presence-only', () => {
+  it('DELETEs primary with null token, no legacy call', async () => {
+    mockRequest.mockResolvedValue({});
+    await unregisterDevice(presencePayload, 'parent');
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest).toHaveBeenCalledWith({
+      path: '/notifications/push-token',
+      method: 'DELETE',
+      body: presencePayload,
     });
   });
 });

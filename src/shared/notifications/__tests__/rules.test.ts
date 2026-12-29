@@ -1,6 +1,7 @@
 import {
   bindingNeedsReassign,
   buildDevicePayload,
+  buildPresencePayload,
   isExpoPushToken,
   isPushRole,
   legacyPushPath,
@@ -10,6 +11,7 @@ import {
   parseInbox,
   permissionFrom,
   PUSH_ROLES,
+  registrationStatusLine,
   serializeBinding,
   shouldFallbackToLegacy,
   unreadCount,
@@ -40,6 +42,10 @@ describe('shared push rules', () => {
       device_id: 'dev-1',
       device_name: 'Pixel 8',
       app_version: '1.0.0',
+      app_build: null,
+      push_status: 'granted',
+      push_error: null,
+      role: null,
     });
     expect(buildDevicePayload(TOKEN, 'ios', 'dev-1')).toMatchObject({
       device_name: null,
@@ -47,18 +53,15 @@ describe('shared push rules', () => {
     });
     expect(buildDevicePayload('not-a-token', 'android', 'dev-1')).toBeNull();
     expect(buildDevicePayload(TOKEN, 'web', 'dev-1')).toBeNull();
+    expect(buildDevicePayload(TOKEN, 'windows', 'dev-1')).toBeNull();
     expect(buildDevicePayload(TOKEN, 'ios', ' ')).toBeNull();
     expect(isExpoPushToken('ExpoPushToken[xyz]')).toBe(true);
     expect(isExpoPushToken('ExponentPushToken[]')).toBe(false);
   });
 
   it('permission: only a final no is denied', () => {
-    expect(permissionFrom({ granted: true, canAskAgain: true, status: 'granted' })).toBe(
-      'granted',
-    );
-    expect(permissionFrom({ granted: false, canAskAgain: false, status: 'denied' })).toBe(
-      'denied',
-    );
+    expect(permissionFrom({ granted: true, canAskAgain: true, status: 'granted' })).toBe('granted');
+    expect(permissionFrom({ granted: false, canAskAgain: false, status: 'denied' })).toBe('denied');
     expect(permissionFrom({ granted: false, canAskAgain: true, status: 'undetermined' })).toBe(
       'unknown',
     );
@@ -73,6 +76,71 @@ describe('shared push rules', () => {
     expect(legacyPushPath('parent')).toBe('/parent/push-token');
     expect(legacyPushPath('driver')).toBe('/teacher/push-token');
     expect(legacyPushPath('admin')).toBe('/teacher/push-token');
+  });
+
+  it('presence payload has null token with status/error/build/role', () => {
+    expect(
+      buildPresencePayload('android', 'dev-1', 'Pixel 8', '1.0.0', {
+        appBuild: '42',
+        pushStatus: 'token_failed',
+        pushError: 'No FCM in build',
+        role: 'bus_attendant',
+      }),
+    ).toEqual({
+      token: null,
+      platform: 'android',
+      device_id: 'dev-1',
+      device_name: 'Pixel 8',
+      app_version: '1.0.0',
+      app_build: '42',
+      push_status: 'token_failed',
+      push_error: 'No FCM in build',
+      role: 'bus_attendant',
+    });
+    // Presence works on web too (inbox device), token payloads do not.
+    expect(buildPresencePayload('web', 'dev-1', null, null)?.token).toBeNull();
+    expect(buildPresencePayload('android', ' ', null, null)).toBeNull();
+  });
+
+  it('status line: app connected with push on/off/unavailable + reason', () => {
+    expect(
+      registrationStatusLine({ presenceRegistered: true, registered: true, pushStatus: 'granted' })
+        .title,
+    ).toBe('App connected · Push on');
+    const denied = registrationStatusLine({
+      presenceRegistered: true,
+      registered: false,
+      pushStatus: 'denied',
+    });
+    expect(denied.title).toBe('App connected · Push off');
+    expect(denied.detail).toContain('phone settings');
+    const failed = registrationStatusLine({
+      presenceRegistered: true,
+      registered: false,
+      pushStatus: 'token_failed',
+    });
+    expect(failed.title).toBe('App connected · Push unavailable');
+    expect(failed.detail).toContain('Updates still show here');
+    const offline = registrationStatusLine({
+      presenceRegistered: false,
+      registered: false,
+      pushStatus: 'unavailable',
+    });
+    expect(offline.title).toBe('App not connected · Push unavailable');
+    expect(offline.detail).toContain('Retry');
+  });
+
+  it('presence-only binding (null token) round-trips for logout', () => {
+    const binding = {
+      userId: '7',
+      schoolId: '3',
+      role: 'parent' as const,
+      token: null,
+      deviceId: 'dev-1',
+      pushStatus: 'denied' as const,
+      pushError: 'Notifications are off',
+    };
+    expect(parseBinding(serializeBinding(binding))).toEqual(binding);
   });
 
   it('binding round-trips and detects login switch / other school', () => {

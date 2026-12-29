@@ -41,9 +41,9 @@ export interface NotificationsModule {
   requestPermissionsAsync(): Promise<PermissionResultLike>;
   getExpoPushTokenAsync(options: { projectId: string }): Promise<{ data: string }>;
   getLastNotificationResponse(): NotificationResponseLike | null | undefined;
-  addNotificationResponseReceivedListener(
-    listener: (response: NotificationResponseLike) => void,
-  ): { remove: () => void };
+  addNotificationResponseReceivedListener(listener: (response: NotificationResponseLike) => void): {
+    remove: () => void;
+  };
   addNotificationReceivedListener(
     listener: (notification: { request: { content: { data?: unknown } } }) => void,
   ): { remove: () => void };
@@ -124,4 +124,19 @@ export function deviceName(): string | null {
 export function appVersion(): string | null {
   const version = Constants.expoConfig?.version;
   return typeof version === 'string' && version ? version : null;
+}
+
+/** Native build number/version code from the Expo config, for presence rows. */
+export function appBuild(): string | null {
+  const native = (Constants as { nativeBuildVersion?: unknown }).nativeBuildVersion;
+  if (typeof native === 'string' && native) return native;
+  if (typeof native === 'number') return String(native);
+  const config = Constants.expoConfig as
+    { android?: { versionCode?: unknown }; ios?: { buildNumber?: unknown } } | null | undefined;
+  const value = Platform.OS === 'ios' ? config?.ios?.buildNumber : config?.android?.versionCode;
+  return typeof value === 'string' && value
+    ? value
+    : typeof value === 'number'
+      ? String(value)
+      : null;
 }

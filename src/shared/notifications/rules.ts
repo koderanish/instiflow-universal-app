@@ -2,9 +2,18 @@
  * Pure helpers for shared push registration + notification inbox.
  * Nothing here touches the phone or the network, so all of it is tested.
  *
- * Backend contract (Send Update push, live):
- * - POST   /api/notifications/push-token { token, platform, device_id, device_name, app_version }
- * - DELETE /api/notifications/push-token (same body)
+ * Backend contract (Send Update push + app presence, live):
+ * - POST   /api/notifications/push-token { token|null, platform, device_id,
+ *          device_name, app_version, app_build, push_status, push_error, role }
+ *          A missing/null token is a PRESENCE registration: this phone uses
+ *          the app and reads the inbox, even when push permission is denied
+ *          or no FCM/native token can be issued. Presence is registered
+ *          FIRST on every login/session restore/role switch, then push is
+ *          attempted and, on success, registered again with the token.
+ *          (Alias /devices/register may exist; the primary endpoint above
+ *          is what the app uses, tolerantly.)
+ * - DELETE /api/notifications/push-token (same body; token may be null to
+ *          deactivate a presence-only device on logout)
  * - GET    /api/notifications/inbox -> list (array or { items | rows | notifications | data })
  * - POST   /api/notifications/inbox/read { ids: [...] } or { all: true }
  * The client stays tolerant: if the endpoint is missing on an older
@@ -15,7 +24,21 @@
  */
 
 export type PushPermission = 'unknown' | 'granted' | 'denied' | 'unavailable';
-export type PushPlatform = 'ios' | 'android';
+export type PushPlatform = 'ios' | 'android' | 'web';
+
+/**
+ * Why push is (or is not) working on this phone, sent as `push_status`
+ * with every presence/token registration and shown in the inbox.
+ * - granted: token registered, push on
+ * - denied: user said no in phone settings
+ * - unknown: not asked / not attempted yet (first presence call)
+ * - unavailable: web, simulator, Expo Go, or no notifications module
+ * - token_failed: permission ok but no token (e.g. no FCM in the build)
+ * - setup: app build missing push setup (no EAS project id)
+ * - opted_out: teacher switched alerts off in the app
+ */
+export type PushStatus =
+  'granted' | 'denied' | 'unknown' | 'unavailable' | 'token_failed' | 'setup' | 'opted_out';
 
 /** Every experience that must register this phone for push. */
 export const PUSH_ROLES = [
@@ -49,23 +72,55 @@ export const isExpoPushToken = (value: unknown): value is string =>
   typeof value === 'string' && /^Expo(nent)?PushToken\[[^\]\s]+\]$/.test(value);
 
 export interface DevicePayload {
-  token: string;
+  /** Expo push token, or null for a presence-only (inbox device) registration. */
+  token: string | null;
   platform: PushPlatform;
   device_id: string;
   device_name: string | null;
   app_version: string | null;
+  app_build: string | null;
+  push_status: PushStatus;
+  push_error: string | null;
+  role: PushRole | null;
 }
 
-/** Body of POST/DELETE /notifications/push-token. Null when the server would reject it. */
+export interface DevicePayloadOptions {
+  appBuild?: string | null;
+  pushStatus?: PushStatus;
+  pushError?: string | null;
+  role?: PushRole | null;
+}
+
+/** Short, safe error text for push_error / local storage. Never a stack. */
+export function shortPushError(value: unknown): string | null {
+  const text =
+    typeof value === 'string'
+      ? value
+      : value instanceof Error
+        ? value.message
+        : value && typeof value === 'object' && 'message' in value
+          ? String((value as { message?: unknown }).message ?? '')
+          : '';
+  const clean = text.replace(/\s+/g, ' ').trim().slice(0, 160);
+  return clean ? clean : null;
+}
+
+/**
+ * Body of POST/DELETE /notifications/push-token. A null token builds a
+ * PRESENCE payload (app/inbox device, no push). Null return only when the
+ * server would reject it: bad non-null token, unknown platform, no device id.
+ */
 export function buildDevicePayload(
-  token: string,
+  token: string | null,
   platform: string,
   deviceId: string,
   deviceName?: string | null,
   appVersion?: string | null,
+  options: DevicePayloadOptions = {},
 ): DevicePayload | null {
-  if (!isExpoPushToken(token)) return null;
-  if (platform !== 'ios' && platform !== 'android') return null;
+  if (token !== null && !isExpoPushToken(token)) return null;
+  if (platform !== 'ios' && platform !== 'android' && platform !== 'web') return null;
+  if (token !== null && platform === 'web') return null;
   if (!deviceId.trim()) return null;
   return {
     token,
@@ -73,7 +128,22 @@ export function buildDevicePayload(
     device_id: deviceId,
     device_name: deviceName?.trim() ? deviceName.trim() : null,
     app_version: appVersion?.trim() ? appVersion.trim() : null,
+    app_build: options.appBuild?.trim() ? options.appBuild.trim() : null,
+    push_status: options.pushStatus ?? (token ? 'granted' : 'unknown'),
+    push_error: shortPushError(options.pushError ?? null),
+    role: options.role ?? null,
   };
+}
+
+/** Presence payload: same endpoint, token null, status/error explain push. */
+export function buildPresencePayload(
+  platform: string,
+  deviceId: string,
+  deviceName: string | null,
+  appVersion: string | null,
+  options: DevicePayloadOptions = {},
+): DevicePayload | null {
+  return buildDevicePayload(null, platform, deviceId, deviceName, appVersion, options);
 }
 
 /** Body of POST /notifications/inbox/read for one item; numeric ids stay numeric. */
@@ -99,8 +169,11 @@ export interface PushBinding {
   userId: string;
   schoolId: string | null;
   role: PushRole;
-  token: string;
+  /** Null when only presence (inbox device) is registered, no push token. */
+  token: string | null;
   deviceId: string;
+  pushStatus?: PushStatus;
+  pushError?: string | null;
 }
 
 export function parseBinding(raw: string | null | undefined): PushBinding | null {
@@ -111,17 +184,34 @@ export function parseBinding(raw: string | null | undefined): PushBinding | null
     const record = data as Record<string, unknown>;
     if (typeof record.userId !== 'string' || !record.userId) return null;
     if (!isPushRole(record.role)) return null;
-    if (!isExpoPushToken(record.token)) return null;
+    if (record.token !== null && record.token !== undefined && !isExpoPushToken(record.token)) {
+      return null;
+    }
     if (typeof record.deviceId !== 'string' || !record.deviceId) return null;
     const schoolId =
       typeof record.schoolId === 'string' && record.schoolId ? record.schoolId : null;
-    return {
+    const statuses: PushStatus[] = [
+      'granted',
+      'denied',
+      'unknown',
+      'unavailable',
+      'token_failed',
+      'setup',
+      'opted_out',
+    ];
+    const binding: PushBinding = {
       userId: record.userId,
       schoolId,
       role: record.role,
-      token: record.token,
+      token: isExpoPushToken(record.token) ? record.token : null,
       deviceId: record.deviceId,
     };
+    if (statuses.includes(record.pushStatus as PushStatus)) {
+      binding.pushStatus = record.pushStatus as PushStatus;
+    }
+    const pushError = shortPushError(record.pushError ?? null);
+    if (pushError) binding.pushError = pushError;
+    return binding;
   } catch {
     return null;
   }
@@ -142,6 +232,8 @@ export function bindingNeedsReassign(
 export const PUSH_STORAGE_KEYS = {
   deviceId: 'if.push.deviceId',
   binding: 'if.push.binding',
+  /** Last presence/push status+error, kept locally for the inbox line. */
+  status: 'if.push.status',
   askedPrefix: 'if.push.asked.',
 } as const;
 
@@ -152,7 +244,9 @@ export const teacherOptOutKey = (userId: string): string => `ift.push.off.${user
 
 /** Random-enough stable device id, generated once and kept in SecureStore. */
 export function newDeviceId(now: number, random: number): string {
-  const rand = Math.floor(Math.abs(random) * 0xffffffff).toString(16).padStart(8, '0');
+  const rand = Math.floor(Math.abs(random) * 0xffffffff)
+    .toString(16)
+    .padStart(8, '0');
   return `dev-${now.toString(36)}-${rand}`;
 }
 
@@ -243,3 +337,51 @@ export function markRead(items: readonly InboxItem[], id: string): InboxItem[] {
 
 export const markAllRead = (items: readonly InboxItem[]): InboxItem[] =>
   items.map((item) => ({ ...item, read: true }));
+
+export interface RegistrationStatus {
+  presenceRegistered: boolean;
+  /** True only when a push token is registered with the backend. */
+  registered: boolean;
+  pushStatus: PushStatus;
+  pushError?: string | null;
+}
+
+/**
+ * Plain-English registration line for the inbox/profile, every role:
+ * "App connected · Push on", "App connected · Push off", or
+ * "App connected · Push unavailable", with a short reason.
+ */
+export function registrationStatusLine(status: RegistrationStatus): {
+  title: string;
+  detail: string;
+} {
+  const app = status.presenceRegistered ? 'App connected' : 'App not connected';
+  if (status.registered && status.pushStatus === 'granted') {
+    return {
+      title: `${app} · Push on`,
+      detail: 'School updates will reach this phone.',
+    };
+  }
+  const reason =
+    status.pushStatus === 'denied'
+      ? 'Notifications are off for InstiFlow in phone settings.'
+      : status.pushStatus === 'opted_out'
+        ? 'Alerts are switched off in this app.'
+        : status.pushStatus === 'setup'
+          ? 'Push is not set up in this app build yet.'
+          : status.pushStatus === 'token_failed'
+            ? 'This phone could not get a push token. The app build may be missing push setup.'
+            : status.pushStatus === 'unavailable'
+              ? 'Push is not available on this device or app build.'
+              : 'Push is not on yet on this phone.';
+  const push =
+    status.pushStatus === 'denied' || status.pushStatus === 'opted_out'
+      ? 'Push off'
+      : status.pushStatus === 'unknown'
+        ? 'Push off'
+        : 'Push unavailable';
+  const detail = status.presenceRegistered
+    ? `${reason} Updates still show here in the app.`
+    : `Could not register this phone with the school. Check your internet and tap Retry. ${reason}`;
+  return { title: `${app} · ${push}`, detail };
+}

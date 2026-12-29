@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { registerDevice, unregisterDevice } from './api';
 import {
+  appBuild,
   appVersion,
   deviceName,
   easProjectId,
@@ -15,25 +16,37 @@ import {
   askedKey,
   bindingNeedsReassign,
   buildDevicePayload,
+  buildPresencePayload,
   isExpoPushToken,
   newDeviceId,
   parseBinding,
   permissionFrom,
   PUSH_STORAGE_KEYS,
   serializeBinding,
+  shortPushError,
   teacherOptOutKey,
+  type DevicePayload,
   type PushBinding,
   type PushPermission,
   type PushRole,
+  type PushStatus,
 } from './rules';
 
 /**
- * Shared push registration for Admin / Office / Teacher / Parent / Driver /
- * Bus Attendant / Support / Staff. Runs on login, session restore and role
- * switch (see use-push-wiring), refreshes the token every login, and is
- * bound to user + school + device. Permission denied / web / simulator /
- * Expo Go all land in a clear non-blocking state — nothing here throws and
- * nothing blocks sign-in.
+ * Shared app-presence + push registration for Admin / Office / Teacher /
+ * Parent / Driver / Bus Attendant / Support / Staff. Runs on every login,
+ * session restore and role switch (see use-push-wiring).
+ *
+ * Order matters (live bug: Send Update said "0 with app" for people using
+ * the app because push token registration failed with no FCM/native setup
+ * and presence was never registered):
+ *   1. FIRST register device presence/inbox device with the backend —
+ *      POST /notifications/push-token with token: null — even if push
+ *      permission is denied or no token can be issued.
+ *   2. Then attempt the push token. On success register again with the
+ *      token; on failure keep the presence row and update it with the
+ *      final push_status/push_error, also stored locally for the inbox.
+ * Nothing here throws and nothing blocks sign-in.
  */
 
 export type PushResult = 'ok' | 'denied' | 'unavailable' | 'setup' | 'failed' | 'opted-out';
@@ -70,7 +83,7 @@ async function storageSet(key: string, value: string): Promise<void> {
     try {
       window.localStorage.setItem(key, value);
     } catch {
-      // Push is native-only anyway; web state is best effort.
+      // Best effort.
     }
     return;
   }
@@ -144,31 +157,98 @@ const readPermission = async (): Promise<{
   return { permission: permissionFrom(result), canAskAgain: result.canAskAgain };
 };
 
-type TokenOutcome = { token: string } | { problem: 'setup' | 'failed' };
+type TokenOutcome =
+  { token: string } | { problem: 'setup' | 'failed'; pushStatus: PushStatus; pushError: string };
 
 async function fetchToken(): Promise<TokenOutcome> {
   const projectId = easProjectId();
-  if (!projectId) return { problem: 'setup' };
+  if (!projectId) {
+    return {
+      problem: 'setup',
+      pushStatus: 'setup',
+      pushError: 'Push is not set up in this app build yet.',
+    };
+  }
   try {
     const { data } = await notifications().getExpoPushTokenAsync({ projectId });
-    return isExpoPushToken(data) ? { token: data } : { problem: 'failed' };
-  } catch {
+    return isExpoPushToken(data)
+      ? { token: data }
+      : {
+          problem: 'failed',
+          pushStatus: 'token_failed',
+          pushError: 'This phone returned an invalid push token.',
+        };
+  } catch (error) {
     // Most common cause on Android: no FCM/google-services setup in the
-    // build yet. Surfaced as a clear failed state, never a crash.
-    return { problem: 'failed' };
+    // build yet. Presence stays registered; this is only the push reason.
+    return {
+      problem: 'failed',
+      pushStatus: 'token_failed',
+      pushError:
+        shortPushError(error) ??
+        'This phone could not get a push token. The app build may be missing push setup.',
+    };
   }
 }
 
-const payloadFor = (token: string, id: string) =>
-  buildDevicePayload(token, Platform.OS, id, deviceName(), appVersion());
+const presencePayloadFor = (
+  id: string,
+  role: PushRole,
+  pushStatus: PushStatus,
+  pushError: string | null,
+): DevicePayload | null =>
+  buildPresencePayload(Platform.OS, id, deviceName(), appVersion(), {
+    appBuild: appBuild(),
+    pushStatus,
+    pushError,
+    role,
+  });
+
+const tokenPayloadFor = (token: string, id: string, role: PushRole): DevicePayload | null =>
+  buildDevicePayload(token, Platform.OS, id, deviceName(), appVersion(), {
+    appBuild: appBuild(),
+    pushStatus: 'granted',
+    pushError: null,
+    role,
+  });
+
+const payloadForBinding = (binding: PushBinding): DevicePayload | null =>
+  buildDevicePayload(binding.token, Platform.OS, binding.deviceId, deviceName(), appVersion(), {
+    appBuild: appBuild(),
+    pushStatus: binding.pushStatus ?? (binding.token ? 'granted' : 'unknown'),
+    pushError: binding.pushError ?? null,
+    role: binding.role,
+  });
+
+async function saveLocalStatus(
+  identity: PushIdentity,
+  id: string,
+  token: string | null,
+  pushStatus: PushStatus,
+  pushError: string | null,
+): Promise<void> {
+  const binding: PushBinding = {
+    userId: identity.userId,
+    schoolId: identity.schoolId,
+    role: identity.role,
+    token,
+    deviceId: id,
+    pushStatus,
+    pushError,
+  };
+  await storageSet(PUSH_STORAGE_KEYS.binding, serializeBinding(binding));
+  await storageSet(
+    PUSH_STORAGE_KEYS.status,
+    JSON.stringify({ pushStatus, pushError, ownerKey: ownerKeyOf(identity) }),
+  );
+}
 
 let inFlight: { key: string; promise: Promise<PushResult> } | null = null;
 
 /**
- * Registers (or refreshes) this phone for the signed-in identity.
+ * Registers presence first, then push, for the signed-in identity.
  * `ask` shows the system permission prompt only when we have never asked
- * this user on this phone, unless `forceAsk` (the user just tapped
- * "Turn on notifications"). Denied is a final, quiet state.
+ * this user on this phone, unless `forceAsk` (Retry / "Turn on").
  */
 export function registerPushForSession(
   identity: PushIdentity,
@@ -189,23 +269,85 @@ async function register(
 ): Promise<PushResult> {
   const store = useSharedPushStore.getState();
   const ownerKey = ownerKeyOf(identity);
-  if (!pushSupported()) {
-    store.set({
-      permission: 'unavailable',
-      registered: false,
-      busy: false,
-      error: null,
-      ownerKey,
-    });
-    return 'unavailable';
-  }
-  // Teacher switched alerts off on this phone (Me tab): respect it.
-  if (identity.role === 'teacher' && (await storageGet(teacherOptOutKey(identity.userId))) === '1') {
-    store.set({ registered: false, busy: false, error: null, ownerKey });
-    return 'opted-out';
-  }
   store.set({ busy: true, error: null, ownerKey });
+  let presenceRegistered = false;
+  let id = '';
+  // Final push outcome; presence is updated with it when push cannot register.
+  const finishWithoutPush = async (
+    result: PushResult,
+    permission: PushPermission,
+    pushStatus: PushStatus,
+    pushError: string,
+  ): Promise<PushResult> => {
+    // Keep presence, now with the real reason push is off/unavailable.
+    const update = presencePayloadFor(id, identity.role, pushStatus, pushError);
+    if (update && (await registerDevice(update, identity.role).catch(() => false))) {
+      presenceRegistered = true;
+    }
+    await saveLocalStatus(identity, id, null, pushStatus, pushError);
+    useSharedPushStore.getState().set({
+      permission,
+      presenceRegistered,
+      registered: false,
+      pushStatus,
+      pushError,
+      error: result === 'setup' ? 'setup' : result === 'failed' ? 'failed' : null,
+    });
+    return result;
+  };
+
   try {
+    id = await deviceId();
+
+    // Login switch / other school on this phone: drop the old binding
+    // first so the previous account stops counting this phone, then the
+    // presence registration below reassigns the same device_id.
+    const saved = parseBinding(await storageGet(PUSH_STORAGE_KEYS.binding));
+    if (saved && bindingNeedsReassign(saved, identity)) {
+      const old = payloadForBinding(saved);
+      if (old) await unregisterDevice(old, saved.role).catch(() => undefined);
+    }
+
+    // 1) PRESENCE FIRST — before permission, before any token attempt.
+    const supported = pushSupported();
+    const firstPresence = presencePayloadFor(
+      id,
+      identity.role,
+      supported ? 'unknown' : 'unavailable',
+      supported ? null : 'Push is not available on this device or app build.',
+    );
+    if (firstPresence) {
+      presenceRegistered = await registerDevice(firstPresence, identity.role).catch(() => false);
+    }
+    useSharedPushStore.getState().set({
+      presenceRegistered,
+      pushStatus: supported ? 'unknown' : 'unavailable',
+      pushError: supported ? null : 'Push is not available on this device or app build.',
+    });
+
+    // 2) Then attempt push. Every failure path keeps the presence row.
+    if (!supported) {
+      return await finishWithoutPush(
+        'unavailable',
+        'unavailable',
+        'unavailable',
+        'Push is not available on this device or app build.',
+      );
+    }
+    // Teacher switched alerts off on this phone (Me tab): respect it for
+    // push, but the app/inbox presence above still counts.
+    if (
+      identity.role === 'teacher' &&
+      (await storageGet(teacherOptOutKey(identity.userId))) === '1'
+    ) {
+      return await finishWithoutPush(
+        'opted-out',
+        'unknown',
+        'opted_out',
+        'Alerts are switched off in this app.',
+      );
+    }
+
     await ensureAndroidChannel();
     const current = await readPermission();
     let permission = current.permission;
@@ -217,81 +359,115 @@ async function register(
       }
     }
     if (permission !== 'granted') {
-      useSharedPushStore.getState().set({ permission, registered: false });
-      return permission === 'denied' ? 'denied' : 'ok';
+      return await finishWithoutPush(
+        permission === 'denied' ? 'denied' : 'ok',
+        permission,
+        permission === 'denied' ? 'denied' : 'unknown',
+        permission === 'denied'
+          ? 'Notifications are off for InstiFlow in phone settings.'
+          : 'Push permission has not been given yet.',
+      );
     }
     useSharedPushStore.getState().set({ permission: 'granted' });
 
     const outcome = await fetchToken();
     if ('problem' in outcome) {
-      useSharedPushStore.getState().set({ error: outcome.problem, registered: false });
-      return outcome.problem;
+      return await finishWithoutPush(
+        outcome.problem,
+        'granted',
+        outcome.pushStatus,
+        outcome.pushError,
+      );
     }
+
+    // 3) Token in hand: register again with the token.
     const { token } = outcome;
-    const id = await deviceId();
-
-    // Login switch / other school on this phone: drop the old binding
-    // first so the previous account stops receiving this phone's pushes,
-    // then register the new one (server also reassigns by device_id).
-    const saved = parseBinding(await storageGet(PUSH_STORAGE_KEYS.binding));
-    if (saved && bindingNeedsReassign(saved, identity)) {
-      const old = payloadFor(saved.token, saved.deviceId);
-      if (old) await unregisterDevice(old, saved.role).catch(() => undefined);
-    }
-
-    const payload = payloadFor(token, id);
+    const payload = tokenPayloadFor(token, id, identity.role);
     const registered = payload ? await registerDevice(payload, identity.role) : false;
     if (registered) {
-      const binding: PushBinding = {
-        userId: identity.userId,
-        schoolId: identity.schoolId,
-        role: identity.role,
-        token,
-        deviceId: id,
-      };
-      await storageSet(PUSH_STORAGE_KEYS.binding, serializeBinding(binding));
+      presenceRegistered = true;
+      await saveLocalStatus(identity, id, token, 'granted', null);
+    } else {
+      // Token exists but the backend call failed; keep presence + reason.
+      await saveLocalStatus(
+        identity,
+        id,
+        null,
+        'token_failed',
+        'Could not register push with the school. Check your internet and tap Retry.',
+      );
     }
-    useSharedPushStore
-      .getState()
-      .set({ registered, error: registered ? null : 'failed' });
+    useSharedPushStore.getState().set({
+      presenceRegistered,
+      registered,
+      pushStatus: registered ? 'granted' : 'token_failed',
+      pushError: registered
+        ? null
+        : 'Could not register push with the school. Check your internet and tap Retry.',
+      error: registered ? null : 'failed',
+    });
     return registered ? 'ok' : 'failed';
-  } catch {
-    useSharedPushStore.getState().set({ error: 'failed', registered: false });
+  } catch (error) {
+    const pushError = shortPushError(error) ?? 'Could not register this phone. Tap Retry.';
+    if (id)
+      await saveLocalStatus(identity, id, null, 'token_failed', pushError).catch(() => undefined);
+    useSharedPushStore.getState().set({
+      presenceRegistered,
+      registered: false,
+      pushStatus: 'token_failed',
+      pushError,
+      error: 'failed',
+    });
     return 'failed';
   } finally {
     useSharedPushStore.getState().set({ busy: false });
   }
 }
 
-/** "Turn on notifications" button: always asks (when the phone still allows asking). */
-export const enablePush = (identity: PushIdentity): Promise<PushResult> =>
+/** Retry button: re-runs presence first, then push (asks again if allowed). */
+export const retryRegistration = (identity: PushIdentity): Promise<PushResult> =>
   registerPushForSession(identity, { ask: true, forceAsk: true });
 
+/** "Turn on notifications" button: same presence+push retry. */
+export const enablePush = retryRegistration;
+
 /**
- * On sign out (every role): tells the server to stop sending to this phone
- * for the account that is leaving. Best effort, bounded wait, and it must
- * run BEFORE the session is cleared (the call needs the access token).
- * The device id is kept so the next login reassigns the same phone.
+ * On sign out (every role): deactivates this phone's presence/push for the
+ * account that is leaving — including presence-only rows with no token.
+ * Best effort, bounded wait, and it must run BEFORE the session is cleared
+ * (the call needs the access token). The device id is kept so the next
+ * login reassigns the same phone.
  */
 export async function unregisterSharedPush(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = async () => {
     const saved = parseBinding(await storageGet(PUSH_STORAGE_KEYS.binding));
     if (saved) {
-      const payload = payloadFor(saved.token, saved.deviceId);
+      const payload = payloadForBinding(saved);
       if (payload) await unregisterDevice(payload, saved.role);
       return;
     }
-    // No saved binding (registered by an older build): fetch the token and
-    // remove it under every shape the server might hold.
-    if (!pushSupported()) return;
-    const { permission } = await readPermission();
-    if (permission !== 'granted') return;
-    const fetched = await fetchToken();
-    if ('token' in fetched) {
-      const payload = payloadFor(fetched.token, await deviceId());
-      if (payload) await unregisterDevice(payload, 'staff');
+    // No saved binding (older build): still deactivate presence by
+    // device_id, with the token too if one can be fetched quietly.
+    const id = await deviceId();
+    let token: string | null = null;
+    if (pushSupported()) {
+      try {
+        const { permission } = await readPermission();
+        if (permission === 'granted') {
+          const fetched = await fetchToken();
+          if ('token' in fetched) token = fetched.token;
+        }
+      } catch {
+        token = null;
+      }
     }
+    const payload = buildDevicePayload(token, Platform.OS, id, deviceName(), appVersion(), {
+      appBuild: appBuild(),
+      pushStatus: token ? 'granted' : 'unknown',
+      role: 'staff',
+    });
+    if (payload) await unregisterDevice(payload, 'staff');
   };
   try {
     await Promise.race([
@@ -305,6 +481,7 @@ export async function unregisterSharedPush(): Promise<void> {
   } finally {
     if (timer) clearTimeout(timer);
     await storageDelete(PUSH_STORAGE_KEYS.binding);
+    await storageDelete(PUSH_STORAGE_KEYS.status);
     useSharedPushStore.getState().reset();
   }
 }

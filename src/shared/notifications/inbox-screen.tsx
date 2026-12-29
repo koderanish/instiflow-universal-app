@@ -13,25 +13,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getAvailableRoles } from '@shared/auth/roles';
-import { useAuthStore } from '@shared/stores/auth-store';
-
 import { fetchInbox, markInboxAllRead, markInboxRead } from './api';
-import { useSharedPushStore } from './push-store';
-import {
-  markAllRead,
-  markRead,
-  unreadCount,
-  type InboxItem,
-  type PushRole,
-} from './rules';
-import { enablePush } from './service';
+import { RegistrationStatusCard } from './registration-status-card';
+import { markAllRead, markRead, unreadCount, type InboxItem } from './rules';
 
 /**
  * Shared notification inbox for every role: Send Update notices and other
- * school updates, newest first, tap to read. Also shows the push state for
- * this phone in plain words (on / off / denied / not available here) with
- * a Turn on button — clear, and never blocking the rest of the app.
+ * school updates, newest first, tap to read. Also shows registration
+ * state for this phone ("App connected · Push on/off/unavailable" +
+ * reason) with a Retry button that re-runs presence+push registration —
+ * clear, and never blocking the rest of the app.
  * Plain state instead of react-query: this screen sits at the root, outside
  * each role's query provider.
  */
@@ -53,13 +44,6 @@ export function NotificationsInboxScreen() {
   const router = useRouter();
   const dark = useColorScheme() === 'dark';
   const colors = palette(dark);
-  const user = useAuthStore((state) => state.user);
-  const activeRole = useAuthStore((state) => state.activeRole);
-  const permission = useSharedPushStore((state) => state.permission);
-  const registered = useSharedPushStore((state) => state.registered);
-  const busy = useSharedPushStore((state) => state.busy);
-  const pushError = useSharedPushStore((state) => state.error);
-
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -97,36 +81,6 @@ export function NotificationsInboxScreen() {
     void markInboxAllRead();
   };
 
-  const identity = (): { userId: string; schoolId: string | null; role: PushRole } | null => {
-    if (!user) return null;
-    const role = (activeRole ?? getAvailableRoles(user)[0] ?? null) as PushRole | null;
-    if (!role) return null;
-    return {
-      userId: String(user.id),
-      schoolId:
-        user.institution_id !== null && user.institution_id !== undefined
-          ? String(user.institution_id)
-          : user.institution
-            ? String(user.institution.id)
-            : null,
-      role,
-    };
-  };
-
-  const pushLine =
-    permission === 'unavailable'
-      ? 'Alerts are not available on this device. Updates still show here.'
-      : permission === 'denied'
-        ? 'Notifications are off for InstiFlow in phone settings. Updates still show here.'
-        : pushError === 'setup'
-          ? 'Alerts are not set up in this app build yet. Updates still show here.'
-          : registered
-            ? 'Alerts are on for this phone.'
-            : permission === 'granted'
-              ? 'Alerts are allowed, but this phone could not register yet. Pull to retry.'
-              : 'Turn on alerts so school updates reach this phone.';
-  const canTurnOn = permission === 'unknown' || (permission === 'granted' && !registered);
-
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
       <View style={styles.header}>
@@ -145,7 +99,11 @@ export function NotificationsInboxScreen() {
           </Text>
         </View>
         {unread > 0 ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Mark all read" onPress={onMarkAll}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mark all read"
+            onPress={onMarkAll}
+          >
             <Text style={[styles.markAll, { color: colors.muted }]}>Mark all read</Text>
           </Pressable>
         ) : null}
@@ -163,30 +121,7 @@ export function NotificationsInboxScreen() {
           />
         }
       >
-        <View style={[styles.pushCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Ionicons
-            name={registered ? 'notifications' : 'notifications-off-outline'}
-            size={20}
-            color={colors.muted}
-          />
-          <Text style={[styles.pushText, { color: colors.muted }]}>{pushLine}</Text>
-          {canTurnOn ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Turn on notifications"
-              disabled={busy}
-              onPress={() => {
-                const id = identity();
-                if (id) void enablePush(id);
-              }}
-              style={[styles.turnOn, { borderColor: colors.border }]}
-            >
-              <Text style={[styles.turnOnText, { color: colors.text }]}>
-                {busy ? 'Turning on…' : 'Turn on'}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <RegistrationStatusCard />
 
         {loading ? (
           <View style={styles.center}>
@@ -237,9 +172,7 @@ export function NotificationsInboxScreen() {
                   >
                     {item.title}
                   </Text>
-                  {when ? (
-                    <Text style={[styles.when, { color: colors.muted }]}>{when}</Text>
-                  ) : null}
+                  {when ? <Text style={[styles.when, { color: colors.muted }]}>{when}</Text> : null}
                 </View>
                 {item.body ? (
                   <Text
@@ -284,17 +217,6 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13 },
   markAll: { fontSize: 13, fontWeight: '600' },
   body: { paddingHorizontal: 20, paddingBottom: 32, gap: 10 },
-  pushCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-  },
-  pushText: { flex: 1, fontSize: 13, lineHeight: 18 },
-  turnOn: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
-  turnOnText: { fontSize: 13, fontWeight: '600' },
   center: { alignItems: 'center', gap: 8, paddingVertical: 48 },
   emptyTitle: { fontSize: 16, fontWeight: '600' },
   item: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 6 },

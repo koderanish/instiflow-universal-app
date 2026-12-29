@@ -11,6 +11,7 @@ import { ATTENDANT_BUILD, DRIVER_BUILD, SUPPORT_BUILD } from '@staff/lib/build';
 import { isBusAttendant, isDriver, isSupportStaff, roleLabel } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
+import { RegistrationStatusCard } from '@shared/notifications/registration-status-card';
 import { fonts, useTheme } from '@staff/theme';
 import { usePrefsStore } from '@teacher/stores/prefs-store';
 import type { ThemeMode } from '@teacher/lib/prefs';
@@ -248,6 +249,9 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
+      <View style={{ marginTop: 8 }}>
+        <RegistrationStatusCard />
+      </View>
       <Card style={{ gap: 10, marginTop: 8 }}>
         <AppText variant="label">Appearance</AppText>
         <SegmentedControl<ThemeMode>

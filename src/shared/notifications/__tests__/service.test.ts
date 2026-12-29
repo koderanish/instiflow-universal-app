@@ -1,6 +1,6 @@
 /* eslint-disable import/first */
-const mockRegisterDevice = jest.fn(async () => true);
-const mockUnregisterDevice = jest.fn(async () => undefined);
+const mockRegisterDevice = jest.fn(async (..._args: unknown[]) => true);
+const mockUnregisterDevice = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('../api', () => ({
   registerDevice: (...args: unknown[]) => mockRegisterDevice(...(args as [])),
   unregisterDevice: (...args: unknown[]) => mockUnregisterDevice(...(args as [])),
@@ -20,24 +20,26 @@ jest.mock('expo-secure-store', () => ({
 let mockPermission = { granted: true, canAskAgain: true, status: 'granted' };
 let mockSupported = true;
 const mockRequestPermissions = jest.fn(async () => mockPermission);
+const mockGetToken = jest.fn(async () => ({ data: 'ExponentPushToken[abc123]' }));
 jest.mock('../native', () => ({
   pushSupported: () => mockSupported,
   easProjectId: () => 'project-123',
   deviceName: () => 'Pixel 8',
   appVersion: () => '1.0.0',
+  appBuild: () => '42',
   loadNotifications: () => ({
     setNotificationHandler: jest.fn(),
     setNotificationChannelAsync: jest.fn(async () => undefined),
     getPermissionsAsync: jest.fn(async () => mockPermission),
     requestPermissionsAsync: mockRequestPermissions,
-    getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[abc123]' })),
+    getExpoPushTokenAsync: mockGetToken,
     AndroidImportance: { MAX: 5 },
     DEFAULT_ACTION_IDENTIFIER: 'default',
   }),
 }));
 
 import { useSharedPushStore } from '../push-store';
-import { registerPushForSession, unregisterSharedPush } from '../service';
+import { registerPushForSession, retryRegistration, unregisterSharedPush } from '../service';
 
 const driver = { userId: '7', schoolId: '3', role: 'driver' as const };
 
@@ -49,24 +51,82 @@ beforeEach(() => {
   mockRegisterDevice.mockResolvedValue(true);
   mockUnregisterDevice.mockClear();
   mockRequestPermissions.mockClear();
+  mockGetToken.mockClear();
+  mockGetToken.mockResolvedValue({ data: 'ExponentPushToken[abc123]' });
   useSharedPushStore.getState().reset();
 });
 
 describe('registerPushForSession', () => {
-  it('registers admin/driver/etc with token+platform+device_id and saves binding', async () => {
+  it('registers PRESENCE FIRST (null token), then again with the token', async () => {
     const result = await registerPushForSession(driver, { ask: true });
     expect(result).toBe('ok');
-    expect(mockRegisterDevice).toHaveBeenCalledTimes(1);
-    const [payload, role] = mockRegisterDevice.mock.calls[0] as unknown as [
-      { token: string; platform: string; device_id: string; device_name: string; app_version: string },
+    expect(mockRegisterDevice).toHaveBeenCalledTimes(2);
+    const [presence, presenceRole] = mockRegisterDevice.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      string,
+    ];
+    expect(presence).toMatchObject({
+      token: null,
+      push_status: 'unknown',
+      device_name: 'Pixel 8',
+      app_version: '1.0.0',
+      app_build: '42',
+      role: 'driver',
+    });
+    expect(presence.device_id).toBeTruthy();
+    expect(presenceRole).toBe('driver');
+    // Presence went out before any token attempt.
+    expect(mockRegisterDevice.mock.invocationCallOrder[0]).toBeLessThan(
+      mockGetToken.mock.invocationCallOrder[0] as number,
+    );
+    const [payload, role] = mockRegisterDevice.mock.calls[1] as unknown as [
+      { token: string; platform: string; device_id: string; push_status: string },
       string,
     ];
     expect(payload.token).toBe('ExponentPushToken[abc123]');
-    expect(payload.device_id).toBeTruthy();
-    expect(payload).toMatchObject({ device_name: 'Pixel 8', app_version: '1.0.0' });
+    expect(payload.device_id).toBe(presence.device_id);
+    expect(payload.push_status).toBe('granted');
     expect(role).toBe('driver');
-    expect(useSharedPushStore.getState().registered).toBe(true);
+    expect(useSharedPushStore.getState()).toMatchObject({
+      registered: true,
+      presenceRegistered: true,
+      pushStatus: 'granted',
+    });
     expect(mockStorage.get('if.push.binding')).toContain('"userId":"7"');
+  });
+
+  it('token failure (no FCM) still keeps presence + stores status/error', async () => {
+    mockGetToken.mockRejectedValue(new Error('No FCM token available'));
+    const result = await registerPushForSession(driver, { ask: true });
+    expect(result).toBe('failed');
+    // Presence first, then presence update with the failure reason.
+    expect(mockRegisterDevice).toHaveBeenCalledTimes(2);
+    expect(mockRegisterDevice.mock.calls[0]?.[0]).toMatchObject({ token: null });
+    expect(mockRegisterDevice.mock.calls[1]?.[0]).toMatchObject({
+      token: null,
+      push_status: 'token_failed',
+      push_error: 'No FCM token available',
+    });
+    expect(useSharedPushStore.getState()).toMatchObject({
+      registered: false,
+      presenceRegistered: true,
+      pushStatus: 'token_failed',
+      pushError: 'No FCM token available',
+    });
+    expect(mockStorage.get('if.push.status')).toContain('token_failed');
+    expect(mockStorage.get('if.push.binding')).toContain('"token":null');
+
+    // Retry re-runs presence+push and can now succeed.
+    mockRegisterDevice.mockClear();
+    mockGetToken.mockResolvedValue({ data: 'ExponentPushToken[abc123]' });
+    await expect(retryRegistration(driver)).resolves.toBe('ok');
+    expect(mockRegisterDevice.mock.calls[0]?.[0]).toMatchObject({ token: null });
+    expect(useSharedPushStore.getState()).toMatchObject({
+      registered: true,
+      presenceRegistered: true,
+      pushStatus: 'granted',
+      pushError: null,
+    });
   });
 
   it('asks permission once per user, then denied is a quiet state', async () => {
@@ -79,8 +139,16 @@ describe('registerPushForSession', () => {
     const first = await registerPushForSession(driver, { ask: true });
     expect(first).toBe('denied');
     expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
-    expect(useSharedPushStore.getState().permission).toBe('denied');
-    expect(mockRegisterDevice).not.toHaveBeenCalled();
+    expect(useSharedPushStore.getState()).toMatchObject({
+      permission: 'denied',
+      presenceRegistered: true,
+      registered: false,
+      pushStatus: 'denied',
+    });
+    // Presence registered even though permission was denied.
+    expect(mockRegisterDevice).toHaveBeenCalled();
+    expect(mockRegisterDevice.mock.calls[0]?.[0]).toMatchObject({ token: null });
+    expect(mockGetToken).not.toHaveBeenCalled();
 
     // Next login: no nagging prompt again.
     mockPermission = { granted: false, canAskAgain: true, status: 'undetermined' };
@@ -88,11 +156,20 @@ describe('registerPushForSession', () => {
     expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
   });
 
-  it('web/simulator/Expo Go is unavailable, never throws', async () => {
+  it('web/simulator/Expo Go: push unavailable but presence still registers', async () => {
     mockSupported = false;
     await expect(registerPushForSession(driver, { ask: true })).resolves.toBe('unavailable');
-    expect(useSharedPushStore.getState().permission).toBe('unavailable');
-    expect(mockRegisterDevice).not.toHaveBeenCalled();
+    expect(useSharedPushStore.getState()).toMatchObject({
+      permission: 'unavailable',
+      presenceRegistered: true,
+      registered: false,
+      pushStatus: 'unavailable',
+    });
+    expect(mockRegisterDevice.mock.calls[0]?.[0]).toMatchObject({
+      token: null,
+      push_status: 'unavailable',
+    });
+    expect(mockGetToken).not.toHaveBeenCalled();
   });
 
   it('login switch removes the old binding before registering the new user', async () => {
@@ -104,18 +181,26 @@ describe('registerPushForSession', () => {
       expect.objectContaining({ token: 'ExponentPushToken[abc123]', device_name: 'Pixel 8' }),
       'driver',
     );
-    expect(mockRegisterDevice).toHaveBeenCalledTimes(1);
+    // Presence first for the new user, then token registration.
+    expect(mockRegisterDevice).toHaveBeenCalledTimes(2);
+    expect(mockRegisterDevice.mock.calls[0]?.[0]).toMatchObject({ token: null, role: 'parent' });
     expect(mockStorage.get('if.push.binding')).toContain('"userId":"9"');
   });
 
-  it('teacher opt-out is respected', async () => {
+  it('teacher opt-out stops push but presence still registers', async () => {
     mockStorage.set('ift.push.off.7', '1');
     const result = await registerPushForSession(
       { userId: '7', schoolId: '3', role: 'teacher' },
       { ask: true },
     );
     expect(result).toBe('opted-out');
-    expect(mockRegisterDevice).not.toHaveBeenCalled();
+    expect(mockRegisterDevice.mock.calls[0]?.[0]).toMatchObject({ token: null });
+    expect(useSharedPushStore.getState()).toMatchObject({
+      presenceRegistered: true,
+      registered: false,
+      pushStatus: 'opted_out',
+    });
+    expect(mockGetToken).not.toHaveBeenCalled();
   });
 });
 
@@ -136,5 +221,19 @@ describe('unregisterSharedPush (logout, every role)', () => {
     expect(mockStorage.get('if.push.binding')).toBeUndefined();
     expect(mockStorage.get('if.push.deviceId')).toBe(deviceId);
     expect(useSharedPushStore.getState().registered).toBe(false);
+  });
+
+  it('logout deactivates a presence-only device (null token)', async () => {
+    mockGetToken.mockRejectedValue(new Error('No FCM token available'));
+    await registerPushForSession(driver, { ask: true });
+    mockUnregisterDevice.mockClear();
+    await unregisterSharedPush();
+    expect(mockUnregisterDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ token: null, push_status: 'token_failed' }),
+      'driver',
+    );
+    expect(mockStorage.get('if.push.binding')).toBeUndefined();
+    expect(mockStorage.get('if.push.status')).toBeUndefined();
+    expect(useSharedPushStore.getState().presenceRegistered).toBe(false);
   });
 });
