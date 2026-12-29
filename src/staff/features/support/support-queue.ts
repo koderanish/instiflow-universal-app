@@ -302,8 +302,8 @@ export const useSupportQueueStore = create<SupportQueueState>((set, get) => ({
             await submit(item);
           } else {
             await roleDashboardsApi.updateTaskStatus(item.dutyId, item.status, {
-              note: item.note,
-              clientId: item.clientId,
+              reason: item.note,
+              clientMutationId: item.clientId,
             });
           }
           synced += 1;

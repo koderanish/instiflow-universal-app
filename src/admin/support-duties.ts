@@ -80,6 +80,9 @@ function wordsOf(row: AdminRecord): string[] {
 }
 
 function isSupportRow(row: AdminRecord): boolean {
+  // Candidates endpoint rows are already backend-filtered eligible
+  // support staff; a support login counts even with designation Other.
+  if (row.has_support_login === true) return true;
   const words = wordsOf(row);
   const designation = (pickText(row, ['designation']) ?? '').toLowerCase();
   // A bus attendant / driver / teacher is never support, whatever else the
@@ -111,22 +114,28 @@ export function supportStaffOptions(rows: readonly AdminRecord[]): SupportStaffO
   const options: SupportStaffOption[] = [];
   for (const row of rows) {
     const id = pickText(row, ['id', 'employee_id']);
-    const name = pickText(row, ['full_name', 'name']);
+    const name = pickText(row, ['full_name', 'name', 'employee_name']);
     if (!id || !name || seen.has(id)) continue;
     if (!isActiveRow(row) || !isSupportRow(row)) continue;
     seen.add(id);
-    const rawDesignation = pickText(row, ['designation']) ?? '';
+    const rawDesignation = pickText(row, ['designation', 'employee_designation']) ?? '';
     const designation =
       (SUPPORT_STAFF_DESIGNATIONS as readonly string[]).find(
         (entry) => entry.toLowerCase() === rawDesignation.toLowerCase(),
       ) ??
       (rawDesignation.toLowerCase() === 'mali' ? 'Gardener' : rawDesignation || 'Support Staff');
-    options.push({ value: id, label: `${name} · ${designation}`, name, designation });
+    const noLogin = row.has_login === false && row.has_support_login !== true;
+    options.push({
+      value: id,
+      label: `${name} · ${designation}${noLogin ? ' · No app login yet' : ''}`,
+      name,
+      designation,
+    });
   }
   return options.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export type DutyPriority = 'low' | 'normal' | 'high';
+export type DutyPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 export interface AssignDutyForm {
   title: string;
@@ -160,7 +169,10 @@ export function isValidDutyTime(value: string): boolean {
  * Body for POST /duties/tasks (admin assigns one duty to one person).
  * Throws a short English message the form can show as-is.
  */
-export function buildAssignDutyBody(form: AssignDutyForm): Record<string, unknown> {
+export function buildAssignDutyBody(
+  form: AssignDutyForm,
+  clientMutationId?: string,
+): Record<string, unknown> {
   const title = form.title.trim();
   if (!title) throw new Error('Duty name is required. Example: Clean Class 5 corridor.');
   if (!form.staffId) throw new Error('Pick the staff member from the list.');
@@ -171,9 +183,10 @@ export function buildAssignDutyBody(form: AssignDutyForm): Record<string, unknow
   const body: Record<string, unknown> = {
     title,
     employee_id: /^\d+$/.test(form.staffId) ? Number(form.staffId) : form.staffId,
-    duty_date: date,
+    task_date: date,
     priority: form.priority,
     photo_required: form.photoRequired,
+    ...(clientMutationId ? { client_mutation_id: clientMutationId } : {}),
   };
   if (form.location.trim()) body.location = form.location.trim();
   if (time) body.start_time = time;
@@ -190,6 +203,7 @@ export function dutyStatusLabel(value: unknown): string {
     case 'accepted':
       return 'Doing now';
     case 'blocked':
+    case 'problem_reported':
     case 'stuck':
     case 'on_hold':
       return 'Problem';
@@ -205,7 +219,7 @@ export function dutyStatusLabel(value: unknown): string {
 }
 
 function dutyDateOf(row: AdminRecord): string | null {
-  const raw = pickText(row, ['duty_date', 'date', 'due_date', 'scheduled_date']);
+  const raw = pickText(row, ['task_date', 'duty_date', 'date', 'due_date', 'scheduled_date']);
   if (!raw) return null;
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
   return match ? match[1]! : null;

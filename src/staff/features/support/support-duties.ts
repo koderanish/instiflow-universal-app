@@ -15,7 +15,7 @@ export type SupportDutyStatus =
   | 'completed'
   | 'cancelled';
 
-export type SupportDutyPriority = 'low' | 'normal' | 'high';
+export type SupportDutyPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 export interface SupportDuty {
   id: string;
@@ -86,13 +86,14 @@ export function normalizeDutyStatus(value: unknown): SupportDutyStatus {
 
 export function normalizePriority(value: unknown): SupportDutyPriority {
   const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (raw === 'high' || raw === 'urgent') return 'high';
+  if (raw === 'urgent') return 'urgent';
+  if (raw === 'high') return 'high';
   if (raw === 'low') return 'low';
   return 'normal';
 }
 
 function dateOf(row: Row): string | null {
-  const raw = text(row, ['duty_date', 'date', 'due_date', 'scheduled_date', 'day']);
+  const raw = text(row, ['task_date', 'duty_date', 'date', 'due_date', 'scheduled_date', 'day']);
   if (!raw) return null;
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
   return match ? match[1]! : null;
@@ -144,7 +145,7 @@ export function parseSupportDuties(rows: readonly unknown[]): SupportDuty[] {
   return duties;
 }
 
-const PRIORITY_ORDER: Record<SupportDutyPriority, number> = { high: 0, normal: 1, low: 2 };
+const PRIORITY_ORDER: Record<SupportDutyPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 const STATUS_ORDER: Record<SupportDutyStatus, number> = {
   blocked: 0,
   in_progress: 1,
@@ -256,27 +257,38 @@ export function statusLabel(status: SupportDutyStatus): string {
 }
 
 export function priorityLabel(priority: SupportDutyPriority): string | null {
-  if (priority === 'high') return 'Urgent';
+  if (priority === 'urgent') return 'Urgent';
+  if (priority === 'high') return 'High';
   if (priority === 'low') return 'Low';
   return null;
 }
 
-/** Body for PUT /duties/my/tasks/:id/status. Photo rides as base64 JPEG. */
+/** Backend cap for photo_base64 (see resolveDutyPhoto). */
+export const MAX_PHOTO_BASE64_LENGTH = 2_000_000;
+
+export function photoTooLarge(photoBase64: string | null | undefined): boolean {
+  return !!photoBase64 && photoBase64.length > MAX_PHOTO_BASE64_LENGTH;
+}
+
+/**
+ * Body for PUT /duties/my/tasks/:id/status — exact backend contract:
+ * { status: IN_PROGRESS|COMPLETED|BLOCKED, reason? (blocked),
+ *   photo_base64?, photo_mime?, client_mutation_id }.
+ * The backend validates the photo (magic bytes, size cap) and stores
+ * it as photo_url; a same-status retry returns the saved row.
+ */
 export function buildStatusBody(input: {
   action: DutyAction;
-  note?: string | null;
+  reason?: string | null;
   photoBase64?: string | null;
-  clientId: string;
+  clientMutationId: string;
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    status: actionStatus(input.action),
-    client_id: input.clientId,
+    status: actionStatus(input.action).toUpperCase(),
+    client_mutation_id: input.clientMutationId,
   };
-  const note = input.note?.trim();
-  if (note) {
-    body.note = note;
-    if (input.action === 'blocked') body.blocked_reason = note;
-  }
+  const reason = input.reason?.trim();
+  if (reason && input.action === 'blocked') body.reason = reason;
   if (input.photoBase64) {
     body.photo_base64 = input.photoBase64;
     body.photo_mime = 'image/jpeg';

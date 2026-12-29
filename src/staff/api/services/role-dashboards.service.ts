@@ -28,23 +28,33 @@ import type { ApiClient } from '../client';
  * - GET  /transport/vehicle-issues        -> own/recent vehicle issues
  * - POST /transport/vehicle-issues        { description, severity }
  * - GET  /transport/emergency-contacts    -> [{ name, role, phone }]
- * Support Staff contract (assumed; backend phase owns these routes):
- * - GET  /duties/my/tasks                 -> my duties: today, upcoming and
- *     recent history in one list. Row: { id, title, location, duty_date,
- *     start_time, end_time, instructions, priority: low|normal|high,
- *     status: assigned|in_progress|blocked|completed|cancelled,
- *     photo_required, photo_url?, blocked_reason? }
- * - PUT  /duties/my/tasks/:id/status      { status, note?, blocked_reason?,
- *     photo_base64?, photo_mime?, client_id } — client_id makes a retried
- *     offline update idempotent; photo is required server-side too when
- *     photo_required is true and no photo_url is saved yet.
- * - POST /duties/reports                  { type, description, location?,
- *     duty_id? } — problem report, optionally tied to one duty.
- * - POST /duties/tasks                    (Admin app) { title, employee_id,
- *     duty_date, start_time?, location?, instructions?, priority,
- *     photo_required } — assign one duty to one support staff member.
- * - GET  /duties/tasks?date=YYYY-MM-DD    (Admin app) -> that day's duties
- *     with employee_name/designation and status, for the today list.
+ * Support Staff contract (live backend, base /duties):
+ * - GET  /duties/my/tasks                 -> own duties (all dates,
+ *     limit 200; ?today=true / ?date= / ?scope= also supported). Row:
+ *     { id, employee_id, title, instructions, location, task_date,
+ *       duty_date, start_time, end_time,
+ *       priority: low|normal|high|urgent,
+ *       status: PENDING|IN_PROGRESS|COMPLETED|BLOCKED|CANCELLED,
+ *       photo_required, photo_url?, blocked_reason?, started_at?,
+ *       blocked_at?, completed_at? }
+ * - PUT  /duties/my/tasks/:id/status      { status: IN_PROGRESS|
+ *     COMPLETED|BLOCKED, reason? (required when BLOCKED),
+ *     photo_base64?, photo_mime?, photo_url?, client_mutation_id } —
+ *     photo_base64 is validated server-side (jpeg/png/webp magic
+ *     bytes, size cap) and stored as photo_url; photo-required
+ *     completion without a photo is 400 PHOTO_REQUIRED; same-status
+ *     retry returns the saved row (duplicate: true).
+ * - POST /duties/reports                  { type, description,
+ *     location?, task_id?, photo_base64?, photo_mime?, photo_url?,
+ *     client_mutation_id } — client_mutation_id dedupes retries.
+ * - GET  /duties/tasks/candidates         (Admin app) -> eligible
+ *     support staff { id, employee_id, name, designation, has_login,
+ *     has_support_login } for the assign dropdown.
+ * - POST /duties/tasks                    (Admin app) { employee_id,
+ *     title, instructions?, location?, task_date, start_time?,
+ *     end_time?, priority, photo_required, client_mutation_id }
+ * - GET  /duties/tasks?today=true         (Admin app) -> today's
+ *     duties with employee_name/employee_designation and status.
  * Staff attendance QR lives in staff.service (display-qr / scan).
  */
 
@@ -250,21 +260,20 @@ export function createRoleDashboardsService(client: ApiClient) {
       id: string,
       status: string,
       extra?: {
-        note?: string | null;
+        reason?: string | null;
         photoBase64?: string | null;
-        clientId?: string;
+        clientMutationId?: string;
       },
     ): Promise<Row> {
-      const body: Row = { status };
-      if (extra?.note?.trim()) {
-        body.note = extra.note.trim();
-        if (status === 'blocked') body.blocked_reason = extra.note.trim();
+      const body: Row = { status: status.toUpperCase() };
+      if (extra?.reason?.trim() && status.toLowerCase() === 'blocked') {
+        body.reason = extra.reason.trim();
       }
       if (extra?.photoBase64) {
         body.photo_base64 = extra.photoBase64;
         body.photo_mime = 'image/jpeg';
       }
-      if (extra?.clientId) body.client_id = extra.clientId;
+      if (extra?.clientMutationId) body.client_mutation_id = extra.clientMutationId;
       const payload = await client.put<unknown>(
         `/duties/my/tasks/${encodeURIComponent(id)}/status`,
         body,
@@ -275,13 +284,19 @@ export function createRoleDashboardsService(client: ApiClient) {
       type: string;
       description: string;
       location?: string;
-      dutyId?: string;
+      taskId?: string;
+      photoBase64?: string | null;
+      clientMutationId?: string;
     }): Promise<Row> {
       const payload = await client.post<unknown>('/duties/reports', {
         type: input.type,
         description: input.description,
-        location: input.location,
-        duty_id: input.dutyId,
+        ...(input.location ? { location: input.location } : {}),
+        ...(input.taskId ? { task_id: Number(input.taskId) || input.taskId } : {}),
+        ...(input.photoBase64
+          ? { photo_base64: input.photoBase64, photo_mime: 'image/jpeg' }
+          : {}),
+        ...(input.clientMutationId ? { client_mutation_id: input.clientMutationId } : {}),
       });
       return isRow(payload) ? payload : {};
     },

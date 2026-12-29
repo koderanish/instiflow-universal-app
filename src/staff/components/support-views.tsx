@@ -25,6 +25,7 @@ import {
   canComplete,
   dutyActions,
   parseSupportDuties,
+  photoTooLarge,
   priorityLabel,
   splitDuties,
   statusLabel,
@@ -201,10 +202,14 @@ function DutyCard({
         setNote('');
         return;
       }
+      if (action === 'complete' && photoTooLarge(photo?.base64)) {
+        setError('Photo is too large to send. Take the photo again, a little farther away.');
+        return;
+      }
       await roleDashboardsApi.updateTaskStatus(duty.id, actionStatus(action), {
-        note: action === 'blocked' ? note : null,
+        reason: action === 'blocked' ? note : null,
         photoBase64: action === 'complete' ? photo?.base64 : null,
-        clientId,
+        clientMutationId: clientId,
       });
       setPhoto(null);
       setShowNote(false);
@@ -255,7 +260,7 @@ function DutyCard({
     try {
       const picture = await cameraRef.current.takePictureAsync({
         base64: true,
-        quality: 0.5,
+        quality: 0.35,
       });
       if (picture?.uri && picture.base64) {
         setPhoto({ uri: picture.uri, base64: picture.base64 });
@@ -302,7 +307,7 @@ function DutyCard({
                     : 'warn'
             }
           />
-          {priority ? <Chip label={priority} tone={duty.priority === 'high' ? 'bad' : 'neutral'} /> : null}
+          {priority ? <Chip label={priority} tone={duty.priority === 'urgent' || duty.priority === 'high' ? 'bad' : 'neutral'} /> : null}
         </View>
       </UiRow>
 
@@ -589,16 +594,24 @@ export function SupportProblemView() {
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [sent, setSent] = useState(false);
+  // One mutation id per report draft: retrying after a network failure
+  // returns the saved report instead of filing it twice.
+  const mutationIdRef = useRef<string | null>(null);
   const mutation = useMutation({
     mutationFn: () => {
       if (offline) throw new ApiError(0, 'offline', { code: 'network_error' });
+      if (!mutationIdRef.current) {
+        mutationIdRef.current = `report-${user?.id ?? 'staff'}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      }
       return roleDashboardsApi.supportReport({
         type,
         description: description.trim(),
         location: location.trim() || undefined,
+        clientMutationId: mutationIdRef.current,
       });
     },
     onSuccess: () => {
+      mutationIdRef.current = null;
       setSent(true);
       setDescription('');
       setLocation('');

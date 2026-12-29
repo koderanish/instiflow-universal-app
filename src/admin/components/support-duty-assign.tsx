@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -24,7 +24,8 @@ function todayKey(): string {
 const PRIORITIES: readonly { value: DutyPriority; label: string }[] = [
   { value: 'low', label: 'Low' },
   { value: 'normal', label: 'Normal' },
-  { value: 'high', label: 'Urgent' },
+  { value: 'high', label: 'High' },
+  { value: 'urgent', label: 'Urgent' },
 ];
 
 /**
@@ -53,27 +54,27 @@ export function SupportDutyAssign({
   const [done, setDone] = useState<string | null>(null);
 
   const staff = useQuery({
-    queryKey: ['admin', 'support-duties', 'staff-options'],
-    queryFn: () => fetchRows('/employees', { limit: 200 }),
+    queryKey: ['admin', 'support-duties', 'candidates'],
+    queryFn: () => fetchRows('/duties/tasks/candidates'),
   });
   const options = supportStaffOptions(staff.data ?? []);
 
+  const mutationIdRef = useRef<string | null>(null);
   const assign = useMutation({
-    mutationFn: () =>
-      postRecord(
+    mutationFn: () => {
+      if (!mutationIdRef.current) {
+        mutationIdRef.current = `admin-app-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      }
+      return postRecord(
         '/duties/tasks',
-        buildAssignDutyBody({
-          title,
-          staffId,
-          location,
-          date,
-          time,
-          instructions,
-          priority,
-          photoRequired,
-        }),
-      ),
+        buildAssignDutyBody(
+          { title, staffId, location, date, time, instructions, priority, photoRequired },
+          mutationIdRef.current,
+        ),
+      );
+    },
     onSuccess: () => {
+      mutationIdRef.current = null;
       const person = options.find((option) => option.value === staffId);
       setDone(`Duty given to ${person?.name ?? 'staff'}. It shows in their app.`);
       setTitle('');

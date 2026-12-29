@@ -28,6 +28,19 @@ describe('supportStaffOptions', () => {
   });
 });
 
+describe('supportStaffOptions candidates shape', () => {
+  it('keeps backend-filtered candidates, Other designation and no-login label', () => {
+    const options = supportStaffOptions([
+      { id: 11, employee_id: 11, name: 'Sunita Devi', designation: 'Other', has_login: true, has_support_login: true, status: 'Active' },
+      { id: 12, employee_id: 12, name: 'Mohan Lal', designation: 'Gardener', has_login: false, has_support_login: false, status: 'Active' },
+    ]);
+    expect(options.map((o) => o.label)).toEqual([
+      'Mohan Lal · Gardener · No app login yet',
+      'Sunita Devi · Other',
+    ]);
+  });
+});
+
 describe('buildAssignDutyBody', () => {
   const form = {
     title: 'Clean Class 5 corridor',
@@ -41,10 +54,11 @@ describe('buildAssignDutyBody', () => {
   };
 
   it('builds the assign body with a numeric employee id', () => {
-    expect(buildAssignDutyBody(form)).toEqual({
+    expect(buildAssignDutyBody(form, 'admin-app-1')).toEqual({
       title: 'Clean Class 5 corridor',
       employee_id: 1,
-      duty_date: '2026-12-29',
+      task_date: '2026-12-29',
+      client_mutation_id: 'admin-app-1',
       priority: 'high',
       photo_required: true,
       location: 'Class 5 corridor',
@@ -66,15 +80,16 @@ describe('todayDutyRows', () => {
   it('keeps today and undated, open work first, plain status words', () => {
     const rows = todayDutyRows(
       [
-        { id: 1, title: 'Fill drinking water', duty_date: '2026-12-29', status: 'completed' },
-        { id: 2, title: 'Clean washrooms', duty_date: '2026-12-28', status: 'assigned' },
-        { id: 3, title: 'Water the plants', duty_date: '2026-12-29', status: 'blocked' },
-        { id: 4, title: 'Help in office', status: 'in_progress' },
+        { id: 1, title: 'Fill drinking water', task_date: '2026-12-29', status: 'COMPLETED' },
+        { id: 2, title: 'Clean washrooms', task_date: '2026-12-28', status: 'PENDING' },
+        { id: 3, title: 'Water the plants', task_date: '2026-12-29', status: 'BLOCKED' },
+        { id: 4, title: 'Help in office', status: 'IN_PROGRESS' },
       ],
       '2026-12-29',
     );
     expect(rows.map((row) => row.id)).toEqual([3, 4, 1]);
-    expect(dutyStatusLabel('in_progress')).toBe('Doing now');
-    expect(dutyStatusLabel('pending')).toBe('To do');
+    expect(dutyStatusLabel('IN_PROGRESS')).toBe('Doing now');
+    expect(dutyStatusLabel('PENDING')).toBe('To do');
+    expect(dutyStatusLabel('BLOCKED')).toBe('Problem');
   });
 });

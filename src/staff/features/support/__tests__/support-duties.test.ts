@@ -15,11 +15,12 @@ describe('parseSupportDuties', () => {
         id: 11,
         title: 'Clean Class 5 corridor',
         location: 'Class 5 corridor',
+        task_date: '2026-12-29',
         duty_date: '2026-12-29',
         start_time: '07:30:00',
         instructions: 'Mop and empty both dustbins.',
         priority: 'urgent',
-        status: 'pending',
+        status: 'PENDING',
         photo_required: true,
       },
       {
@@ -39,7 +40,7 @@ describe('parseSupportDuties', () => {
       title: 'Clean Class 5 corridor',
       date: '2026-12-29',
       startTime: '07:30',
-      priority: 'high',
+      priority: 'urgent',
       status: 'assigned',
       photoRequired: true,
     });
@@ -92,16 +93,26 @@ describe('duty actions and photo gate', () => {
     expect(canComplete({ ...base, status: 'assigned' }, true)).toBe(false);
   });
 
-  it('status body carries note, blocked reason and photo', () => {
-    expect(buildStatusBody({ action: 'blocked', note: 'Water tap is broken', clientId: 'c1' })).toEqual({
-      status: 'blocked',
-      client_id: 'c1',
-      note: 'Water tap is broken',
-      blocked_reason: 'Water tap is broken',
+  it('status body is the exact backend contract', () => {
+    expect(
+      buildStatusBody({ action: 'blocked', reason: 'Water tap is broken', clientMutationId: 'c1' }),
+    ).toEqual({
+      status: 'BLOCKED',
+      client_mutation_id: 'c1',
+      reason: 'Water tap is broken',
+    });
+    expect(buildStatusBody({ action: 'start', clientMutationId: 'c0' })).toEqual({
+      status: 'IN_PROGRESS',
+      client_mutation_id: 'c0',
     });
     expect(
-      buildStatusBody({ action: 'complete', photoBase64: 'abc', clientId: 'c2' }),
-    ).toMatchObject({ status: 'completed', photo_base64: 'abc', photo_mime: 'image/jpeg' });
+      buildStatusBody({ action: 'complete', photoBase64: 'abc', clientMutationId: 'c2' }),
+    ).toEqual({
+      status: 'COMPLETED',
+      client_mutation_id: 'c2',
+      photo_base64: 'abc',
+      photo_mime: 'image/jpeg',
+    });
   });
 });
 
