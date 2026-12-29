@@ -95,11 +95,13 @@ function StaffShell() {
   if (allowedForScreen && !allowedForScreen.some((role) => shellRoles.includes(role))) {
     return <Redirect href="/staff/(app)" />;
   }
-  // Bus-attendant-only accounts have no duties wallet/list; deep links bounce home.
+  // Bus-attendant-only and support-only accounts have no payroll duty
+  // wallet/list; deep links bounce home. Support duties live on
+  // support-tasks, guarded above to the support role only.
   if (
     screen === 'my-duties' &&
-    shellRoles.includes('bus_attendant') &&
-    !shellRoles.some((role) => role === 'driver' || role === 'support' || role === 'staff')
+    (shellRoles.includes('bus_attendant') || shellRoles.includes('support')) &&
+    !shellRoles.some((role) => role === 'driver' || role === 'staff')
   ) {
     return <Redirect href="/staff/(app)" />;
   }

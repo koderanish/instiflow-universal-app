@@ -7,7 +7,7 @@ import { AppText, Button, Card, Chip, Row, SegmentedControl } from '@staff/compo
 import { Screen } from '@staff/components/screen';
 import { SCHOOL } from '@staff/config/school';
 import { useMyAttendance, useMyDuties } from '@staff/features/staff/hooks';
-import { ATTENDANT_BUILD, DRIVER_BUILD } from '@staff/lib/build';
+import { ATTENDANT_BUILD, DRIVER_BUILD, SUPPORT_BUILD } from '@staff/lib/build';
 import { isBusAttendant, isDriver, isSupportStaff, roleLabel } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -20,8 +20,11 @@ export default function ProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const attendantOnly = isBusAttendant(user) && !isDriver(user) && !isSupportStaff(user);
+  const supportOnly = isSupportStaff(user) && !isDriver(user) && !isBusAttendant(user);
   const attendance = useMyAttendance(undefined, !attendantOnly);
-  const duties = useMyDuties(!attendantOnly);
+  // Support duties live on their own screen; the payroll duty wallet list
+  // is not support work, so it is neither fetched nor shown for them.
+  const duties = useMyDuties(!attendantOnly && !supportOnly);
   const pendingDuties = (duties.data ?? []).filter((d) => d.status === 'assigned').length;
   const themeMode = usePrefsStore((s) => s.themeMode);
   const setThemeMode = usePrefsStore((s) => s.setThemeMode);
@@ -64,7 +67,7 @@ export default function ProfileScreen() {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel="My duties"
-          onPress={() => router.push('/staff/my-duties')}
+          onPress={() => router.push(supportOnly ? '/staff/support-tasks' : '/staff/my-duties')}
           scaleTo={0.98}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}
         >
@@ -81,7 +84,7 @@ export default function ProfileScreen() {
             <Ionicons name="clipboard" size={18} color={colors.accentInk} />
           </View>
           <AppText style={{ flex: 1, fontFamily: fonts.semibold, fontSize: 16 }}>My duties</AppText>
-          {pendingDuties > 0 ? <Chip label={`${pendingDuties} new`} tone="warn" /> : null}
+          {!supportOnly && pendingDuties > 0 ? <Chip label={`${pendingDuties} new`} tone="warn" /> : null}
           <Ionicons name="chevron-forward" size={18} color={colors.faint} />
         </PressableScale>
       </Card>
@@ -265,7 +268,9 @@ export default function ProfileScreen() {
           ? `InstiFlow Driver · ${DRIVER_BUILD}`
           : attendantOnly
             ? `InstiFlow Bus Attendant · ${ATTENDANT_BUILD}`
-            : 'InstiFlow Staff · v1.0.0'}
+            : supportOnly
+              ? `InstiFlow Support Staff · ${SUPPORT_BUILD}`
+              : 'InstiFlow Staff · v1.0.0'}
       </AppText>
     </Screen>
   );

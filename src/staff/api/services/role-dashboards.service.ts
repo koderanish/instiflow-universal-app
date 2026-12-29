@@ -28,9 +28,23 @@ import type { ApiClient } from '../client';
  * - GET  /transport/vehicle-issues        -> own/recent vehicle issues
  * - POST /transport/vehicle-issues        { description, severity }
  * - GET  /transport/emergency-contacts    -> [{ name, role, phone }]
- * - GET  /duties/my/tasks                 -> support tasks (falls back to /duties/my in UI)
- * - PUT  /duties/my/tasks/:id/status      { status }
- * - POST /duties/reports                  { type, description, location? }
+ * Support Staff contract (assumed; backend phase owns these routes):
+ * - GET  /duties/my/tasks                 -> my duties: today, upcoming and
+ *     recent history in one list. Row: { id, title, location, duty_date,
+ *     start_time, end_time, instructions, priority: low|normal|high,
+ *     status: assigned|in_progress|blocked|completed|cancelled,
+ *     photo_required, photo_url?, blocked_reason? }
+ * - PUT  /duties/my/tasks/:id/status      { status, note?, blocked_reason?,
+ *     photo_base64?, photo_mime?, client_id } — client_id makes a retried
+ *     offline update idempotent; photo is required server-side too when
+ *     photo_required is true and no photo_url is saved yet.
+ * - POST /duties/reports                  { type, description, location?,
+ *     duty_id? } — problem report, optionally tied to one duty.
+ * - POST /duties/tasks                    (Admin app) { title, employee_id,
+ *     duty_date, start_time?, location?, instructions?, priority,
+ *     photo_required } — assign one duty to one support staff member.
+ * - GET  /duties/tasks?date=YYYY-MM-DD    (Admin app) -> that day's duties
+ *     with employee_name/designation and status, for the today list.
  * Staff attendance QR lives in staff.service (display-qr / scan).
  */
 
@@ -232,12 +246,28 @@ export function createRoleDashboardsService(client: ApiClient) {
     async supportTasks(): Promise<Row[]> {
       return extractRows(await client.get<unknown>('/duties/my/tasks'));
     },
-    async updateTaskStatus(id: string, status: string): Promise<Row> {
+    async updateTaskStatus(
+      id: string,
+      status: string,
+      extra?: {
+        note?: string | null;
+        photoBase64?: string | null;
+        clientId?: string;
+      },
+    ): Promise<Row> {
+      const body: Row = { status };
+      if (extra?.note?.trim()) {
+        body.note = extra.note.trim();
+        if (status === 'blocked') body.blocked_reason = extra.note.trim();
+      }
+      if (extra?.photoBase64) {
+        body.photo_base64 = extra.photoBase64;
+        body.photo_mime = 'image/jpeg';
+      }
+      if (extra?.clientId) body.client_id = extra.clientId;
       const payload = await client.put<unknown>(
         `/duties/my/tasks/${encodeURIComponent(id)}/status`,
-        {
-          status,
-        },
+        body,
       );
       return isRow(payload) ? payload : {};
     },
@@ -245,8 +275,14 @@ export function createRoleDashboardsService(client: ApiClient) {
       type: string;
       description: string;
       location?: string;
+      dutyId?: string;
     }): Promise<Row> {
-      const payload = await client.post<unknown>('/duties/reports', input);
+      const payload = await client.post<unknown>('/duties/reports', {
+        type: input.type,
+        description: input.description,
+        location: input.location,
+        duty_id: input.dutyId,
+      });
       return isRow(payload) ? payload : {};
     },
   };

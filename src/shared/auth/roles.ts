@@ -124,7 +124,7 @@ export const GENERIC_STAFF_ROLE_CODES: readonly string[] = ['staff', 'employee',
 /** Support designations shown in the app, in menu order. */
 export const SUPPORT_DESIGNATIONS = [
   'Water Attendant',
-  'Gardener / Mali',
+  'Gardener',
   'Cleaner',
   'Housekeeping',
   'Helper',
@@ -151,7 +151,7 @@ export function supportDesignationLabel(user: AuthLike | null | undefined): stri
   const has = (words: readonly string[]) =>
     designationMatches(designation, words) || codes.some((code) => words.includes(code));
   if (has(['water_attendant', 'water'])) return 'Water Attendant';
-  if (has(['gardener', 'mali'])) return 'Gardener / Mali';
+  if (has(['gardener', 'mali'])) return 'Gardener';
   if (has(['cleaner', 'sweeper'])) return 'Cleaner';
   if (has(['housekeeping'])) return 'Housekeeping';
   if (has(['helper', 'peon', 'ayah'])) return 'Helper';

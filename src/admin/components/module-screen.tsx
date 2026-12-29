@@ -28,6 +28,8 @@ import {
 import { usePreviewStore } from '@admin/preview-store';
 import { busOptions, numericId, routeOptions, vehicleRouteText } from '@admin/route-setup';
 import { RouteSetup } from './route-setup';
+import { SupportDutyAssign } from './support-duty-assign';
+import { dutyStatusLabel, todayDutyRows } from '@admin/support-duties';
 import { StudentTransport } from './student-transport';
 import { hasPermission } from '@shared/auth/permissions';
 import { useAuthStore } from '@shared/stores/auth-store';
@@ -97,7 +99,17 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
   });
 
   const rows = useMemo(() => {
-    const all = query.data ?? [];
+    const all =
+      module.key === 'support-duties'
+        ? todayDutyRows(
+            query.data ?? [],
+            (() => {
+              const now = new Date();
+              const pad = (n: number) => String(n).padStart(2, '0');
+              return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+            })(),
+          )
+        : (query.data ?? []);
     if (module.searchParam || !search.trim()) return all;
     const needle = search.trim().toLowerCase();
     return all.filter((row) =>
@@ -243,6 +255,10 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
         }
       />
 
+      {module.key === 'support-duties' ? (
+        <SupportDutyAssign readOnly={previewActive} onAssigned={() => void invalidate()} />
+      ) : null}
+
       <SearchInput value={search} onChangeText={setSearch} placeholder={`Search ${module.title.toLowerCase()}`} />
 
       {showCreate && module.createPath && !previewActive ? (
@@ -356,7 +372,12 @@ export function ModuleScreen({ module }: { module: AdminModule }) {
               .filter((value, i, arr): value is string => !!value && arr.indexOf(value) === i)
               .slice(0, 3);
             const badgeRaw = module.badgeKeys ? pickText(row, module.badgeKeys) : null;
-            const badge = badgeRaw ? humanizeValue(badgeRaw) : null;
+            const badge =
+              module.key === 'support-duties'
+                ? dutyStatusLabel(badgeRaw)
+                : badgeRaw
+                  ? humanizeValue(badgeRaw)
+                  : null;
             const amount = module.amountKeys ? pickNumber(row, module.amountKeys) : null;
             const actions = visibleActions(row);
             return (

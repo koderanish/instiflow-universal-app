@@ -22,9 +22,23 @@ describe('role preview menus', () => {
   });
 
   it('shows support and driver menus with the new screens', () => {
-    expect(
-      previewMenuFor({ kind: 'support', label: 'Support Staff' }).map((i) => i.label),
-    ).toContain('Tasks');
+    const support = previewMenuFor({ kind: 'support', label: 'Support Staff' }).map(
+      (i) => i.label,
+    );
+    expect(support).toEqual([
+      "Today's Duties",
+      'Duty History',
+      'Report a Problem',
+      'Scan Attendance QR',
+      'My Leave',
+      'Notices',
+      'My Pay',
+      'Profile',
+    ]);
+    // No office controls for support staff.
+    for (const banned of ['Fee Dues', 'Staff', 'Payroll', 'Routes', 'Students']) {
+      expect(support).not.toContain(banned);
+    }
     const driver = previewMenuFor({ kind: 'driver', label: 'Driver' }).map((i) => i.label);
     expect(driver).toContain('Vehicle Issues');
     expect(driver).toContain('Emergency Contacts');

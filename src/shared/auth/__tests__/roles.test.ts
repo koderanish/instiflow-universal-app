@@ -47,6 +47,35 @@ describe('getAvailableRoles', () => {
     expect(getAvailableRoles(account(['staff']))).toEqual(['staff']);
   });
 
+  it('support designations land on Support home alone, never an Office chooser', () => {
+    for (const designation of [
+      'Water Attendant',
+      'Gardener',
+      'Cleaner',
+      'Housekeeping',
+      'Helper',
+      'Other',
+    ]) {
+      const employee = {
+        id: 4,
+        employee_code: null,
+        first_name: null,
+        last_name: null,
+        department: 'Support',
+        designation,
+        phone: null,
+        email: null,
+      };
+      // Baseline staff/office codes beside the support role must not add
+      // an Office or generic Staff chooser.
+      expect(
+        getAvailableRoles(
+          account(['support_staff', 'office_staff', 'staff'], { employee }),
+        ),
+      ).toEqual(['support']);
+    }
+  });
+
   it('offers office roles the permission-filtered Admin-style menu', () => {
     for (const role of ['principal', 'accountant', 'clerk', 'coordinator', 'librarian']) {
       expect(getAvailableRoles(account([role]))).toEqual(['office']);

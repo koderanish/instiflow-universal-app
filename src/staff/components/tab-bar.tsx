@@ -6,7 +6,7 @@ import { StyleSheet, Text as RNText, View, type LayoutChangeEvent } from 'react-
 import Reanimated, { FadeIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isBusAttendant, isDriver } from '@staff/lib/roles';
+import { isBusAttendant, isDriver, isSupportStaff } from '@staff/lib/roles';
 import { PressableScale } from '@staff/motion/pressable-scale';
 import { SPRING_SNAPPY } from '@staff/motion/tokens';
 import { useAuthStore } from '@staff/stores/auth-store';
@@ -37,6 +37,9 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const { colors } = useTheme();
   const driver = useAuthStore((s) => isDriver(s.user));
   const attendant = useAuthStore((s) => isBusAttendant(s.user));
+  const support = useAuthStore((s) => isSupportStaff(s.user));
+  // Attendant and support staff scan the Principal QR for own attendance.
+  const scanQrLabel = (attendant || support) && !driver;
   const [barWidth, setBarWidth] = useState(0);
 
   const tabs = TABS.filter((t) => driver || !t.driverOnly);
@@ -84,7 +87,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
             style={styles.slot}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
-            accessibilityLabel={attendant && !driver && tab.name === 'attendance' ? 'Scan QR' : tab.label}
+            accessibilityLabel={scanQrLabel && tab.name === 'attendance' ? 'Scan QR' : tab.label}
           >
             {focused ? null : <Ionicons name={`${tab.icon}-outline` as IoniconName} size={21} color={colors.faint} />}
           </PressableScale>
@@ -95,7 +98,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           <Reanimated.View key={activeTab.name} entering={FadeIn.duration(180)} style={styles.pillContent}>
             <Ionicons name={activeTab.icon} size={18} color={colors.onAccent} />
             <RNText style={styles.pillLabel} numberOfLines={1}>
-              {attendant && !driver && activeTab.name === 'attendance' ? 'Scan QR' : activeTab.label}
+              {scanQrLabel && activeTab.name === 'attendance' ? 'Scan QR' : activeTab.label}
             </RNText>
           </Reanimated.View>
         </Reanimated.View>

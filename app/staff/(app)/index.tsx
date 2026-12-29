@@ -17,6 +17,7 @@ import {
 } from '@staff/components/ui';
 import { Screen } from '@staff/components/screen';
 import { BusAttendancePanel } from '@staff/components/attendant-views';
+import { SupportTodayPanel } from '@staff/components/support-views';
 import {
   useActiveTrip,
   useMyAttendance,
@@ -524,6 +525,53 @@ function AttendantHome() {
   );
 }
 
+/**
+ * Support Staff home: today's duties first, then own leave, pay and
+ * notices. No duty wallet, classroom summary or office menu — support
+ * staff open the app to see today's work and mark it done.
+ */
+function SupportHome() {
+  const user = useAuthStore((s) => s.user);
+  const now = new Date();
+  const name = firstName(user?.full_name);
+  return (
+    <Screen>
+      <BrandRow />
+      <View style={{ marginTop: 6 }}>
+        <AppText variant="caption" style={{ fontSize: 14 }}>
+          {longDate(now)}
+        </AppText>
+        <AppText variant="display" style={{ marginTop: 6 }}>
+          {`${greeting(now)}${name ? `, ${name}` : ''}`}
+        </AppText>
+        <View style={{ flexDirection: 'row', marginTop: 10 }}>
+          <Chip label={supportDesignationLabel(user)} />
+        </View>
+      </View>
+      <CheckInCard />
+      <Button
+        label="Scan Attendance QR"
+        icon="scan"
+        onPress={() => router.push('/staff/attendance')}
+      />
+      <RoleMenuTitle>Today's duties</RoleMenuTitle>
+      <SupportTodayPanel />
+      <RoleMenuTitle>More</RoleMenuTitle>
+      <RoleMenu
+        items={
+          [
+            { label: 'My Duties', subtitle: 'Today, coming days and history', icon: 'clipboard-outline', href: '/staff/support-tasks' },
+            { label: 'Report a Problem', subtitle: 'Tell the school office', icon: 'flag-outline', href: '/staff/support-reports' },
+            { label: 'My Leave', subtitle: 'Apply and see approval', icon: 'calendar-outline', href: '/staff/my-leave' },
+            { label: 'Notices', subtitle: 'Messages from the school', icon: 'megaphone-outline', href: '/staff/notices' },
+            { label: 'My Pay', subtitle: 'Your salary slips', icon: 'wallet-outline', href: '/staff/my-pay' },
+          ] as RoleMenuItem[]
+        }
+      />
+    </Screen>
+  );
+}
+
 export default function TodayScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
@@ -532,10 +580,11 @@ export default function TodayScreen() {
   const support = isSupportStaff(user);
   const now = new Date();
   const attendantOnly = attendant && !driver && !support;
+  const supportOnly = support && !driver && !attendant;
   const attendance = useMyAttendance(undefined, !attendantOnly);
   const route = useMyRoute(driver);
-  const duties = useMyDuties(!attendantOnly);
-  const wallet = useMyDutyWallet(!attendantOnly);
+  const duties = useMyDuties(!attendantOnly && !supportOnly);
+  const wallet = useMyDutyWallet(!attendantOnly && !supportOnly);
   const name = firstName(attendance.data?.employee.name ?? user?.full_name);
   const refreshing =
     attendance.isRefetching ||
@@ -544,6 +593,7 @@ export default function TodayScreen() {
     (driver && route.isRefetching);
   const walletBalance = Number(wallet.data?.pending_payout ?? 0);
   if (attendantOnly) return <AttendantHome />;
+  if (supportOnly) return <SupportHome />;
 
   const onRefresh = () => {
     void attendance.refetch();
@@ -640,27 +690,33 @@ export default function TodayScreen() {
               [
                 {
                   label: 'My Duties',
-                  subtitle: 'Duties for today',
+                  subtitle: 'Today, coming days and history',
                   icon: 'clipboard-outline',
-                  href: '/staff/my-duties',
-                },
-                {
-                  label: 'Tasks',
-                  subtitle: 'Assigned work and status',
-                  icon: 'checkmark-circle-outline',
                   href: '/staff/support-tasks',
                 },
                 {
-                  label: 'Reports',
-                  subtitle: 'Report a problem in school',
+                  label: 'Report a Problem',
+                  subtitle: 'Tell the school office',
                   icon: 'flag-outline',
                   href: '/staff/support-reports',
                 },
                 {
-                  label: 'Scan Attendance QR',
-                  subtitle: 'Scan Principal QR for attendance',
-                  icon: 'scan-outline',
-                  href: '/staff/attendance',
+                  label: 'My Leave',
+                  subtitle: 'Apply and see approval',
+                  icon: 'calendar-outline',
+                  href: '/staff/my-leave',
+                },
+                {
+                  label: 'Notices',
+                  subtitle: 'Messages from the school',
+                  icon: 'megaphone-outline',
+                  href: '/staff/notices',
+                },
+                {
+                  label: 'My Pay',
+                  subtitle: 'Your salary slips',
+                  icon: 'wallet-outline',
+                  href: '/staff/my-pay',
                 },
               ] as RoleMenuItem[]
             }

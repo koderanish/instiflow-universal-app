@@ -43,6 +43,6 @@ describe('fail-closed staff classification', () => {
   it('labels bus attendant and support designations', () => {
     expect(roleLabel(makeUser(['bus_attendant']))).toBe('Bus attendant');
     const mali = { ...makeUser(['support_agent']), employee: { designation: 'Gardener' } };
-    expect(roleLabel(mali)).toBe('Gardener / Mali');
+    expect(roleLabel(mali)).toBe('Gardener');
   });
 });

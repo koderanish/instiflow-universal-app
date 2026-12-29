@@ -1,5 +1,5 @@
-import { SupportReportsView } from '@staff/components/support-driver-views';
+import { SupportProblemView } from '@staff/components/support-views';
 
 export default function Screen() {
-  return <SupportReportsView />;
+  return <SupportProblemView />;
 }
