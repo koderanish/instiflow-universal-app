@@ -17,6 +17,13 @@
  *
  * Also: `--record-error` with ERROR_CODE/ERROR_MESSAGE env merges an error
  * into $SCHOOL_BUILD_STATE (used by workflow steps that fail early).
+ *
+ * A rejected callback must say WHY in the workflow log: the backend reply
+ * body (e.g. 401 "Invalid app build secret", 503 callback not set up) and
+ * the owner action are printed, never just "callback HTTP 401", and never
+ * the secret value itself. The workflow steps have no continue-on-error,
+ * so a secret mismatch fails the "Callback running" step in seconds
+ * instead of hiding behind a green 0s step after a 17-minute build.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +83,48 @@ function readState() {
   }
 }
 
+/**
+ * Human-readable callback rejection: HTTP status + backend message + the
+ * exact owner action. `secret` is only used to scrub it out of the body
+ * if a backend ever echoed it back; it is never printed.
+ */
+export function describeCallbackError(status, bodyText, secret) {
+  let backendMessage = '';
+  const raw = String(bodyText ?? '').trim();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      backendMessage = String(parsed.error ?? parsed.message ?? '').trim();
+    } catch {
+      backendMessage = raw.replace(/\s+/g, ' ');
+    }
+  }
+  if (secret) backendMessage = backendMessage.split(secret).join('[redacted]');
+  backendMessage = backendMessage.slice(0, 500);
+  let hint = '';
+  if (status === 401 || status === 403) {
+    hint =
+      ' Likely APP_BUILD_CALLBACK_SECRET mismatch: the GitHub Actions secret ' +
+      'APP_BUILD_CALLBACK_SECRET and the backend Vercel env var of the same ' +
+      'name must hold the exact same value (generate one fresh value, put it ' +
+      'in both places, redeploy the backend; do not paste it in chat).';
+  } else if (status === 503) {
+    hint =
+      ' The backend has no APP_BUILD_CALLBACK_SECRET set (or it is empty): ' +
+      'set it in the backend Vercel environment to the same value as the ' +
+      'GitHub Actions secret, then redeploy the backend.';
+  } else if (status === 404) {
+    hint =
+      ' Callback route not found: check CALLBACK_URL and that the backend ' +
+      'deploy with /api/school/app-builds/callback is live.';
+  }
+  return (
+    `Callback rejected by backend: HTTP ${status}` +
+    (backendMessage ? ` — backend said: "${backendMessage}".` : '.') +
+    hint
+  );
+}
+
 async function postWithRetry(url, secret, payload) {
   let lastError;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -90,7 +139,9 @@ async function postWithRetry(url, secret, payload) {
         signal: AbortSignal.timeout(15000),
       });
       if (response.ok) return response.status;
-      lastError = new Error(`callback HTTP ${response.status}`);
+      const bodyText = await response.text().catch(() => '');
+      lastError = new Error(describeCallbackError(response.status, bodyText, secret));
+      lastError.httpStatus = response.status;
       if (response.status < 500) break; // 4xx will not fix itself
     } catch (error) {
       lastError = error;
@@ -122,7 +173,7 @@ async function main() {
     console.log(`No CALLBACK_URL set; skipping "${status}" callback (manual run).`);
     return;
   }
-  const secret = process.env.APP_BUILD_CALLBACK_SECRET;
+  const secret = process.env.APP_BUILD_CALLBACK_SECRET?.trim();
   if (!secret)
     throw new Error(
       'APP_BUILD_CALLBACK_SECRET secret is missing but CALLBACK_URL is set. ' +
@@ -139,7 +190,14 @@ async function main() {
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   main().catch((error) => {
-    console.error(error.message);
+    console.error(`Callback failed: ${error.message}`);
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      const annotation = String(error.message)
+        .replace(/%/g, '%25')
+        .replace(/\r/g, '%0D')
+        .replace(/\n/g, '%0A');
+      console.error(`::error title=School build callback failed::${annotation}`);
+    }
     process.exit(1);
   });
 }

@@ -122,7 +122,15 @@ the APK/AAB to InstiFlow storage if a permanent download link is needed.
 Failure `error_code` values: `secrets_not_configured`,
 `prepare_failed`, `firebase_setup_failed`, `eas_project_setup_failed`,
 `signing_credentials_setup_required`, `expo_auth_failed`,
-`eas_build_failed`, `workflow_failed`. `error` always says what to do next.
+`eas_build_failed`, `eas_artifact_missing`, `workflow_failed`. `error` always says what to do next.
+
+EAS JSON status is an upper-case enum (`FINISHED` / `ERRORED`); the parse
+script normalises it case-insensitively, and `FINISHED` + artifact URL is
+success even if the eas CLI exits non-zero afterwards. Callback steps have
+no `continue-on-error`: a rejected callback prints the backend status and
+message in the workflow log (401 = `APP_BUILD_CALLBACK_SECRET` mismatch
+between GitHub Actions and the backend Vercel env; 503 = backend secret
+not set) and fails the step visibly, starting with `Callback running`.
 
 ## Firebase limitation (read before first build of a new school)
 

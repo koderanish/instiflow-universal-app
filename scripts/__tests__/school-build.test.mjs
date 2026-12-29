@@ -22,8 +22,18 @@ import {
   decodeGoogleServices,
   resolveGoogleServicesPaths,
 } from '../prepare-google-services.mjs';
-import { classifyEasFailure, logTail, parseEasBuildJson } from '../parse-eas-build.mjs';
-import { buildPayload, validateCallbackUrl } from '../app-build-callback.mjs';
+import {
+  classifyEasFailure,
+  isEasBuildSuccess,
+  logTail,
+  normalizeEasStatus,
+  parseEasBuildJson,
+} from '../parse-eas-build.mjs';
+import {
+  buildPayload,
+  describeCallbackError,
+  validateCallbackUrl,
+} from '../app-build-callback.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -442,4 +452,124 @@ test('prepare CLI: DMPS dispatched dmps-internal keeps committed channel', () =>
   const easignore = readFileSync(join(root, '.easignore'), 'utf8');
   assert.ok(easignore.includes('!schools/*/google-services.json'));
   assert.ok(easignore.includes('!assets/schools/**'));
+});
+
+test('eas FINISHED (upper-case enum) with artifact is success, not failure', () => {
+  // Regression: DMPS run 52579953892 — EAS said Build finished, script
+  // reported 'EAS build failed (status "FINISHED")' because it compared
+  // the upper-case enum against 'finished' verbatim.
+  const result = parseEasBuildJson(
+    JSON.stringify([
+      {
+        id: '3f62eb8e-f158-453e-b585-4726ca034377',
+        status: 'FINISHED',
+        artifacts: {
+          applicationArchiveUrl: 'https://expo.dev/artifacts/eas/dmps.apk',
+          buildUrl: 'https://expo.dev/artifacts/eas/dmps.apk',
+        },
+        project: { slug: 'instiflow-delhi-model', ownerAccount: { name: 'anishkumar101' } },
+      },
+    ]),
+  );
+  assert.equal(result.eas_build_status, 'finished');
+  assert.equal(result.artifact_url, 'https://expo.dev/artifacts/eas/dmps.apk');
+  assert.match(result.eas_build_url, /instiflow-delhi-model\/builds\/3f62eb8e/);
+  assert.equal(isEasBuildSuccess(result), true);
+  assert.equal(normalizeEasStatus(' Finished '), 'finished');
+  assert.equal(normalizeEasStatus('ERRORED'), 'errored');
+  assert.equal(isEasBuildSuccess({ eas_build_status: 'FINISHED', artifact_url: null }), false);
+  assert.equal(isEasBuildSuccess({ eas_build_status: 'errored', artifact_url: 'x' }), false);
+});
+
+test('parse CLI: FINISHED json succeeds and clears stale error state', () => {
+  const root = mkdtempSync(join(tmpdir(), 'school-parse-finished-'));
+  writeFileSync(
+    join(root, 'eas-build.json'),
+    JSON.stringify([
+      {
+        id: 'b-fin',
+        status: 'FINISHED',
+        artifacts: { applicationArchiveUrl: 'https://expo.dev/artifacts/eas/app.apk' },
+      },
+    ]),
+  );
+  const statePath = join(root, 'state.json');
+  writeFileSync(
+    statePath,
+    JSON.stringify({ school_id: 'delhi-model', error_code: 'eas_build_failed', error: 'old' }),
+  );
+  const out = execFileSync(
+    'node',
+    [join(SCRIPTS, 'parse-eas-build.mjs'), '--json-file', join(root, 'eas-build.json')],
+    { env: { ...process.env, SCHOOL_BUILD_STATE: statePath }, encoding: 'utf8' },
+  );
+  assert.match(out, /EAS build succeeded/);
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  assert.equal(state.artifact_url, 'https://expo.dev/artifacts/eas/app.apk');
+  assert.equal(state.eas_build_status, 'finished');
+  assert.equal('error_code' in state, false);
+  assert.equal('error' in state, false);
+});
+
+test('parse CLI: log mode with FINISHED sibling json records success', () => {
+  const root = mkdtempSync(join(tmpdir(), 'school-parse-log-finished-'));
+  writeFileSync(join(root, 'eas-build.log'), 'Build finished\n');
+  writeFileSync(
+    join(root, 'eas-build.json'),
+    JSON.stringify([
+      {
+        id: 'b-fin2',
+        status: 'FINISHED',
+        artifacts: { buildUrl: 'https://expo.dev/artifacts/eas/app2.apk' },
+      },
+    ]),
+  );
+  const statePath = join(root, 'state.json');
+  writeFileSync(statePath, JSON.stringify({ error_code: 'workflow_failed', error: 'old' }));
+  execFileSync('node', [join(SCRIPTS, 'parse-eas-build.mjs'), '--log-file', join(root, 'eas-build.log')], {
+    env: { ...process.env, SCHOOL_BUILD_STATE: statePath },
+    encoding: 'utf8',
+  });
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  assert.equal(state.artifact_url, 'https://expo.dev/artifacts/eas/app2.apk');
+  assert.equal('error_code' in state, false);
+});
+
+test('finished without artifact is eas_artifact_missing, never success', () => {
+  const build = parseEasBuildJson(
+    JSON.stringify([{ id: 'b-noart', status: 'FINISHED', artifacts: {} }]),
+  );
+  const failure = classifyEasFailure('', build);
+  assert.equal(failure.error_code, 'eas_artifact_missing');
+  assert.match(failure.error, /no artifact URL/);
+});
+
+test('callback rejection shows backend reason + secret action, never the secret', () => {
+  const secret = 'do-not-print-this-value';
+  const unauthorized = describeCallbackError(
+    401,
+    JSON.stringify({ success: false, error: 'Invalid app build secret' }),
+    secret,
+  );
+  assert.match(unauthorized, /HTTP 401/);
+  assert.match(unauthorized, /Invalid app build secret/);
+  assert.match(unauthorized, /APP_BUILD_CALLBACK_SECRET mismatch/);
+  assert.match(unauthorized, /GitHub Actions secret/);
+  assert.match(unauthorized, /Vercel/);
+  assert.ok(!unauthorized.includes(secret));
+  const notSetUp = describeCallbackError(
+    503,
+    JSON.stringify({
+      success: false,
+      error: 'App build callback is not set up. Set APP_BUILD_CALLBACK_SECRET in the backend environment.',
+    }),
+    secret,
+  );
+  assert.match(notSetUp, /HTTP 503/);
+  assert.match(notSetUp, /not set up/);
+  assert.ok(!notSetUp.includes(secret));
+  // Even if a backend echoed the secret, it is scrubbed before printing.
+  const echoed = describeCallbackError(401, `bad secret ${secret}`, secret);
+  assert.ok(!echoed.includes(secret));
+  assert.match(echoed, /\[redacted\]/);
 });

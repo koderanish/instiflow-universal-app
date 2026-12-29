@@ -18,7 +18,11 @@
  * exact owner action; every failure error also carries the EAS build URL
  * (when known) and the cleaned log tail, so the backend/admin sees the real
  * reason without opening GitHub Actions. A build is only "succeeded" when
- * EAS says status finished with an artifact URL.
+ * EAS says status finished with an artifact URL. EAS JSON spells that
+ * status "FINISHED" (upper-case enum), so status comparison is
+ * case-insensitive and the stored status is normalised to lower-case —
+ * comparing against 'finished' verbatim once reported a finished DMPS
+ * build (with artifact) as "EAS build failed (status \"FINISHED\")".
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -38,6 +42,21 @@ export function logTail(log, maxLines = 20, maxChars = 2500) {
   return lines.slice(-maxLines).join('\n').slice(-maxChars);
 }
 
+export function normalizeEasStatus(status) {
+  return typeof status === 'string' && status.trim()
+    ? status.trim().toLowerCase().replace(/[\s-]+/g, '_')
+    : null;
+}
+
+/** True only when EAS finished AND handed back a downloadable artifact. */
+export function isEasBuildSuccess(build) {
+  return Boolean(
+    build &&
+      normalizeEasStatus(build.eas_build_status) === 'finished' &&
+      build.artifact_url,
+  );
+}
+
 export function parseEasBuildJson(text) {
   let parsed;
   try {
@@ -48,18 +67,26 @@ export function parseEasBuildJson(text) {
   const build = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!build?.id) throw new Error('eas build --json output has no build id.');
   const artifactUrl =
-    build.artifacts?.buildUrl ??
     build.artifacts?.applicationArchiveUrl ??
+    build.artifacts?.buildUrl ??
     build.applicationArchiveUrl ??
+    build.artifactUrl ??
     build.buildUrl ??
     null;
+  const owner = build.project?.ownerAccount?.name;
+  const slug = build.project?.slug;
+  const buildDetailsUrl =
+    build.buildDetailsPageUrl ??
+    (owner && slug
+      ? `https://expo.dev/accounts/${owner}/projects/${slug}/builds/${build.id}`
+      : null);
   const easError =
     build.error?.message ?? build.errorMessage ?? (typeof build.error === 'string' ? build.error : null);
   return {
     eas_build_id: build.id,
-    eas_build_status: build.status ?? null,
+    eas_build_status: normalizeEasStatus(build.status),
     artifact_url: artifactUrl,
-    eas_build_url: build.buildDetailsPageUrl ?? null,
+    eas_build_url: buildDetailsUrl,
     ...(easError ? { eas_error: easError } : {}),
     ...(build.error?.errorCode ? { eas_error_code: build.error.errorCode } : {}),
   };
@@ -155,6 +182,16 @@ export function classifyEasFailure(log, build = null) {
     (build?.eas_build_url ? `\nEAS build: ${build.eas_build_url}` : '') +
     (easError ? `\nEAS error: ${easError}` : '') +
     (tail ? `\nLast log lines:\n${tail}` : '\n(eas CLI produced no log output)');
+  if (normalizeEasStatus(build?.eas_build_status) === 'finished' && !build?.artifact_url) {
+    return {
+      error_code: 'eas_artifact_missing',
+      error:
+        'EAS build finished but returned no artifact URL, so there is no ' +
+        'APK/AAB download to hand to the school. Open the EAS build page ' +
+        'and check the artifact/expiry, then retry.' +
+        suffix,
+    };
+  }
   for (const rule of FAILURE_RULES) {
     if (rule.pattern.test(haystack))
       return { error_code: rule.code, error: rule.message + suffix };
@@ -178,7 +215,12 @@ function mergeState(patch) {
       state = {};
     }
   }
-  writeFileSync(statePath, JSON.stringify({ ...state, ...patch }, null, 2) + '\n');
+  const next = { ...state };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null || value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  writeFileSync(statePath, JSON.stringify(next, null, 2) + '\n');
 }
 
 function main() {
@@ -187,22 +229,34 @@ function main() {
   const logIndex = args.indexOf('--log-file');
   if (jsonIndex !== -1) {
     const result = parseEasBuildJson(readFileSync(args[jsonIndex + 1], 'utf8'));
-    if (result.eas_build_status && result.eas_build_status !== 'finished') {
+    if (!isEasBuildSuccess(result)) {
       const failure = classifyEasFailure('', result);
       mergeState({ ...result, ...failure });
       const error = new Error(failure.error);
       error.error_code = failure.error_code;
       throw error;
     }
-    mergeState(result);
+    mergeState({ ...result, error_code: null, error: null, eas_error: null, eas_error_code: null });
+    console.log(
+      `EAS build succeeded (status "${result.eas_build_status}"): ${result.artifact_url}`,
+    );
     console.log(JSON.stringify(result, null, 2));
-    if (!result.artifact_url)
-      throw new Error(`EAS build ${result.eas_build_id} finished but returned no artifact URL.`);
     return;
   }
   if (logIndex !== -1) {
     const logPath = args[logIndex + 1];
     const build = readSiblingBuildJson(logPath);
+    if (isEasBuildSuccess(build)) {
+      // eas CLI exited non-zero after the remote build finished (or the
+      // workflow fell into the failure path): the artifact is real, so
+      // record success and clear any earlier error instead of inventing
+      // a failure for a finished build.
+      mergeState({ ...build, error_code: null, error: null, eas_error: null, eas_error_code: null });
+      console.log(
+        `EAS build succeeded (status "${build.eas_build_status}"): ${build.artifact_url}`,
+      );
+      return;
+    }
     const failure = classifyEasFailure(readFileSync(logPath, 'utf8'), build);
     mergeState({ ...(build ?? {}), ...failure });
     console.error(`${failure.error_code}: ${failure.error}`);
